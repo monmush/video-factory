@@ -16,6 +16,7 @@ import { app, BrowserWindow, dialog } from "electron";
 import { jobEvents, jobRemoved } from "../../shared/activity";
 import { BOOKEND_SLOTS, type BookendSlot } from "../../shared/bookends";
 import { rejectClip, rejectSegmentClip } from "../../shared/clip-check";
+import { copyCarries } from "../../shared/copy-job";
 import {
   type ChargeKind,
   STEP,
@@ -33,7 +34,14 @@ import {
   sameSpokenLines,
   setDirection,
 } from "../../shared/direction";
-import { editsInPlace, failedUnpaid, unstarted, videoUntouched } from "../../shared/edit-in-place";
+import {
+  editsInPlace,
+  failedUnpaid,
+  MODELS_KEPT,
+  modelsOpen,
+  unstarted,
+  videoUntouched,
+} from "../../shared/edit-in-place";
 import type { Asset, Script, Series } from "../../shared/ipc";
 import { plannedMotion } from "../../shared/material";
 import {
@@ -42,7 +50,13 @@ import {
   NO_SPEECH_HEARD,
   TOO_LONG_TO_SAY,
 } from "../../shared/mishaps";
-import { resolvedModels } from "../../shared/models";
+import {
+  isModel,
+  type JobModels,
+  type ModelKind,
+  ownOrSeriesModels,
+  type SeriesModels,
+} from "../../shared/models";
 import { isNetworkError, providerBusy } from "../../shared/net-error";
 import { OUTPUT_SIZE } from "../../shared/output-size";
 import { paceFor, scriptTargetSec } from "../../shared/pace";
@@ -60,6 +74,17 @@ import { clocked, restartedClock } from "../../shared/phase-clock";
 import { followProduct } from "../../shared/product-follow";
 import { cutoutsToMake } from "../../shared/product-shot";
 import { assertCommitted, committedIds, NOT_COMMITTED } from "../../shared/ready-check";
+import {
+  followingSubtitles,
+  hasSubtitles,
+  needsRecut,
+  recutFailed,
+  recutFile,
+  recutMade,
+  recutSkipped,
+  subtitlesFlag,
+  subtitlesWanted,
+} from "../../shared/recut";
 import {
   downloadFailedMessage,
   requestOverdue,
@@ -169,6 +194,7 @@ import {
   waitingForNetwork,
   wentOffline,
   withJobSounds,
+  withOwnModel,
   withShotTimes,
   withSpeech,
 } from "../../shared/video-job";
@@ -592,7 +618,7 @@ async function createJob(
   status?: "idle",
   direction?: DirectionEntry[],
   replaces: (current: VideoJob | undefined) => boolean = (current) => !current,
-  carried: Pick<VideoJob, "restageFrom" | "rewordedFrom"> = {},
+  carried: Pick<VideoJob, "restageFrom" | "rewordedFrom" | "ownModels"> = {},
 ): Promise<VideoJob> {
   const ws = await getWorkspace();
   const session = ws.sessions.find((s) => s.id === sessionId);
@@ -607,6 +633,7 @@ async function createJob(
   }
   if (!script) throw new Error("Không tìm thấy kịch bản");
   const series = ws.series.find((s) => s.id === session.seriesId);
+  const ownModels = carried.ownModels ?? jobs.get(keyOf(sessionId, scriptId))?.ownModels;
   const job = newJob({
     sessionId,
     seriesId: session.seriesId,
@@ -618,9 +645,10 @@ async function createJob(
       scriptTargetSec(script, seriesTargetSec(series ?? {})),
     ),
     useEnvironment: hasPlace(series, ws.assets),
-    models: resolvedModels(series?.models),
+    models: ownOrSeriesModels(series?.models, ownModels),
     now: nowIso(),
   });
+  if (ownModels) job.ownModels = ownModels;
   if (job.lines.length === 0) throw new Error("Kịch bản không có lời thoại");
   if (status) job.status = status;
   job.productIds = [...script.productIds];
@@ -739,7 +767,61 @@ export async function followModels(seriesId: string): Promise<void> {
   }
 }
 
+export async function pickModel(
+  sessionId: string,
+  scriptId: string,
+  kind: ModelKind,
+  id: string | null,
+): Promise<null> {
+  if (kind !== "image" && kind !== "video") throw new Error("Unknown model kind");
+  if (id !== null && !isModel(kind, id)) throw new Error("Không tìm thấy mô hình này");
+  await ensureLoaded();
+  const key = keyOf(sessionId, scriptId);
+  const current = jobs.get(key);
+  if (current && !modelsOpen(current)) throw new Error(MODELS_KEPT);
+  if (!current) await createJob(sessionId, scriptId, true, "idle");
+  const picked = await seriesModelsOf(key);
+  await update(key, (job) => (modelsOpen(job) ? withOwnModel(job, kind, id, picked) : job));
+  return null;
+}
+
+export async function modelsOfStartedVideo(
+  sessionId: string,
+  scriptId: string,
+): Promise<JobModels> {
+  await ensureLoaded();
+  const job = jobs.get(keyOf(sessionId, scriptId));
+  if (!job || job.status === "idle") throw new Error("Video này chưa bắt đầu tạo");
+  if (job.dubbed) throw new Error(MADE_THE_OLD_WAY);
+  return modelsOf(job);
+}
+
+export async function carryToCopy(
+  sessionId: string,
+  sourceId: string,
+  copyId: string,
+  ownModels?: SeriesModels,
+): Promise<void> {
+  await ensureLoaded();
+  const { ws, series, find } = await boardNow(sessionId);
+  const copy = find(copyId);
+  const source = jobs.get(keyOf(sessionId, sourceId));
+  if (!copy) return;
+  const placed = hasPlace(series, ws.assets);
+  const basis =
+    source?.plan && !source.planning && placed ? await restageBasis(source, copy) : undefined;
+  const carried = copyCarries(source, copy.lines, basis, ownModels);
+  if (!carried) return;
+  await createJob(sessionId, copyId, true, "idle", carried.direction, freeToReplace, {
+    restageFrom: carried.restageFrom,
+    ownModels: carried.ownModels,
+  });
+  if (carried.restageFrom) await beginStaging(keyOf(sessionId, copyId));
+}
+
 const stagings = new Map<string, AbortController>();
+
+export const isStaging = () => stagings.size > 0;
 const preparing = new Set<string>();
 
 async function beginStaging(key: string): Promise<void> {
@@ -1057,7 +1139,45 @@ export async function restore(sessionId: string, scriptId: string): Promise<null
   const run = (j: VideoJob) => restorePrevious(j, nowIso());
   run(job);
   await update(keyOf(sessionId, scriptId), run);
+  await followSubtitlesOf(keyOf(sessionId, scriptId));
   return null;
+}
+
+async function subtitlesWantedIn(sessionId: string): Promise<boolean> {
+  const session = (await getWorkspace()).sessions.find((s) => s.id === sessionId);
+  return subtitlesWanted(session?.settings);
+}
+
+async function cutOnDisk(job: VideoJob): Promise<boolean> {
+  const dir = jobDir(job);
+  const files = [job.dialogue, ...job.shots.map((s) => s.clip)];
+  if (files.some((file) => !file)) return false;
+  const found = await Promise.all(
+    files.map((file) =>
+      access(join(dir, file as string)).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  return found.every(Boolean);
+}
+
+async function followSubtitlesOf(key: string): Promise<void> {
+  const job = jobs.get(key);
+  if (!job) return;
+  const wanted = await subtitlesWantedIn(job.sessionId);
+  const onDisk = needsRecut(job, wanted) && (await cutOnDisk(job));
+  if (followingSubtitles(job, wanted, onDisk) === job) return;
+  await update(key, (j) => followingSubtitles(j, wanted, onDisk));
+}
+
+export async function followSubtitles(sessionId: string): Promise<void> {
+  await ensureLoaded();
+  const keys = [...jobs.entries()]
+    .filter(([, job]) => job.sessionId === sessionId)
+    .map(([key]) => key);
+  for (const key of keys) await followSubtitlesOf(key);
 }
 
 const OLD_JOB_FILE = "job-cach-cu.json";
@@ -1163,10 +1283,15 @@ async function logAbandoned(job: VideoJob, request: SentRequest, outcome: Cancel
 
 const ABANDON_WAIT_MS = 4000;
 
-export async function retryShot(sessionId: string, scriptId: string, shot: number): Promise<null> {
+export async function retryShot(
+  sessionId: string,
+  scriptId: string,
+  shot: number,
+  note?: string,
+): Promise<null> {
   await ensureLoaded();
   await committedOrThrow(sessionId, scriptId);
-  await update(keyOf(sessionId, scriptId), (job) => retryShotState(job, shot, nowIso()));
+  await update(keyOf(sessionId, scriptId), (job) => retryShotState(job, shot, nowIso(), note));
   return null;
 }
 
@@ -1467,6 +1592,8 @@ async function perform(key: string, action: JobAction): Promise<void> {
       return runPollVoice(key, job, action.voice);
     case "assemble":
       return runAssemble(key, job);
+    case "recut":
+      return runRecut(key, job);
   }
 }
 
@@ -2568,46 +2695,41 @@ async function soundLayers(job: VideoJob, shots: JobShot[], totalSec: number) {
   return mixed;
 }
 
-async function runAssemble(key: string, job: VideoJob) {
+async function assembleCut(
+  job: VideoJob,
+  work: string,
+  subtitles: boolean,
+  progress: (share: number) => void,
+): Promise<string> {
   const dir = jobDir(job);
-  const work = join(dir, "assembly");
-  const startedAt = Date.now();
-  let lastShare = -1;
-  const progress = (share: number) => {
-    if (share - lastShare < 0.04 && share < 1) return;
-    lastShare = share;
-    void update(key, (j) => (j.final ? j : { ...j, assembleProgress: share }));
-  };
-  try {
-    await assertFfmpegBeforeAnyPaidStep();
-    await rm(work, { recursive: true, force: true });
-    await mkdir(work, { recursive: true });
-    const shots = [...job.shots].sort((a, b) => a.index - b.index);
-    const exact: string[] = [];
-    for (const [i, shot] of shots.entries()) {
-      const out = join(work, `clip-${String(i + 1).padStart(2, "0")}.mp4`);
-      await exactClip(
-        join(dir, shot.clip as string),
-        frameCount(shot.start ?? 0, shot.end ?? 0),
-        out,
-        OUTPUT_SIZE,
-      );
-      exact.push(out);
-      progress(((i + 1) / shots.length) * 0.5);
-    }
-    const inserts = holdInserts(
-      shots.map((s) => ({ line: s.lineIndex, hold: s.hold, end: s.end })),
+  await assertFfmpegBeforeAnyPaidStep();
+  await rm(work, { recursive: true, force: true });
+  await mkdir(work, { recursive: true });
+  const shots = [...job.shots].sort((a, b) => a.index - b.index);
+  const exact: string[] = [];
+  for (const [i, shot] of shots.entries()) {
+    const out = join(work, `clip-${String(i + 1).padStart(2, "0")}.mp4`);
+    await exactClip(
+      join(dir, shot.clip as string),
+      frameCount(shot.start ?? 0, shot.end ?? 0),
+      out,
+      OUTPUT_SIZE,
     );
-    const offsets = lineOffsets(job.lines.length, inserts);
-    const total =
-      job.dialogueSec !== undefined ? job.dialogueSec + holdsSec(shots) : (shots.at(-1)?.end ?? 0);
-    let dialogue = join(dir, job.dialogue as string);
-    if (inserts.length) {
-      const held = join(work, "dialogue-held.mp3");
-      await insertSilence(dialogue, job.dialogueSec ?? 0, inserts, held);
-      dialogue = held;
-    }
-    const assFile = join(work, "subtitles.ass");
+    exact.push(out);
+    progress(((i + 1) / shots.length) * 0.5);
+  }
+  const inserts = holdInserts(shots.map((s) => ({ line: s.lineIndex, hold: s.hold, end: s.end })));
+  const offsets = lineOffsets(job.lines.length, inserts);
+  const total =
+    job.dialogueSec !== undefined ? job.dialogueSec + holdsSec(shots) : (shots.at(-1)?.end ?? 0);
+  let dialogue = join(dir, job.dialogue as string);
+  if (inserts.length) {
+    const held = join(work, "dialogue-held.mp3");
+    await insertSilence(dialogue, job.dialogueSec ?? 0, inserts, held);
+    dialogue = held;
+  }
+  const assFile = subtitles ? join(work, "subtitles.ass") : null;
+  if (assFile) {
     const spans = job.lines.map((_, i) => {
       const mine = shots.filter((s) => s.lineIndex === i);
       if (job.lineSpans?.[i]) return heldSpans([job.lineSpans[i]], [offsets[i] ?? 0])[0];
@@ -2617,42 +2739,94 @@ async function runAssemble(key: string, job: VideoJob) {
         end: Math.max(...mine.map((s) => s.end ?? 0)),
       };
     });
-    const cues = wordCues(job.lines, spans);
-    await writeFile(assFile, buildAss(cues, OUTPUT_SIZE), "utf8");
-    const soundtrack = join(work, "soundtrack.wav");
-    const voiceOnly = { voice: dialogue, layers: [], totalSec: total, out: soundtrack };
-    const layers = await soundLayers(job, shots, total).catch((error) => {
-      console.warn("[video] sounds left out:", (error as Error).message);
-      return [];
-    });
-    await mixSoundtrack({ ...voiceOnly, layers }).catch((error) => {
-      if (!layers.length) throw error;
-      console.warn("[video] sounds left out of the mix:", (error as Error).message);
-      return mixSoundtrack(voiceOnly);
-    });
-    const tmp = join(work, "final.mp4");
-    await assembleOverDialogue(
-      exact,
-      soundtrack,
-      assFile,
-      join(work, "clips.txt"),
-      tmp,
-      total,
-      (share) => progress(0.5 + share * 0.5),
-    );
+    await writeFile(assFile, buildAss(wordCues(job.lines, spans), OUTPUT_SIZE), "utf8");
+  }
+  const soundtrack = join(work, "soundtrack.wav");
+  const voiceOnly = { voice: dialogue, layers: [], totalSec: total, out: soundtrack };
+  const layers = await soundLayers(job, shots, total).catch((error) => {
+    console.warn("[video] sounds left out:", (error as Error).message);
+    return [];
+  });
+  await mixSoundtrack({ ...voiceOnly, layers }).catch((error) => {
+    if (!layers.length) throw error;
+    console.warn("[video] sounds left out of the mix:", (error as Error).message);
+    return mixSoundtrack(voiceOnly);
+  });
+  const tmp = join(work, "final.mp4");
+  await assembleOverDialogue(
+    exact,
+    soundtrack,
+    assFile,
+    join(work, "clips.txt"),
+    tmp,
+    total,
+    (share) => progress(0.5 + share * 0.5),
+  );
+  return tmp;
+}
+
+function progressReporter(key: string, applies: (job: VideoJob) => boolean) {
+  let lastShare = -1;
+  return (share: number) => {
+    if (share - lastShare < 0.04 && share < 1) return;
+    lastShare = share;
+    void update(key, (j) => (applies(j) ? { ...j, assembleProgress: share } : j));
+  };
+}
+
+async function runAssemble(key: string, job: VideoJob) {
+  const dir = jobDir(job);
+  const work = join(dir, "assembly");
+  const startedAt = Date.now();
+  const progress = progressReporter(key, (j) => !j.final);
+  try {
+    const subtitles = await subtitlesWantedIn(job.sessionId);
+    const tmp = await assembleCut(job, work, subtitles, progress);
     const final = revFile(job, "final", "mp4");
     await rename(tmp, join(dir, final));
     const finalSec = await probeSeconds(join(dir, final));
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
     measured("assemble", (Date.now() - startedAt) / 1000);
-    await update(key, (j) => ({
+    await update(key, ({ subtitles: _, ...j }) => ({
       ...j,
       final,
       finalSec,
+      ...subtitlesFlag(subtitles),
       cutRev: j.rev ?? 0,
       assembleProgress: undefined,
     }));
+    await followSubtitlesOf(key);
   } catch (error) {
     await fail(key, error);
+  }
+}
+
+const RECUT_FAILED = "Không ghép lại được video";
+
+async function runRecut(key: string, job: VideoJob) {
+  const from = job.final;
+  if (!from) return;
+  const dir = jobDir(job);
+  const work = join(dir, "recut");
+  const recutting = (j: VideoJob) => Boolean(j.recut) && j.final === from;
+  try {
+    const subtitles = await subtitlesWantedIn(job.sessionId);
+    if (subtitles === hasSubtitles(job)) {
+      await update(key, (j) => recutSkipped(j, from));
+      return;
+    }
+    const tmp = await assembleCut(job, work, subtitles, progressReporter(key, recutting));
+    const current = jobs.get(key);
+    if (!current || !recutting(current)) return;
+    const final = recutFile(from, subtitles);
+    await rename(tmp, join(dir, final));
+    const finalSec = await probeSeconds(join(dir, final));
+    await update(key, (j) => recutMade(j, from, { final, finalSec, subtitles }));
+    await followSubtitlesOf(key);
+  } catch (error) {
+    console.error("[video] could not re-assemble", error);
+    await update(key, (j) => recutFailed(j, from, RECUT_FAILED));
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
 }

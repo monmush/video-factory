@@ -38,6 +38,12 @@ export const speakPrompt = (listening: boolean, ambient: string | undefined, ext
     .filter(Boolean)
     .join(" ");
 
+export const correctionLine = (note?: string) =>
+  note ? `Important correction, follow it exactly: ${note}` : "";
+
+export const withCorrection = (prompt: string, note?: string) =>
+  [prompt, correctionLine(note)].filter(Boolean).join(" ");
+
 export const MOTION_OF_A_STILL_MOMENT =
   "The moment in the picture comes alive: the people breathe, blink and shift slightly, anything loose in the place stirs gently, and the camera pushes in slowly. Nobody speaks.";
 

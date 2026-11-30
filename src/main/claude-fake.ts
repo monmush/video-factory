@@ -22,6 +22,7 @@ export function fakeClaudeStatus(): ClaudeCodeStatus | null {
     version: stage === "missing" ? null : "0.0.0",
     loggedIn: stage === "ready",
     plan: stage === "ready" ? "max" : null,
+    account: stage === "ready" ? "ban@example.com" : null,
   };
 }
 

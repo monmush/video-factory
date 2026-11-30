@@ -35,6 +35,7 @@ import {
   settle,
   stepReportedFailure,
   type VideoJob,
+  withOwnModel,
 } from "./video-job";
 import { motionUsd, speechUsd, videoModel } from "./video-models";
 import { keptVoices, voiceMade, withVoiceChoices } from "./voice-step";
@@ -170,6 +171,16 @@ describe("the series' models are taken when the first paid request is sent", () 
     const old = { ...finished(), dubbed: true as const };
     expect(followSeriesModels(old, h3)).toBe(old);
     expect(keepModels(old, h3)).toBe(old);
+  });
+
+  it("a video with its own model ignores the series for that kind until it follows again", () => {
+    const own = withOwnModel(plannedJob(), "video", "minimax-h3-max", undefined);
+    const seriesPicksWan = followSeriesModels(own, { image: "nano-banana-pro", video: "wan-3" });
+    expect(seriesPicksWan.models).toEqual({ image: "nano-banana-pro", video: "minimax-h3-max" });
+    expect(keepModels(own, { video: "wan-3" }).models?.video).toBe("minimax-h3-max");
+    const followsAgain = withOwnModel(seriesPicksWan, "video", null, { video: "wan-3" });
+    expect(followsAgain.ownModels).toBeUndefined();
+    expect(followsAgain.models?.video).toBe("wan-3");
   });
 });
 

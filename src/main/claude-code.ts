@@ -93,7 +93,7 @@ export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
   cachedPath = undefined;
   shellPath = null;
   const bin = await findClaude();
-  if (!bin) return { installed: false, version: null, loggedIn: false, plan: null };
+  if (!bin) return { installed: false, version: null, loggedIn: false, plan: null, account: null };
   const version = await run(bin, ["--version"], { timeout: 10_000, env: claudeEnv() })
     .then((r) => r.stdout.trim().split(" ")[0] ?? null)
     .catch(() => null);
@@ -102,15 +102,21 @@ export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
       timeout: 10_000,
       env: claudeEnv(),
     });
-    const status = JSON.parse(stdout) as { loggedIn?: boolean; subscriptionType?: string };
+    const status = JSON.parse(stdout) as {
+      loggedIn?: boolean;
+      subscriptionType?: string;
+      email?: string;
+    };
+    const loggedIn = Boolean(status.loggedIn);
     return {
       installed: true,
       version,
-      loggedIn: Boolean(status.loggedIn),
+      loggedIn,
       plan: status.subscriptionType ?? null,
+      account: loggedIn && typeof status.email === "string" ? status.email : null,
     };
   } catch {
-    return { installed: true, version, loggedIn: false, plan: null };
+    return { installed: true, version, loggedIn: false, plan: null, account: null };
   }
 }
 

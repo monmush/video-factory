@@ -36,7 +36,7 @@ export const MODEL_KINDS: readonly { kind: ModelKind; label: string; models: Mod
   },
 ];
 
-const isModel = (kind: ModelKind, id: unknown) =>
+export const isModel = (kind: ModelKind, id: unknown) =>
   kind === "image" ? isImageModelId(id) : isVideoModelId(id);
 
 export function seriesModels(raw: unknown): SeriesModels | undefined {
@@ -52,6 +52,9 @@ export const resolvedModels = (picked?: SeriesModels): JobModels => ({
   image: picked?.image ?? AUTO_MODELS.image,
   video: picked?.video ?? AUTO_MODELS.video,
 });
+
+export const ownOrSeriesModels = (series?: SeriesModels, own?: SeriesModels): JobModels =>
+  resolvedModels({ ...series, ...own });
 
 export const modelName = (kind: ModelKind, id: string): string =>
   MODEL_KINDS.find((k) => k.kind === kind)?.models.find((m) => m.id === id)?.name ?? id;

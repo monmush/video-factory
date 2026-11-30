@@ -19,6 +19,7 @@ import {
   jobPhase,
   nextActions,
   resumeJob,
+  retryShot,
   revFile,
   settle,
   type VideoJob,
@@ -103,6 +104,46 @@ describe("redoing one shot", () => {
     };
     expect(() => applyFix(photo, [{ op: "redo_shot", shot: 3 }], LATER)).toThrow(FixError);
     expect(() => applyFix(job, [{ op: "redo_shot", shot: 9 }], LATER)).toThrow("Không có cảnh 10");
+  });
+});
+
+describe("what to change, said with the redo", () => {
+  it("a moving shot keeps the note for its clip; the price does not change", () => {
+    const job = done();
+    const plain = { op: "redo_shot" as const, shot: MOVING };
+    const noted = { ...plain, note: " slower push-in " };
+    const fixed = applyFix(job, [noted], LATER);
+    expect(fixed.shots[MOVING]?.note).toBe("slower push-in");
+    expect(fixed.frames.every((f) => !f.note)).toBe(true);
+    expect(fixPriceUsd(job, [noted], LATER)).toBeCloseTo(fixPriceUsd(job, [plain], LATER));
+  });
+
+  it("a shot made from its still gives the note to the still that is drawn again", () => {
+    const fixed = applyFix(stillDone(), [{ op: "redo_shot", shot: 1, note: "no cup" }], LATER);
+    expect(fixed.frames.find((f) => f.id === "kf:master")?.note).toBe("no cup");
+    expect(fixed.shots[1]?.note).toBeUndefined();
+  });
+
+  it("a later redo without a note keeps the earlier one; a new note replaces it", () => {
+    const first = applyFix(done(), [{ op: "redo_shot", shot: MOVING, note: "slower" }], LATER);
+    const made = finished(first);
+    const again = applyFix(made, [{ op: "redo_shot", shot: MOVING }], LATER);
+    expect(again.shots[MOVING]?.note).toBe("slower");
+    const replaced = applyFix(made, [{ op: "redo_shot", shot: MOVING, note: "faster" }], LATER);
+    expect(replaced.shots[MOVING]?.note).toBe("faster");
+  });
+
+  it("retrying a failed clip carries the note; an empty note changes nothing", () => {
+    const job = settle({
+      ...done(),
+      status: "running",
+      shots: done().shots.map((s) =>
+        s.index === MOVING ? { ...s, state: "failed", clip: undefined, retried: true } : s,
+      ),
+    });
+    expect(retryShot(job, MOVING, LATER, "  ").shots[MOVING]?.note).toBeUndefined();
+    const retried = retryShot(job, MOVING, LATER, " calmer ");
+    expect(retried.shots[MOVING]).toMatchObject({ state: "queued", note: "calmer" });
   });
 });
 

@@ -367,6 +367,8 @@ function TextAiSection() {
   }, [run]);
   useEffect(() => {
     void refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
   const errorLine = error && <p className="mt-2 text-xs text-destructive-foreground">{error}</p>;
@@ -384,7 +386,12 @@ function TextAiSection() {
   const cc = status.claudeCode;
   const ccReady = cc.installed && cc.loggedIn;
   const claudeState = ccReady
-    ? `Claude Code ${cc.version ?? ""} đã đăng nhập${cc.plan ? ` · gói ${cc.plan.charAt(0).toUpperCase()}${cc.plan.slice(1)}` : ""}.`
+    ? [
+        cc.account ?? "Đã đăng nhập Claude",
+        cc.plan && `gói ${cc.plan.charAt(0).toUpperCase()}${cc.plan.slice(1)}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : cc.installed
       ? "Claude Code đã cài nhưng chưa đăng nhập."
       : "Chưa cài Claude Code trên máy này.";
@@ -413,6 +420,15 @@ function TextAiSection() {
         {!cc.installed && installer.error && (
           <Button variant="outline" size="sm" onClick={installer.openTerminal}>
             Mở Terminal để cài
+          </Button>
+        )}
+        {ccReady && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void run(() => api.invoke("ai:open-terminal", "switch"))}
+          >
+            Đổi tài khoản
           </Button>
         )}
         <Button variant="ghost-muted" size="sm" onClick={refresh} disabled={checking}>

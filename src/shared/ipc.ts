@@ -1,6 +1,6 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
 import type { MaterialItem } from "./material";
-import type { SeriesModels } from "./models";
+import type { ModelKind, SeriesModels } from "./models";
 import type { Note } from "./notes";
 import type { PaidWork } from "./paid-work";
 import type { ProductMix } from "./product-mix";
@@ -9,6 +9,9 @@ import type { UsageData } from "./usage-stats";
 import type { ExportPick } from "./video-export";
 import type { FixChange } from "./video-fix";
 import type { StepAverages, VideoJob } from "./video-job";
+import type { VideoModelId } from "./video-models";
+
+export type ClaudeTerminalAction = "install" | "login" | "switch";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -31,6 +34,7 @@ export interface Series {
 
 export interface SessionSettings {
   productMix?: ProductMix;
+  subtitles?: false;
 }
 
 export interface Session {
@@ -350,6 +354,7 @@ export interface ClaudeCodeStatus {
   version: string | null;
   loggedIn: boolean;
   plan: string | null;
+  account: string | null;
 }
 
 export interface AiStatus {
@@ -545,13 +550,17 @@ export interface IpcContract {
     args: [input: { sessionId: string; choice: ChatModelChoice }];
     result: null;
   };
-  "ai:open-terminal": { args: [action: "install" | "login"]; result: null };
+  "ai:open-terminal": { args: [action: ClaudeTerminalAction]; result: null };
   "board:variant": {
     args: [input: { sessionId: string; scriptId: string; direction?: string }];
     result: null;
   };
   "board:retry": { args: [input: { sessionId: string; scriptId: string }]; result: null };
   "board:copy": { args: [input: { sessionId: string; scriptId: string }]; result: string };
+  "board:duplicate": {
+    args: [input: { sessionId: string; scriptIds: string[] }];
+    result: string[];
+  };
   "board:delete": { args: [input: { sessionId: string; ids: string[] }]; result: null };
   "board:restore": { args: [input: { sessionId: string; ids: string[] }]; result: null };
   "board:pin": {
@@ -672,7 +681,7 @@ export interface IpcContract {
   "video:make-all": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
   "video:retry-shot": {
-    args: [input: { sessionId: string; scriptId: string; shot: number }];
+    args: [input: { sessionId: string; scriptId: string; shot: number; note?: string }];
     result: null;
   };
   "video:fix": {
@@ -694,6 +703,14 @@ export interface IpcContract {
   "video:tempo": {
     args: [input: { sessionId: string; scriptId: string; tempo: number }];
     result: null;
+  };
+  "video:models": {
+    args: [input: { sessionId: string; scriptId: string; kind: ModelKind; id: string | null }];
+    result: null;
+  };
+  "video:another": {
+    args: [input: { sessionId: string; scriptId: string; video: VideoModelId }];
+    result: string;
   };
   "video:save": { args: [input: { sessionId: string; scriptId: string }]; result: string | null };
   "video:save-many": {
@@ -745,6 +762,7 @@ export const IPC_CHANNELS = [
   "board:variant",
   "board:retry",
   "board:copy",
+  "board:duplicate",
   "board:delete",
   "board:restore",
   "board:pin",
@@ -803,6 +821,8 @@ export const IPC_CHANNELS = [
   "video:remake",
   "video:fresh-picture",
   "video:tempo",
+  "video:models",
+  "video:another",
   "video:save",
   "video:save-many",
 ] as const satisfies readonly IpcChannel[];

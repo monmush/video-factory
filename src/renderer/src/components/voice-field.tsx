@@ -8,10 +8,13 @@ import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { Button } from "./ui/button";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "./ui/tabs";
 import { Textarea } from "./ui/textarea";
 
 const SUGGEST_AFTER_MS = 1000;
 const SAMPLE_CHECK_AFTER_MS = 250;
+
+type VoiceSource = "made" | "upload";
 
 export function VoiceField({
   value,
@@ -37,9 +40,19 @@ export function VoiceField({
   const suggestions = useVoiceSuggestions(name, description);
   const player = usePlayer();
   const upload = useUploadedVoice(uploaded);
+  const [source, setSource] = useState<VoiceSource>(uploaded ? "upload" : "made");
+  const lastUploaded = useRef(uploaded);
   const [picking, setPicking] = useState(false);
   const [pickFailed, setPickFailed] = useState<string | null>(null);
   const changeLocked = disabled || picking;
+
+  const choose = (next: VoiceSource) => {
+    if (changeLocked || next === source) return;
+    player.stop();
+    setPickFailed(null);
+    setSource(next);
+    onUploadedChange(next === "upload" ? lastUploaded.current : null);
+  };
 
   const pick = async () => {
     setPicking(true);
@@ -48,6 +61,7 @@ export function VoiceField({
       const picked = await api.invoke("voices:pick-upload");
       if (!picked) return;
       upload.remember(picked);
+      lastUploaded.current = picked.file;
       onUploadedChange(picked.file);
       player.toggle(picked.url);
     } catch (e) {
@@ -57,70 +71,40 @@ export function VoiceField({
     }
   };
 
-  const remove = () => {
-    player.stop();
-    setPickFailed(null);
-    onUploadedChange(null);
-  };
-
   const playing = upload.url ? player.playing === upload.url : false;
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <Tabs
+      value={source}
+      onValueChange={(next) => choose(next === "upload" ? "upload" : "made")}
+      className="flex flex-col gap-1.5"
+    >
       <div className="flex min-h-6 items-center justify-between gap-2">
         <label htmlFor="character-voice" className="font-medium">
           Giọng nói
         </label>
-        <span className="flex items-center gap-2">
-          {pickFailed && <span className="text-xs text-destructive-foreground">{pickFailed}</span>}
-          {upload.url ? (
-            <>
-              <Button variant="outline" size="xs" disabled={changeLocked} onClick={pick}>
-                Đổi
-              </Button>
-              <Button variant="outline" size="xs" disabled={changeLocked} onClick={remove}>
-                Gỡ
-              </Button>
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() => upload.url && player.toggle(upload.url)}
-              >
-                {playing ? <Square className="fill-current" /> : <Play />}
-                {playing ? "Dừng" : "Nghe thử"}
-              </Button>
-            </>
-          ) : (
-            upload.url === null && (
-              <>
-                <Button variant="outline" size="xs" disabled={changeLocked} onClick={pick}>
-                  <Upload />
-                  Tải lên
-                </Button>
-                <ListenControl text={value} name={name} description={description} player={player} />
-              </>
-            )
-          )}
-        </span>
+        <TabsList>
+          <TabsTab value="made">AI tạo</TabsTab>
+          <TabsTab value="upload">Tải lên</TabsTab>
+        </TabsList>
       </div>
-      <Textarea
-        id="character-voice"
-        rows={2}
-        maxLength={MAX_VOICE_CHARS}
-        value={shown}
-        placeholder={fallback}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value.trim() ? e.target.value : "")}
-        onBlur={(e) => {
-          if (!e.target.value.trim()) onChange(null);
-        }}
-      />
-      {suggestions.waiting ? (
-        <span className="shimmer-text text-xs">Đang gợi ý giọng…</span>
-      ) : (
-        suggestions.list.length > 0 && (
+      <TabsPanel value="made" className="flex flex-col gap-1.5">
+        <Textarea
+          id="character-voice"
+          rows={2}
+          className="field-sizing-content min-h-16"
+          maxLength={MAX_VOICE_CHARS}
+          value={shown}
+          placeholder={fallback}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value.trim() ? e.target.value : "")}
+          onBlur={(e) => {
+            if (!e.target.value.trim()) onChange(null);
+          }}
+        />
+        {suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {suggestions.list.map((s) => (
+            {suggestions.map((s) => (
               <Button
                 key={s.text}
                 variant="outline"
@@ -133,15 +117,42 @@ export function VoiceField({
               </Button>
             ))}
           </div>
-        )
-      )}
-    </div>
+        )}
+        <ListenControl text={value} name={name} description={description} player={player} />
+      </TabsPanel>
+      <TabsPanel value="upload" className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {upload.url && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => upload.url && player.toggle(upload.url)}
+            >
+              {playing ? <Square className="fill-current" /> : <Play />}
+              {playing ? "Dừng" : "Nghe thử"}
+            </Button>
+          )}
+          {upload.url !== undefined && (
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={changeLocked}
+              title="Dùng 12 giây đầu của tệp"
+              onClick={pick}
+            >
+              <Upload />
+              {upload.url ? "Đổi tệp" : "Chọn tệp"}
+            </Button>
+          )}
+        </div>
+        {pickFailed && <span className="text-xs text-destructive-foreground">{pickFailed}</span>}
+      </TabsPanel>
+    </Tabs>
   );
 }
 
 function useVoiceSuggestions(name: string, description: string) {
   const [list, setList] = useState<VoiceSuggestion[]>([]);
-  const [waiting, setWaiting] = useState(false);
   const latest = useRef({ name, description });
   latest.current = { name, description };
   const asked = useRef<string | null>(null);
@@ -155,7 +166,6 @@ function useVoiceSuggestions(name: string, description: string) {
     const ask = () => {
       if (asked.current === wanted) return;
       asked.current = wanted;
-      setWaiting(true);
       api
         .invoke("voices:suggest", { name: latest.current.name, description: wanted })
         .then((found) => {
@@ -163,9 +173,6 @@ function useVoiceSuggestions(name: string, description: string) {
         })
         .catch(() => {
           if (asked.current === wanted) setList([]);
-        })
-        .finally(() => {
-          if (asked.current === wanted) setWaiting(false);
         });
     };
     if (first) {
@@ -176,7 +183,7 @@ function useVoiceSuggestions(name: string, description: string) {
     return () => window.clearTimeout(timer);
   }, [description]);
 
-  return { list, waiting };
+  return list;
 }
 
 function sampleKey(text: string, name: string, description: string): string {
@@ -278,26 +285,26 @@ function ListenControl({
   const playing = url !== null && player.playing === url;
 
   return (
-    <span className="flex items-center gap-2">
-      {failed === key && (
-        <span className="text-xs text-destructive-foreground">Không tạo được giọng</span>
-      )}
+    <span className="flex flex-wrap items-center gap-2">
       {url ? (
         <>
-          <HoldButton tone="outline" size="xs" onHold={() => make("voices:remake")}>
-            Tạo lại
-            {price}
-          </HoldButton>
           <Button variant="outline" size="xs" onClick={() => player.toggle(url)}>
             {playing ? <Square className="fill-current" /> : <Play />}
             {playing ? "Dừng" : "Nghe thử"}
           </Button>
+          <HoldButton tone="outline" size="xs" onHold={() => make("voices:remake")}>
+            Tạo lại
+            {price}
+          </HoldButton>
         </>
       ) : (
         <HoldButton tone="outline" size="xs" onHold={() => make("voices:make")}>
-          Giữ để nghe
+          Giữ để tạo giọng
           {price}
         </HoldButton>
+      )}
+      {failed === key && (
+        <span className="text-xs text-destructive-foreground">Không tạo được giọng</span>
       )}
     </span>
   );

@@ -81,6 +81,13 @@ Open:
 
 **Videos made the old way (voice first, then lip sync).** A finished one stays to watch, save and see its cost; it cannot be fixed ("Video làm theo cách cũ" where the models row would be) and its "⋯" menu has "Tạo lại video": a fresh video for the same script (staged, then the usual hold), the old `job.json` kept as `job-cach-cu.json` and new files written under a new revision so none of the old ones is overwritten. An unfinished one was reset on load to a fresh, not-started video, files left alone.
 
+## Saying what to change on a redo, and subtitles on or off (30 November 2026)
+
+Asked after the test round of 28 November.
+
+- **A note on a redo.** Picking a scene opens the bar with a one-line field, "Muốn đổi gì? (không bắt buộc)", above "Giữ để làm lại". The note goes to what is made again: the picture when the redo draws it again, the clip (and its speech) when the video model makes it again, added to the prompt as a correction to follow exactly. It stays for later redos until a new note replaces it and never changes the price. Empty means a plain redo. A failed scene goes through the same bar ("Thử lại" selects it, then "Giữ để thử lại"). Known limit: on a finished video the redo remakes the clip from the same picture, so a wish about what the picture shows needs "Sửa video" in the chat.
+- **Subtitles per batch.** The Video page has a quiet strip of settings at the top; its one setting is "Phụ đề" (on by default, stored on the session). Switching it re-assembles every finished video of the batch on this Mac, free, while the old cut stays playable; videos still being made pick it up at assembly. It is not a fix: no "Bản trước", no cost, and a failed re-assembly leaves the old video intact. Videos made the old way are left as they are. Code: `src/shared/recut.ts`.
+
 ## Saving several videos at once — built 20 November 2026
 
 Code: `src/shared/video-export.ts` (pure, tested), `saveFinals` in `src/main/video/runner.ts`, `src/renderer/src/components/save-videos.tsx`. Driven in fixture mode on a copy of the data, with the folder picker stubbed; the real picker was only seen opening.

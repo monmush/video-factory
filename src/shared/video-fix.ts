@@ -11,11 +11,12 @@ import {
   type JobShot,
   madeByProvider,
   type VideoJob,
+  withNote,
   withSpeech,
 } from "./video-job";
 
 export type FixChange =
-  | { op: "redo_shot"; shot: number; visual?: string }
+  | { op: "redo_shot"; shot: number; visual?: string; note?: string }
   | { op: "redo_still"; frame: string; note?: string }
   | { op: "replace_line"; line: number; shots: PlannedShot[] };
 
@@ -41,9 +42,14 @@ export function canUseCut(job: VideoJob, cut: JobCut): boolean {
   return !job.live || Boolean(cut.routes) || sameLayout(job.shots, cut.shots);
 }
 
+const withoutCutState = (job: VideoJob): VideoJob => {
+  const { subtitles: _, recut: __, recutError: ___, ...rest } = job;
+  return rest;
+};
+
 export function withCut(job: VideoJob, cut: JobCut): VideoJob {
   const { routes, ...fields } = cut;
-  const next: VideoJob = { ...job, ...fields };
+  const next: VideoJob = { ...withoutCutState(job), ...fields };
   if (!job.live) return next;
   if (routes) return { ...next, live: { ...job.live, plan: { ...job.live.plan, routes } } };
   if (sameLayout(job.shots, cut.shots)) return next;
@@ -70,7 +76,7 @@ export const clearShot = (s: JobShot): JobShot => ({
 });
 
 const clearFrame = (f: JobFrame, note?: string): JobFrame => ({
-  ...f,
+  ...withNote(f, note),
   file: undefined,
   plate: undefined,
   source: undefined,
@@ -87,7 +93,6 @@ const clearFrame = (f: JobFrame, note?: string): JobFrame => ({
   error: undefined,
   materialFile: undefined,
   ...(f.material ? { fresh: true } : {}),
-  ...(note?.trim() ? { note: note.trim() } : {}),
 });
 
 const freshFrame = (f: JobFrame): JobFrame => (f.material ? { ...f, fresh: true } : f);
@@ -103,7 +108,7 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
     throw new FixError(SPEECH_FIXED);
   }
   let next: VideoJob = {
-    ...job,
+    ...withoutCutState(job),
     rev: (job.rev ?? 0) + 1,
     ...(job.final
       ? { previous: cutOf(job), final: undefined, finalSec: undefined, cutRev: undefined }
@@ -148,7 +153,7 @@ export const speechFixRefused = (job: VideoJob, change: FixChange) =>
 function applyChange(job: VideoJob, change: FixChange): VideoJob {
   switch (change.op) {
     case "redo_shot":
-      return redoShot(job, change.shot, change.visual);
+      return redoShot(job, change.shot, change.visual, change.note);
     case "redo_still":
       return redoStill(job, change.frame, change.note);
     case "replace_line":
@@ -162,7 +167,7 @@ function shotAt(job: VideoJob, index: number): JobShot {
   return shot;
 }
 
-function redoShot(job: VideoJob, index: number, visual?: string): VideoJob {
+function redoShot(job: VideoJob, index: number, visual?: string, note?: string): VideoJob {
   const shot = shotAt(job, index);
   const withVisual = (s: JobShot) =>
     s.index === index && visual?.trim() ? { ...s, visual: visual.trim() } : s;
@@ -171,7 +176,9 @@ function redoShot(job: VideoJob, index: number, visual?: string): VideoJob {
     return {
       ...job,
       frames: job.frames.map((f) => (f.id === frame?.id && shot.reused ? freshFrame(f) : f)),
-      shots: job.shots.map((s) => (s.index === index ? clearShot(withVisual(s)) : s)),
+      shots: job.shots.map((s) =>
+        s.index === index ? clearShot(withNote(withVisual(s), note)) : s,
+      ),
     };
   }
   const frame = frameFor(job, shot);
@@ -180,7 +187,7 @@ function redoShot(job: VideoJob, index: number, visual?: string): VideoJob {
   }
   return {
     ...job,
-    frames: job.frames.map((f) => (f.id === frame.id ? clearFrame(f) : f)),
+    frames: job.frames.map((f) => (f.id === frame.id ? clearFrame(f, note) : f)),
     shots: job.shots.map((s) =>
       frameIdFor(s) === frame.id ? clearShot(withVisual(s)) : withVisual(s),
     ),

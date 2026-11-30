@@ -46,6 +46,9 @@ const writesInOrderPerSession = new Map<string, Promise<unknown>>();
 const scriptsBeingWrittenInThisProcess = new Set<string>();
 export const runningRequests = new Set<string>();
 
+export const isWriting = () =>
+  runningRequests.size > 0 || scriptsBeingWrittenInThisProcess.size > 0;
+
 export const now = () => new Date().toISOString();
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -631,6 +634,21 @@ export async function copy(sessionId: string, scriptId: string): Promise<string>
     clearMarks(b);
     const card = insertCopy(b, source);
     return card.id;
+  });
+}
+
+export function duplicate(
+  sessionId: string,
+  scriptIds: readonly string[],
+): Promise<{ sourceId: string; copyId: string }[]> {
+  return mutateBoard(sessionId, (b) => {
+    const sources = [...new Set(scriptIds)].flatMap((id) => {
+      const source = b.scripts.find((s) => s.id === id && !s.deletedAt && s.status === "ready");
+      return source ? [source] : [];
+    });
+    if (!sources.length) throw new Error("Không tìm thấy kịch bản");
+    clearMarks(b);
+    return sources.map((source) => ({ sourceId: source.id, copyId: insertCopy(b, source).id }));
   });
 }
 

@@ -184,7 +184,6 @@ function CharacterForm({
   const latestDescription = useRef(description);
   latestDescription.current = description;
   const [describing, setDescribing] = useState(false);
-  const [describeNote, setDescribeNote] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
   const createdId = useRef<string | null>(null);
@@ -430,19 +429,7 @@ function CharacterForm({
       ...result.images.map((img) => fromStaged(img, "ai", img.angle)),
     ]);
     const failed = result.failed.map((f) => ANGLE_LABELS[f.angle]).join(", ");
-    setAngleNote(
-      [
-        result.source === "fixture"
-          ? "Chế độ thử: ảnh mẫu là bản sao ảnh gốc, chưa gọi API."
-          : result.cost !== null
-            ? `Đã dùng khoảng ${formatCost(result.cost)}.`
-            : null,
-        failed ? `Không tạo được: ${failed}.` : null,
-        result.images.length ? "Bỏ ảnh nào chưa đạt trước khi lưu." : null,
-      ]
-        .filter(Boolean)
-        .join(" "),
-    );
+    setAngleNote(failed ? `Không tạo được: ${failed}.` : null);
   };
 
   useEffect(() => {
@@ -527,15 +514,6 @@ function CharacterForm({
         setPreviousDescription(before);
         setDescription(result.description);
       }
-      setDescribeNote(
-        result.source === "fixture"
-          ? "Chế độ thử: đây là mô tả mẫu, chưa gọi API."
-          : result.source === "claude-code"
-            ? "Viết bằng Claude trên máy này, tính vào gói Claude của bạn."
-            : result.cost !== null
-              ? `Đã dùng ${formatCost(result.cost)}.`
-              : null,
-      );
     } catch (e) {
       setError(`Không tạo được mô tả: ${errorMessage(e)}`);
     } finally {
@@ -962,12 +940,7 @@ function CharacterForm({
           <Field
             label="Mã gắn thẻ"
             htmlFor="character-handle"
-            hint={
-              handleError ??
-              (handle
-                ? `Gõ @${handle} trong lời nhắc để gọi ${copy.noun} này.`
-                : `Tự tạo từ tên. Dùng để gọi ${copy.noun} trong lời nhắc.`)
-            }
+            hint={handleError ?? undefined}
             invalid={Boolean(handleError)}
           >
             <div className="relative">
@@ -988,7 +961,7 @@ function CharacterForm({
             </div>
           </Field>
 
-          <Field label="Mô tả" htmlFor="character-description" hint={copy.descriptionHint}>
+          <Field label="Mô tả" htmlFor="character-description">
             <Textarea
               id="character-description"
               rows={6}
@@ -1032,14 +1005,12 @@ function CharacterForm({
                   onClick={() => {
                     setDescription(previousDescription);
                     setPreviousDescription(null);
-                    setDescribeNote(null);
                   }}
                 >
                   Hoàn tác
                 </Button>
               )}
             </div>
-            {describeNote && <p className="mt-2 text-xs text-muted-foreground">{describeNote}</p>}
           </Field>
 
           {kind === "character" && (

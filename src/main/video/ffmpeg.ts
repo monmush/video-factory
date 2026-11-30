@@ -370,10 +370,13 @@ export async function exactClip(
   ]);
 }
 
+const assPathOf = (assFile: string) =>
+  assFile.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
+
 export async function assembleOverDialogue(
   clips: string[],
   dialogue: string,
-  assFile: string,
+  assFile: string | null,
   listFile: string,
   out: string,
   totalSec: number,
@@ -384,7 +387,7 @@ export async function assembleOverDialogue(
     clips.map((c) => `file '${c.replace(/'/g, "'\\''")}'`).join("\n"),
     "utf8",
   );
-  const assPath = assFile.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
+  const subtitles = assFile ? ["-vf", `ass='${assPathOf(assFile)}'`] : [];
   await ffmpeg(
     [
       "-f",
@@ -399,8 +402,7 @@ export async function assembleOverDialogue(
       "0:v",
       "-map",
       "1:a",
-      "-vf",
-      `ass='${assPath}'`,
+      ...subtitles,
       "-af",
       `aresample=${OUTPUT.sampleRate},aformat=channel_layouts=stereo`,
       "-t",

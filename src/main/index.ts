@@ -12,7 +12,7 @@ import { startRunner } from "./video/runner";
 
 function showAppIconInDevelopmentDock() {
   if (app.isPackaged) return;
-  const icon = join(app.getAppPath(), "build/icon.png");
+  const icon = join(app.getAppPath(), "build/icon-dev.png");
   if (existsSync(icon)) app.dock?.setIcon(icon);
 }
 

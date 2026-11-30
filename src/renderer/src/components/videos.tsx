@@ -2,14 +2,15 @@ import { boardOrder, formatClock, formatSeconds } from "@shared/board";
 import { inFlightUsd, stillToPayUsd } from "@shared/cost/estimate";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
-import { failedUnpaid, videoUntouched } from "@shared/edit-in-place";
+import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
 import { mediaUrl, type Script } from "@shared/ipc";
-import { type JobModels, modelsLabel, resolvedModels } from "@shared/models";
+import { type ModelKind, modelsLabel, resolvedModels, type SeriesModels } from "@shared/models";
 import { isNetworkMessage, OFFLINE_MESSAGE } from "@shared/net-error";
 import { scriptSeconds } from "@shared/pace";
 import { stillOwedHint } from "@shared/paid-work";
 import { phaseSecNow, timed, totalSec } from "@shared/phase-clock";
 import { committedIds, finishedScripts } from "@shared/ready-check";
+import { subtitlesBeingMade, subtitlesWanted } from "@shared/recut";
 import { sceneNotes } from "@shared/scene-notes";
 import { OUTDATED_TEXT, readyToMake } from "@shared/staging-status";
 import { finishedLength, jobTempo } from "@shared/tempo";
@@ -38,6 +39,7 @@ import {
   type TimedPhase,
   type VideoJob,
 } from "@shared/video-job";
+import { VIDEO_MODELS } from "@shared/video-models";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Check,
@@ -54,7 +56,7 @@ import {
   TriangleAlert,
   WandSparkles,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { addRefs, editAsNewVersion, requestChatFocus, useBoard } from "@/lib/board";
 import { type ScriptStaging, STAGE_LABEL, stagingOf } from "@/lib/staging";
@@ -73,14 +75,25 @@ import { agentWork } from "@/lib/wow-mode";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
+import { MODELS_LABEL, ModelGroups } from "./models-chip";
 import { Page } from "./page";
 import { stagingText, useMakeVideos } from "./ready-check";
 import { SaveVideosButton } from "./save-videos";
 import { PlanningSteps } from "./shot-brief";
-import { TempoMenu } from "./tempo-menu";
+import { InlineMenuTrigger, TempoMenu } from "./tempo-menu";
 import { Button } from "./ui/button";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Input } from "./ui/input";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "./ui/menu";
+import { Switch } from "./ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
 
@@ -93,6 +106,17 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const state = useVideoJobs(sessionId);
   const make = useMakeVideos({ sessionId });
   const loadError = useVideoJobsError(sessionId);
+  const list = useRef<HTMLUListElement>(null);
+  const [revealId, setRevealId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!revealId) return;
+    const card = list.current?.querySelector<HTMLElement>(
+      `[data-video-card="${CSS.escape(revealId)}"]`,
+    );
+    if (!card) return;
+    setRevealId(null);
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
   if (!state && loadError) {
     return (
       <Page className="pt-0">
@@ -111,10 +135,14 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const committed = committedIds(session, board.scripts);
   const finished = finishedScripts(board.scripts);
   const sent = finished.filter((s) => committed.includes(s.id));
+  const subtitles = subtitlesWanted(session.settings);
 
   return (
     <Page className="pt-2">
-      <ul className="flex flex-col gap-4">
+      <SettingsStrip>
+        <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
+      </SettingsStrip>
+      <ul ref={list} className="flex flex-col gap-4">
         {sent.map((script) => (
           <VideoCard
             key={script.id}
@@ -124,10 +152,45 @@ export function VideosList({ sessionId }: { sessionId: string }) {
             job={state.jobs.get(script.id) ?? null}
             averages={state.averages}
             make={make}
+            subtitles={subtitles}
+            onAnother={setRevealId}
           />
         ))}
       </ul>
     </Page>
+  );
+}
+
+function SettingsStrip({ children }: { children: ReactNode }) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs">
+      {children}
+    </div>
+  );
+}
+
+function SubtitlesSwitch({ sessionId, on }: { sessionId: string; on: boolean }) {
+  const { error, run } = useAction();
+  const id = useId();
+  return (
+    <span className="flex items-center gap-2">
+      <label htmlFor={id} className="cursor-pointer text-muted-foreground">
+        Phụ đề
+      </label>
+      <Switch
+        id={id}
+        checked={on}
+        onCheckedChange={(checked) =>
+          run(() =>
+            api.invoke("session:update", {
+              id: sessionId,
+              settings: { subtitles: checked ? null : false },
+            }),
+          )
+        }
+      />
+      {error && <span className="text-destructive-foreground">{error}</span>}
+    </span>
   );
 }
 
@@ -164,19 +227,40 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
   );
 }
 
-function ModelsRow({ job, series }: { job: VideoJob | null; series: JobModels }) {
-  const label = modelsLabel(job ? modelsOf(job) : series);
-  const kept = Boolean(job?.modelsKept) && modelsLabel(series) !== label;
+function ModelsRow({
+  job,
+  series,
+  onPick,
+}: {
+  job: VideoJob | null;
+  series: SeriesModels | undefined;
+  onPick: (kind: ModelKind, id: string | null) => void;
+}) {
+  const followed = resolvedModels(series);
+  const label = modelsLabel(job ? modelsOf(job) : followed);
+  const kept = Boolean(job?.modelsKept) && modelsLabel(followed) !== label;
   return (
     <span className="flex items-center gap-1.5">
-      <span className="text-muted-foreground">Mô hình</span>
-      {kept ? (
+      <span className="text-muted-foreground">{MODELS_LABEL}</span>
+      {!job || modelsOpen(job) ? (
+        <Menu>
+          <InlineMenuTrigger label={`${MODELS_LABEL}: ${label}`} value={label} />
+          <MenuPopup align="start" className="min-w-56">
+            <ModelGroups
+              value={job?.ownModels}
+              onPick={onPick}
+              followLabel="Theo series"
+              followed={followed}
+            />
+          </MenuPopup>
+        </Menu>
+      ) : kept ? (
         <Tooltip>
           <TooltipTrigger render={<span className="cursor-default font-medium text-foreground" />}>
             {label}
           </TooltipTrigger>
           <TooltipPopup side="top" align="center" className="text-xs">
-            Video đã bắt đầu tạo nên giữ mô hình này
+            {MODELS_KEPT}
           </TooltipPopup>
         </Tooltip>
       ) : (
@@ -217,7 +301,7 @@ function statusLine(
     case "waiting":
       return "Chờ video trước";
     case "done":
-      return null;
+      return job.recutError ?? null;
     case "review":
       return "Xem cảnh chính";
     case "stopped":
@@ -249,8 +333,12 @@ const PLAN_LABEL = "Lên cảnh quay";
 
 const ORDER: readonly string[] = ["frames", "speech", "shots", "assemble"];
 
-function stages(job: VideoJob): Stage[] {
-  const phase = jobPhase(job);
+const assembleLabel = (subtitles: boolean) => (subtitles ? "Ghép video và phụ đề" : "Ghép video");
+
+const recutting = (job: VideoJob) => Boolean(job.recut && job.status === "done");
+
+function stages(job: VideoJob, subtitles: boolean): Stage[] {
+  const phase = recutting(job) ? "assemble" : jobPhase(job);
   const order = ORDER;
   const at = order.indexOf(phase === "voice" ? "speech" : phase);
   const state = (name: string): Stage["state"] => {
@@ -288,7 +376,7 @@ function stages(job: VideoJob): Stage[] {
       count: `${shots}/${job.shots.length}${rendering && state("shots") === "now" ? ` · ${rendering} đang quay` : ""}`,
     },
     {
-      label: "Ghép video và phụ đề",
+      label: assembleLabel(subtitlesBeingMade(job, subtitles)),
       state: state("assemble"),
       phases: ["assemble"],
       ...(job.assembleProgress !== undefined && state("assemble") === "now"
@@ -326,11 +414,11 @@ function stageSec(spent: Partial<Record<TimedPhase, number>>, stage: Stage): num
   return recorded.length ? recorded.reduce((n, p) => n + (spent[p] ?? 0), 0) : null;
 }
 
-function MakingSteps({ job, now }: { job: VideoJob; now: number }) {
+function MakingSteps({ job, now, subtitles }: { job: VideoJob; now: number; subtitles: boolean }) {
   const spent = phaseSecNow(job, now);
   return (
     <ol className="mt-2 ml-7.5 flex flex-col gap-1 border-l border-border pl-3 text-xs tabular-nums">
-      {stages(job).map((stage) => (
+      {stages(job, subtitles).map((stage) => (
         <li
           key={stage.label}
           className={cn(
@@ -361,14 +449,14 @@ function MakingSteps({ job, now }: { job: VideoJob; now: number }) {
   );
 }
 
-function MakingTime({ job }: { job: VideoJob }) {
+function MakingTime({ job, subtitles }: { job: VideoJob; subtitles: boolean }) {
   const spent = job.phaseSec;
   if (!spent) return null;
   const total = totalSec(spent);
   if (!(total > 0)) return null;
   const rows = [
     { label: PLAN_LABEL, sec: spent.plan },
-    ...stages({ ...job, pause: false }).map((stage) => ({
+    ...stages({ ...job, pause: false }, subtitles).map((stage) => ({
       label: stage.label,
       sec: stageSec(spent, stage) ?? undefined,
     })),
@@ -404,6 +492,8 @@ function VideoCard({
   job: saved,
   averages,
   make,
+  subtitles,
+  onAnother,
 }: {
   sessionId: string;
   script: Script;
@@ -411,6 +501,8 @@ function VideoCard({
   job: VideoJob | null;
   averages: StepAverages;
   make: ReturnType<typeof useMakeVideos>;
+  subtitles: boolean;
+  onAnother: (scriptId: string) => void;
 }) {
   const { error, run } = useAction();
   const navigate = useNavigate();
@@ -503,8 +595,13 @@ function VideoCard({
 
   const fixOrTalk = Boolean(job && !oldWay && job.status !== "idle" && job.status !== "waiting");
   const restorable = Boolean(job && canRestore(job));
+  const anotherTake = Boolean(job && !oldWay && job.status !== "idle");
+  const usedVideo = job ? modelsOf(job).video : null;
+  const makeAnother = (video: (typeof VIDEO_MODELS)[number]["id"]) =>
+    run(async () => onAnother(await api.invoke("video:another", { ...ids, video })));
   return (
     <li
+      data-video-card={script.id}
       className="rounded-xl border bg-card p-4"
       {...agentWork(
         `staging:${script.id}`,
@@ -564,6 +661,24 @@ function VideoCard({
                 {previousIsNewer(job) ? "Bản sau" : "Bản trước"}
               </MenuItem>
             )}
+            {anotherTake && (
+              <>
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuGroupLabel>Tạo bản khác</MenuGroupLabel>
+                  {VIDEO_MODELS.map((model) => (
+                    <MenuItem key={model.id} onClick={() => makeAnother(model.id)}>
+                      {model.name}
+                      {model.id === usedVideo && (
+                        <span className="ml-auto pl-4 text-xs text-muted-foreground">
+                          đang dùng
+                        </span>
+                      )}
+                    </MenuItem>
+                  ))}
+                </MenuGroup>
+              </>
+            )}
           </MenuPopup>
         </Menu>
       </div>
@@ -572,9 +687,13 @@ function VideoCard({
         {oldWay ? (
           <span className="text-muted-foreground">{MADE_THE_OLD_WAY}</span>
         ) : (
-          <ModelsRow job={job} series={resolvedModels(make.models)} />
+          <ModelsRow
+            job={job}
+            series={make.models}
+            onPick={(kind, id) => run(() => api.invoke("video:models", { ...ids, kind, id }))}
+          />
         )}
-        {job?.status === "done" && <MakingTime job={job} />}
+        {job?.status === "done" && <MakingTime job={job} subtitles={subtitles} />}
         {length && <VideoLength length={length} />}
         {length && <BookendsNote bookends={bookends} />}
         {(job?.final || job?.previous?.final) && (
@@ -587,7 +706,8 @@ function VideoCard({
           <span
             className={cn(
               "text-muted-foreground tabular-nums",
-              job?.status === "failed" && "text-destructive-foreground",
+              (job?.status === "failed" || (job?.status === "done" && job.recutError)) &&
+                "text-destructive-foreground",
             )}
           >
             {status}
@@ -617,8 +737,8 @@ function VideoCard({
         <PlanningSteps steps={job.planningSteps} className="mt-2 ml-7.5" />
       )}
       {job &&
-        (job.status === "running" || job.status === "waiting") &&
-        jobPhase(job) !== "plan" && <MakingSteps job={job} now={now} />}
+        (((job.status === "running" || job.status === "waiting") && jobPhase(job) !== "plan") ||
+          recutting(job)) && <MakingSteps job={job} now={now} subtitles={subtitles} />}
       {job && hasPlanTable(job) && (!videoUntouched(job) || staging.status === "ready") && (
         <LivePlanFold job={job} />
       )}
@@ -661,13 +781,17 @@ function DialogueButton({ job }: { job: VideoJob }) {
   );
 }
 
-function redoChange(job: VideoJob, shot: JobShot): FixChange {
+function redoChange(job: VideoJob, shot: JobShot, note = ""): FixChange {
   const frame = frameFor(job, shot);
+  const noted = note.trim() ? { note: note.trim() } : {};
   if (job.status === "review" && frame && madeByProvider(shot)) {
-    return { op: "redo_still", frame: frame.id };
+    return { op: "redo_still", frame: frame.id, ...noted };
   }
-  return { op: "redo_shot", shot: shot.index };
+  return { op: "redo_shot", shot: shot.index, ...noted };
 }
+
+const failedAt = (job: VideoJob, shot: JobShot) =>
+  shot.state === "failed" || Boolean(failedSegmentAt(job, shot.index));
 
 function priceOf(job: VideoJob, change: FixChange): number | null {
   try {
@@ -699,8 +823,9 @@ function JobBody({
   const url = (file: string) => mediaUrl.video(job.sessionId, job.scriptId, file);
   const fixable = canFix(job);
   const redoable = (shot: JobShot) => fixable && priceOf(job, redoChange(job, shot)) !== null;
+  const pickable = (shot: JobShot) => failedAt(job, shot) || redoable(shot);
   const pickedShot = picked !== null ? job.shots[picked] : undefined;
-  const selected = pickedShot && redoable(pickedShot) ? pickedShot : null;
+  const selected = pickedShot && pickable(pickedShot) ? pickedShot : null;
   const thumbs = useRef(new Map<number, HTMLElement>());
   const [viewing, setViewing] = useState<{ at: number; from: number } | null>(null);
   const stills = stillsOf(job);
@@ -723,7 +848,7 @@ function JobBody({
       shot={shot}
       selected={selected?.index === shot.index}
       onPick={
-        redoable(shot) ? () => setPicked((p) => (p === shot.index ? null : shot.index)) : undefined
+        pickable(shot) ? () => setPicked((p) => (p === shot.index ? null : shot.index)) : undefined
       }
       onView={() => view(shot.index)}
       thumbRef={(el) => {
@@ -741,49 +866,17 @@ function JobBody({
     />
   );
 
-  let bar: ReactNode = null;
-  if (selected) {
-    const change = redoChange(job, selected);
-    const price = priceOf(job, change);
-    bar = (
-      <div className="sticky bottom-2 z-10 mt-2.5 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border bg-popover py-1.5 pr-1.5 pl-2.5 shadow-sm">
-        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-          Video #{number} · Cảnh {selected.index + 1}
-        </span>
-        {price !== null && (
-          <HoldButton
-            size="xs"
-            tone="outline"
-            onHold={() =>
-              run(async () => {
-                await api.invoke("video:fix", {
-                  sessionId: job.sessionId,
-                  scriptId: job.scriptId,
-                  changes: [change],
-                });
-                setPicked(null);
-              })
-            }
-          >
-            <RotateCw />
-            Giữ để làm lại
-            <ButtonPrice>~{formatCost(price)}</ButtonPrice>
-          </HoldButton>
-        )}
-        <Button
-          variant="ghost-muted"
-          size="xs"
-          onClick={() => {
-            addRefs(job.sessionId, [job.scriptId]);
-            requestChatFocus(job.sessionId, `Video #${number}, cảnh ${selected.index + 1}: `);
-          }}
-        >
-          <MessageSquarePlus />
-          Nhắc trong chat
-        </Button>
-      </div>
-    );
-  }
+  const bar = selected && (
+    <RedoBar
+      key={selected.index}
+      job={job}
+      shot={selected}
+      number={number}
+      run={run}
+      onClose={() => setPicked(null)}
+    />
+  );
+  const assembling = recutting(job) || (phase === "assemble" && job.status === "running");
 
   const previousVideoWhileFixRuns = job.status !== "done" ? job.previous?.final : undefined;
   const playable = job.final ?? previousVideoWhileFixRuns;
@@ -815,7 +908,7 @@ function JobBody({
         <div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-2">{tiles}</div>
           {bar}
-          {phase === "assemble" && job.status === "running" && <AssembleBar job={job} />}
+          {assembling && <AssembleBar job={job} />}
         </div>
         {viewer}
       </div>
@@ -834,9 +927,90 @@ function JobBody({
         {tiles}
       </div>
       {bar}
-      {phase === "assemble" && job.status === "running" && <AssembleBar job={job} />}
+      {assembling && <AssembleBar job={job} />}
       {viewer}
     </>
+  );
+}
+
+function RedoBar({
+  job,
+  shot,
+  number,
+  run,
+  onClose,
+}: {
+  job: VideoJob;
+  shot: JobShot;
+  number: number;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
+  const ids = { sessionId: job.sessionId, scriptId: job.scriptId };
+  const retry = failedAt(job, shot);
+  const price = retry ? null : priceOf(job, redoChange(job, shot));
+  const typed = note.trim();
+  const send = () =>
+    run(async () => {
+      if (retry) {
+        await api.invoke("video:retry-shot", {
+          ...ids,
+          shot: shot.index,
+          ...(typed ? { note: typed } : {}),
+        });
+      } else {
+        await api.invoke("video:fix", { ...ids, changes: [redoChange(job, shot, typed)] });
+      }
+      onClose();
+    });
+  return (
+    <fieldset
+      aria-label={`Video #${number} · Cảnh ${shot.index + 1}`}
+      className="sticky bottom-2 z-10 mt-2.5 flex w-fit max-w-full min-w-0 flex-col gap-1.5 rounded-lg border bg-popover p-1.5 shadow-sm"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <Input
+        ref={field}
+        size="sm"
+        value={note}
+        onChange={(e) => setNote(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.preventDefault();
+        }}
+        placeholder="Muốn đổi gì? (không bắt buộc)"
+        aria-label={`Cảnh ${shot.index + 1}: muốn đổi gì`}
+      />
+      <div className="flex flex-wrap items-center gap-2 pl-1">
+        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+          Video #{number} · Cảnh {shot.index + 1}
+        </span>
+        {(retry || price !== null) && (
+          <HoldButton size="xs" tone="outline" onHold={send}>
+            <RotateCw />
+            {retry ? "Giữ để thử lại" : "Giữ để làm lại"}
+            {price !== null && <ButtonPrice>~{formatCost(price)}</ButtonPrice>}
+          </HoldButton>
+        )}
+        <Button
+          variant="ghost-muted"
+          size="xs"
+          onClick={() => {
+            addRefs(job.sessionId, [job.scriptId]);
+            requestChatFocus(job.sessionId, `Video #${number}, cảnh ${shot.index + 1}: `);
+          }}
+        >
+          <MessageSquarePlus />
+          Nhắc trong chat
+        </Button>
+      </div>
+    </fieldset>
   );
 }
 
@@ -1065,22 +1239,12 @@ function ShotTile({
         {number}
         {reusedMark}
         {caption}
-        {(shot.state === "failed" || speechFailed) && (
+        {(shot.state === "failed" || speechFailed) && onPick && (
           <span className="absolute inset-0 grid place-items-center bg-black/30">
-            <HoldButton
-              size="xs"
-              tone="outline"
-              onHold={() =>
-                api.invoke("video:retry-shot", {
-                  sessionId: job.sessionId,
-                  scriptId: job.scriptId,
-                  shot: shot.index,
-                })
-              }
-            >
+            <Button variant="outline" size="xs" aria-pressed={Boolean(selected)} onClick={onPick}>
               <RotateCw />
               Thử lại
-            </HoldButton>
+            </Button>
           </span>
         )}
         {notesMark}

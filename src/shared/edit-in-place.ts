@@ -14,3 +14,8 @@ export const videoUntouched = (job: JobState) =>
 
 export const editsInPlace = (sent: boolean, job: JobState | null | undefined) =>
   !sent || !job || videoUntouched(job);
+
+export const MODELS_KEPT = "Video đã bắt đầu tạo nên giữ mô hình này";
+
+export const modelsOpen = (job: JobState & Pick<VideoJob, "modelsKept" | "dubbed">) =>
+  !job.modelsKept && !job.dubbed && videoUntouched(job);

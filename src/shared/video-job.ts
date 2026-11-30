@@ -21,7 +21,14 @@ import {
   withMishaps,
   withMishapsFromCounters,
 } from "./mishaps";
-import { AUTO_MODELS, type JobModels, resolvedModels, type SeriesModels } from "./models";
+import {
+  AUTO_MODELS,
+  type JobModels,
+  type ModelKind,
+  ownOrSeriesModels,
+  type SeriesModels,
+  withModel,
+} from "./models";
 import { isNetworkError, MAX_BUSY_ANSWERS, providerBusy, retryDelayMs } from "./net-error";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import type { RestageBasis } from "./restage";
@@ -113,6 +120,7 @@ export interface JobShot {
   rejectedClips?: number;
   materialClip?: { id: string; file: string; seconds: number };
   reused?: string;
+  note?: string;
   mishaps?: Mishap[];
   error?: string;
 }
@@ -180,6 +188,7 @@ export interface VideoJob {
   live?: LiveDirection;
   models?: JobModels;
   modelsKept?: true;
+  ownModels?: SeriesModels;
   voices?: JobVoice[];
   voicesKept?: true;
   dubbed?: true;
@@ -206,6 +215,9 @@ export interface VideoJob {
   assembleProgress?: number;
   final?: string;
   finalSec?: number;
+  subtitles?: false;
+  recut?: true;
+  recutError?: string;
   tempo?: Tempo;
   error?: string;
   offline?: { since: string; tries: number; retryAt: string; error: string };
@@ -238,6 +250,7 @@ export interface JobCut {
   routes?: PlannedRoute[];
   final?: string;
   finalSec?: number;
+  subtitles?: false;
   cutRev?: number;
   firstPass?: FirstPass;
 }
@@ -256,9 +269,13 @@ export const cutOf = (job: Omit<VideoJob, "version">): JobCut => ({
   ...(job.live ? { routes: job.live.plan.routes } : {}),
   final: job.final,
   finalSec: job.finalSec,
+  ...(job.subtitles === false ? { subtitles: false as const } : {}),
   cutRev: job.cutRev,
   ...(job.firstPass ? { firstPass: job.firstPass } : {}),
 });
+
+export const withNote = <T extends { note?: string }>(item: T, note?: string): T =>
+  note?.trim() ? { ...item, note: note.trim() } : item;
 
 export const revFile = (job: Pick<VideoJob, "rev">, base: string, ext: string) =>
   job.rev ? `${base}-r${job.rev}.${ext}` : `${base}.${ext}`;
@@ -404,8 +421,20 @@ const sameModels = (a: JobModels | undefined, b: JobModels) =>
 
 export function followSeriesModels(job: VideoJob, picked: SeriesModels | undefined): VideoJob {
   if (job.modelsKept || job.dubbed) return job;
-  const models = resolvedModels(picked);
+  const models = ownOrSeriesModels(picked, job.ownModels);
   return sameModels(job.models, models) ? job : { ...job, models };
+}
+
+export function withOwnModel(
+  job: VideoJob,
+  kind: ModelKind,
+  id: string | null,
+  picked: SeriesModels | undefined,
+): VideoJob {
+  if (job.modelsKept || job.dubbed) return job;
+  const { ownModels: _, ...rest } = job;
+  const own = withModel(job.ownModels, kind, id);
+  return followSeriesModels(Object.keys(own).length ? { ...rest, ownModels: own } : rest, picked);
 }
 
 export function keepModels(job: VideoJob, picked: SeriesModels | undefined): VideoJob {
@@ -811,14 +840,17 @@ export function segmentHeard(
 export const failedSegmentAt = (job: Pick<VideoJob, "segments">, index: number) =>
   (job.segments ?? []).find((s) => s.state === "failed" && segmentAnchor(s) === index);
 
-export function retryShot(job: VideoJob, index: number, now: string): VideoJob {
+export function retryShot(job: VideoJob, index: number, now: string, note?: string): VideoJob {
   const shot = job.shots[index];
   const segment = failedSegmentAt(job, index);
   if (shot?.state !== "failed" && !segment) return job;
   const again = { state: "queued" as const, retried: false, error: undefined };
-  const shots = job.shots.map((s) =>
-    s.index === index && s.state === "failed" ? { ...s, ...again } : s,
-  );
+  const remadeByModel = Boolean(segment) || Boolean(shot && madeByProvider(shot));
+  const shots = job.shots.map((s) => {
+    if (s.index !== index) return s;
+    const noted = remadeByModel ? withNote(s, note) : s;
+    return s.state === "failed" ? { ...noted, ...again } : noted;
+  });
   const active = job.status === "running" || job.status === "waiting";
   return {
     ...job,
@@ -903,7 +935,8 @@ export type JobAction =
   | { kind: "voices" }
   | { kind: "submit-voice"; voice: string }
   | { kind: "poll-voice"; voice: string }
-  | { kind: "assemble" };
+  | { kind: "assemble" }
+  | { kind: "recut" };
 
 export const actionKey = (a: JobAction) =>
   a.kind === "frame" || a.kind === "poll-frame"
@@ -1024,6 +1057,8 @@ function stepsForPhase(job: VideoJob, busy: ReadonlySet<string>): JobAction[] {
 export function nextActions(job: VideoJob, busy: ReadonlySet<string>): JobAction[] {
   const notBusy = (a: JobAction) => !busy.has(actionKey(a));
   const polls = paidRequestsInFlight(job).filter(notBusy);
+  if (job.status === "done" && job.recut)
+    return [...polls, { kind: "recut" as const }].filter(notBusy);
   if (job.status !== "running") return polls;
   return [...polls, ...stepsForPhase(job, busy).filter(notBusy)];
 }

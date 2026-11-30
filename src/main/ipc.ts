@@ -2,6 +2,7 @@ import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import type { ActivityEvent } from "../shared/activity";
 import {
+  type ClaudeTerminalAction,
   type IpcChannel,
   type IpcContract,
   MAX_IMPORT_PHOTOS,
@@ -11,6 +12,7 @@ import {
 } from "../shared/ipc";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { usageData } from "../shared/usage-stats";
+import { isVideoModelId } from "../shared/video-models";
 import { guessVoiceTraits, isUploadedSample } from "../shared/voices";
 import { appAbout, installId, record, recordDerived } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
@@ -227,7 +229,11 @@ export function registerIpc() {
     return session;
   });
   handle("session:update", async (input) => {
-    return updateSession(input);
+    const session = await updateSession(input);
+    if (input.settings && "subtitles" in input.settings) {
+      await video.followSubtitles(session.id);
+    }
+    return session;
   });
   handle("session:delete", async (id) => {
     const agentId = (await board.getBoard(id).catch(() => null))?.agent?.sessionId;
@@ -283,6 +289,16 @@ export function registerIpc() {
   );
   handle("board:retry", ({ sessionId, scriptId }) => board.retry(sessionId, scriptId));
   handle("board:copy", ({ sessionId, scriptId }) => board.copy(sessionId, scriptId));
+  handle("board:duplicate", async ({ sessionId, scriptIds }) => {
+    const ids = Array.isArray(scriptIds) ? scriptIds.filter((id) => typeof id === "string") : [];
+    const copies = await board.duplicate(sessionId, ids);
+    for (const { sourceId, copyId } of copies) {
+      await video
+        .carryToCopy(sessionId, sourceId, copyId)
+        .catch((e) => console.warn("[video] copy staging:", e.message));
+    }
+    return copies.map((c) => c.copyId);
+  });
   handle("board:delete", async ({ sessionId, ids }) => {
     const active = (await video.jobsFor(sessionId)).some(
       (j) => ids.includes(j.scriptId) && (j.status === "running" || j.status === "waiting"),
@@ -446,8 +462,8 @@ export function registerIpc() {
     return video.runAll(sessionId);
   });
   handle("video:stop", ({ sessionId, scriptId }) => video.stop(sessionId, scriptId));
-  handle("video:retry-shot", ({ sessionId, scriptId, shot }) =>
-    video.retryShot(sessionId, scriptId, shot),
+  handle("video:retry-shot", ({ sessionId, scriptId, shot, note }) =>
+    video.retryShot(sessionId, scriptId, shot, typeof note === "string" ? note : undefined),
   );
   handle("video:fix", ({ sessionId, scriptId, changes }) =>
     video.fix(sessionId, scriptId, changes),
@@ -460,6 +476,25 @@ export function registerIpc() {
   handle("video:tempo", ({ sessionId, scriptId, tempo }) =>
     video.setTempo(sessionId, scriptId, tempo),
   );
+  handle("video:models", ({ sessionId, scriptId, kind, id }) =>
+    video.pickModel(sessionId, scriptId, kind, id),
+  );
+  handle("video:another", async ({ sessionId, scriptId, video: model }) => {
+    if (!isVideoModelId(model)) throw new Error("Không tìm thấy mô hình này");
+    const { image } = await video.modelsOfStartedVideo(sessionId, scriptId);
+    const copies = await board.duplicate(sessionId, [scriptId]);
+    const copyId = copies[0]?.copyId;
+    if (!copyId) throw new Error("Không tìm thấy kịch bản");
+    try {
+      await board.scriptsToCommit(sessionId, [copyId]);
+    } catch (error) {
+      await board.remove(sessionId, [copyId]);
+      throw error;
+    }
+    await video.carryToCopy(sessionId, scriptId, copyId, { image, video: model });
+    await approveSession(sessionId, [copyId]);
+    return copyId;
+  });
   handle("video:save", ({ sessionId, scriptId }) => video.saveFinal(sessionId, scriptId));
   handle("video:save-many", async ({ sessionId, picks }) => {
     const saved = await video.saveFinals(sessionId, picks);
@@ -492,16 +527,23 @@ export function registerIpc() {
   });
   handle("ai:status", aiStatus);
   handle("ai:open-terminal", async (action) => {
-    if (action !== "install" && action !== "login") throw new Error("Unknown action");
+    if (action !== "install" && action !== "login" && action !== "switch") {
+      throw new Error("Unknown action");
+    }
+    if (action === "switch" && (board.isWriting() || video.isStaging())) {
+      throw new Error("AI đang làm việc. Chờ xong rồi đổi tài khoản.");
+    }
     if (fakeClaudeActive()) {
-      void advanceFakeClaude();
+      if (action !== "switch") void advanceFakeClaude();
       return null;
     }
-    const claude = (await findClaude()) ?? "claude";
-    const command =
-      action === "install"
-        ? "curl -fsSL https://claude.ai/install.sh | bash"
-        : `'${claude.replace(/'/g, "'\\''")}' auth login`;
+    const claude = `'${((await findClaude()) ?? "claude").replace(/'/g, "'\\''")}'`;
+    const commands: Record<ClaudeTerminalAction, string> = {
+      install: "curl -fsSL https://claude.ai/install.sh | bash",
+      login: `${claude} auth login`,
+      switch: `${claude} auth logout\n${claude} auth login`,
+    };
+    const command = commands[action];
     const configDir = process.env.CLAUDE_CONFIG_DIR;
     const exportConfig = configDir
       ? `export CLAUDE_CONFIG_DIR='${configDir.replace(/'/g, "'\\''")}'\n`

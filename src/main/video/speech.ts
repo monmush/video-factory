@@ -6,7 +6,7 @@ import { calculated } from "../../shared/cost/rates";
 import { splitTrailingCue } from "../../shared/cues";
 import { readMediaUrl } from "../../shared/live-plan";
 import { OUTPUT_SIZE } from "../../shared/output-size";
-import { plannedMotion, speechPrompt } from "../../shared/prompt-text";
+import { plannedMotion, speechPrompt, withCorrection } from "../../shared/prompt-text";
 import {
   endingBeforeTrailingQuiet,
   type JobSegment,
@@ -59,7 +59,7 @@ export function segmentPrompt(job: VideoJob, segment: JobSegment): string {
       : shot.visual
     : "";
   const { words, cue } = splitTrailingCue(segment.text);
-  return speechPrompt({
+  const prompt = speechPrompt({
     people: job.frames.find((f) => f.id === segment.frame)?.people ?? 1,
     words,
     cue,
@@ -68,6 +68,7 @@ export function segmentPrompt(job: VideoJob, segment: JobSegment): string {
     ambient,
     pace: segment.pace,
   });
+  return withCorrection(prompt, job.shots[segmentAnchor(segment)]?.note);
 }
 
 export async function submitSegment(input: {

@@ -34,9 +34,13 @@ let cache: Workspace | null = null;
 
 function withoutOldSessionFields(session: Session): Session {
   if (!session.settings) return session;
-  const { productMix } = session.settings;
+  const { productMix, subtitles } = session.settings;
   const { settings: _, ...rest } = session;
-  return productMix ? { ...rest, settings: { productMix } } : rest;
+  const settings: SessionSettings = {
+    ...(productMix ? { productMix } : {}),
+    ...(subtitles === false ? { subtitles } : {}),
+  };
+  return Object.keys(settings).length ? { ...rest, settings } : rest;
 }
 let writesInOrder: Promise<unknown> = Promise.resolve();
 
@@ -217,6 +221,7 @@ export function updateSession(input: {
   pinned?: boolean;
   settings?: {
     productMix?: ProductMix | null;
+    subtitles?: false | null;
   };
 }): Promise<Session> {
   return mutate((ws) => {
@@ -241,6 +246,8 @@ export function updateSession(input: {
           }
         }
       }
+      if (input.settings.subtitles === false) next.subtitles = false;
+      else if (input.settings.subtitles === null) delete next.subtitles;
       if (Object.keys(next).length) session.settings = next;
       else delete session.settings;
     }

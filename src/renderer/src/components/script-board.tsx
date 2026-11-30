@@ -9,6 +9,7 @@ import type { VideoJob } from "@shared/video-job";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Clapperboard,
+  Copy,
   CopyPlus,
   GripVertical,
   LoaderCircle,
@@ -42,6 +43,7 @@ import {
   addRefs,
   boardLayout,
   editAsNewVersion,
+  requestCardFocus,
   requestChatFocus,
   startScriptDrag,
   toggleRef,
@@ -79,6 +81,7 @@ import { Textarea } from "./ui/textarea";
 const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 interface CardActions {
+  duplicate: (ids: string[]) => void;
   variant: (id: string, direction?: string) => void;
   pin: (id: string, pinned: boolean) => void;
   remove: (id: string) => void;
@@ -170,6 +173,13 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   };
 
   const actions: CardActions = {
+    duplicate: (ids) =>
+      run(async () => {
+        const copies = await api.invoke("board:duplicate", { sessionId, scriptIds: ids });
+        setSelection([]);
+        const [only] = copies;
+        if (copies.length === 1 && only) requestCardFocus(sessionId, only);
+      }),
     variant: (id, direction) =>
       run(() => api.invoke("board:variant", { sessionId, scriptId: id, direction })),
     pin: (id, pinned) => run(() => api.invoke("board:pin", { sessionId, scriptId: id, pinned })),
@@ -784,6 +794,9 @@ function ScriptCard({
             )}
             {script.status === "ready" && (
               <>
+                <IconAction label="Nhân bản" onClick={() => actions.duplicate([script.id])}>
+                  <Copy />
+                </IconAction>
                 <IconAction label="Tạo biến thể" onClick={() => actions.variant(script.id)}>
                   <CopyPlus />
                 </IconAction>
@@ -850,6 +863,7 @@ function CardMenu({
                 Dàn dựng {toStage.length} kịch bản
               </MenuItem>
             )}
+            <GroupDuplicateItem ids={group} shared={shared} />
             <GroupPinItem ids={group} shared={shared} />
             <ContextMenuSeparator />
             <MenuItem destructive onClick={() => actions.removeMany(group)}>
@@ -879,6 +893,10 @@ function CardMenu({
             )}
             {script.status === "ready" && (
               <>
+                <MenuItem onClick={() => actions.duplicate([script.id])}>
+                  <Copy />
+                  Nhân bản
+                </MenuItem>
                 <MenuItem onClick={() => actions.variant(script.id)}>
                   <CopyPlus />
                   Tạo biến thể
@@ -913,6 +931,17 @@ function CardMenu({
         )}
       </ContextMenuPopup>
     </ContextMenu>
+  );
+}
+
+function GroupDuplicateItem({ ids, shared }: { ids: string[]; shared: SharedProps }) {
+  const ready = ids.filter((id) => shared.sourceOf(id)?.status === "ready");
+  if (!ready.length) return null;
+  return (
+    <MenuItem onClick={() => shared.actions.duplicate(ready)}>
+      <Copy />
+      Nhân bản {ready.length} kịch bản
+    </MenuItem>
   );
 }
 

@@ -1,7 +1,9 @@
 import {
   AUTO_LABEL,
   AUTO_MODELS,
+  type JobModels,
   MODEL_KINDS,
+  type ModelKind,
   modelName,
   pickedLabel,
   type SeriesModels,
@@ -18,9 +20,49 @@ import {
 } from "./ui/menu";
 import { SettingChip } from "./ui/setting-chip";
 
-const AUTO = "auto";
+const FOLLOW = "follow";
 
 export const MODELS_LABEL = "Mô hình";
+
+export function ModelGroups({
+  value,
+  onPick,
+  followLabel,
+  followed,
+}: {
+  value: SeriesModels | undefined;
+  onPick: (kind: ModelKind, id: string | null) => void;
+  followLabel: string;
+  followed: JobModels;
+}) {
+  return (
+    <>
+      {MODEL_KINDS.map(({ kind, label, models }) => (
+        <MenuGroup key={kind}>
+          <MenuGroupLabel>{label}</MenuGroupLabel>
+          <MenuRadioGroup
+            value={value?.[kind] ?? FOLLOW}
+            onValueChange={(id) => onPick(kind, id === FOLLOW ? null : String(id))}
+          >
+            <MenuRadioItem value={FOLLOW}>
+              <span className="flex items-baseline gap-3">
+                {followLabel}
+                <span className="ml-auto text-xs text-muted-foreground">
+                  {modelName(kind, followed[kind])}
+                </span>
+              </span>
+            </MenuRadioItem>
+            {models.map((model) => (
+              <MenuRadioItem key={model.id} value={model.id}>
+                {model.name}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuGroup>
+      ))}
+    </>
+  );
+}
 
 export function ModelsChip({
   value,
@@ -42,31 +84,12 @@ export function ModelsChip({
         }
       />
       <MenuPopup align="start" className="min-w-56">
-        {MODEL_KINDS.map(({ kind, label, models }) => (
-          <MenuGroup key={kind}>
-            <MenuGroupLabel>{label}</MenuGroupLabel>
-            <MenuRadioGroup
-              value={value?.[kind] ?? AUTO}
-              onValueChange={(id) =>
-                onChange(withModel(value, kind, id === AUTO ? null : String(id)))
-              }
-            >
-              <MenuRadioItem value={AUTO}>
-                <span className="flex items-baseline gap-3">
-                  {AUTO_LABEL}
-                  <span className="ml-auto text-xs text-muted-foreground">
-                    {modelName(kind, AUTO_MODELS[kind])}
-                  </span>
-                </span>
-              </MenuRadioItem>
-              {models.map((model) => (
-                <MenuRadioItem key={model.id} value={model.id}>
-                  {model.name}
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuGroup>
-        ))}
+        <ModelGroups
+          value={value}
+          onPick={(kind, id) => onChange(withModel(value, kind, id))}
+          followLabel={AUTO_LABEL}
+          followed={AUTO_MODELS}
+        />
       </MenuPopup>
     </Menu>
   );

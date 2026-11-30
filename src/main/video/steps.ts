@@ -8,7 +8,12 @@ import { imageModel } from "../../shared/image-models";
 import type { Asset } from "../../shared/ipc";
 import { placeholderOf, placeholdersIn, readMediaUrl } from "../../shared/live-plan";
 import { OUTPUT_SIZE } from "../../shared/output-size";
-import { MOTION_OF_A_STILL_MOMENT, withCleanFrame } from "../../shared/prompt-text";
+import {
+  correctionLine,
+  MOTION_OF_A_STILL_MOMENT,
+  withCleanFrame,
+  withCorrection,
+} from "../../shared/prompt-text";
 import {
   type Gaze,
   productFreeProps,
@@ -209,7 +214,7 @@ export async function submitFrame(
   if (frame.redone && frame.check) {
     prompt.push(`A previous attempt was rejected because it showed: ${frame.check}. Avoid that.`);
   }
-  if (frame.note) prompt.push(`Important correction, follow it exactly: ${frame.note}`);
+  prompt.push(correctionLine(frame.note));
   const client = await fal();
   const urls = await uploadImages(client, paths);
   const model = stillModel(job);
@@ -367,7 +372,7 @@ function withCorrections(input: Record<string, unknown>, frame: JobFrame): Recor
     frame.redone && frame.check
       ? `A previous attempt was rejected because it showed: ${frame.check}. Avoid that.`
       : "",
-    frame.note ? `Important correction, follow it exactly: ${frame.note}` : "",
+    correctionLine(frame.note),
   ].filter(Boolean);
   if (!extra.length || typeof input.prompt !== "string") return input;
   return { ...input, prompt: `${input.prompt} ${extra.join(" ")}` };
@@ -437,7 +442,8 @@ export async function pollLiveFrame(job: VideoJob, frame: JobFrame): Promise<Ste
 
 function motionPrompt(job: VideoJob, shot: JobShot): string {
   const planned = job.live?.plan.routes[shot.index]?.input?.prompt;
-  return typeof planned === "string" && planned.trim() ? planned : MOTION_OF_A_STILL_MOMENT;
+  const prompt = typeof planned === "string" && planned.trim() ? planned : MOTION_OF_A_STILL_MOMENT;
+  return withCorrection(prompt, shot.note);
 }
 
 export async function submitMotion(
