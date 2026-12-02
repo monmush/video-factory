@@ -160,7 +160,7 @@ function photoCutout(
 ): Promise<PhotoCutout> {
   const key = `${productId}|${photo.id}`;
   const current = cutting.get(key);
-  if (current) return current;
+  if (current) return current.then(({ usable }) => ({ usable, paid: null }));
   const task = (async () => {
     const name = cutoutFile(photo.id);
     const path = join(assetDir(productId), name);

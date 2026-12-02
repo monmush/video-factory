@@ -108,14 +108,16 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const loadError = useVideoJobsError(sessionId);
   const list = useRef<HTMLUListElement>(null);
   const [revealId, setRevealId] = useState<string | null>(null);
+  const cardOf = (scriptId: string) =>
+    list.current?.querySelector<HTMLElement>(`[data-video-card="${CSS.escape(scriptId)}"]`);
+  const scrollTo = (card: HTMLElement) =>
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   useEffect(() => {
     if (!revealId) return;
-    const card = list.current?.querySelector<HTMLElement>(
-      `[data-video-card="${CSS.escape(revealId)}"]`,
-    );
+    const card = cardOf(revealId);
     if (!card) return;
     setRevealId(null);
-    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    scrollTo(card);
   });
   if (!state && loadError) {
     return (
@@ -136,11 +138,20 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const finished = finishedScripts(board.scripts);
   const sent = finished.filter((s) => committed.includes(s.id));
   const subtitles = subtitlesWanted(session.settings);
+  const progress = batchProgress(
+    sent.map((s) => s.id),
+    state.jobs,
+  );
+  const showFailed = (scriptId: string) => {
+    const card = cardOf(scriptId);
+    if (card) scrollTo(card);
+  };
 
   return (
     <Page className="pt-2">
       <SettingsStrip>
         <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
+        {progress && <BatchProgress progress={progress} onShowFailed={showFailed} />}
       </SettingsStrip>
       <ul ref={list} className="flex flex-col gap-4">
         {sent.map((script) => (
@@ -163,9 +174,71 @@ export function VideosList({ sessionId }: { sessionId: string }) {
 
 function SettingsStrip({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs">
-      {children}
+    <div className="sticky top-0 z-20 -mt-2 mb-2 bg-background pt-2 pb-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs">
+        {children}
+      </div>
     </div>
+  );
+}
+
+interface BatchProgressCount {
+  done: number;
+  total: number;
+  making: boolean;
+  failed: string[];
+}
+
+function batchProgress(
+  sentIds: readonly string[],
+  jobs: ReadonlyMap<string, VideoJob>,
+): BatchProgressCount | null {
+  if (sentIds.length < 2) return null;
+  const statusOf = (id: string) => jobs.get(id)?.status;
+  return {
+    done: sentIds.filter((id) => statusOf(id) === "done").length,
+    total: sentIds.length,
+    making: [...jobs.values()].some((j) => j.status === "running" || j.status === "waiting"),
+    failed: sentIds.filter((id) => statusOf(id) === "failed"),
+  };
+}
+
+function BatchProgress({
+  progress,
+  onShowFailed,
+}: {
+  progress: BatchProgressCount;
+  onShowFailed: (scriptId: string) => void;
+}) {
+  const shown = useRef<string | null>(null);
+  const { done, total, making, failed } = progress;
+  if (!making && !failed.length) return null;
+  const nextFailed = () => {
+    const after = shown.current ? failed.indexOf(shown.current) + 1 : 0;
+    const next = failed[after] ?? failed[0];
+    if (!next) return;
+    shown.current = next;
+    onShowFailed(next);
+  };
+  return (
+    <span className="ml-auto flex items-center gap-3">
+      {failed.length > 0 && (
+        <Button variant="outline" size="xs" onClick={nextFailed}>
+          {failed.length} video lỗi
+        </Button>
+      )}
+      {making && (
+        <span className="flex items-center gap-2 text-muted-foreground tabular-nums">
+          Đã xong {done}/{total} video
+          <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
+            <span
+              className="block h-full bg-primary"
+              style={{ width: `${(done / total) * 100}%` }}
+            />
+          </span>
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -204,9 +277,22 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
   const stageAll = () =>
     all.run(() => api.invoke("video:stage", { sessionId, scriptIds: unstaged.map((s) => s.id) }));
   const several = stalled.length > 1;
+  const making = batch.sent.filter((s) => {
+    const status = batch.jobOf(s.id)?.status;
+    return status === "running" || status === "waiting";
+  }).length;
 
   return (
     <div className="flex items-center gap-2.5">
+      {making > 1 && (
+        <HoldButton
+          tone="stop"
+          ms={STOP_HOLD_MS}
+          onHold={() => all.run(() => api.invoke("video:stop-all", { sessionId }))}
+        >
+          Dừng tất cả
+        </HoldButton>
+      )}
       {several && all.error && (
         <span className="text-xs text-destructive-foreground">{all.error}</span>
       )}
@@ -299,7 +385,7 @@ function statusLine(
   const total = job.shots.length;
   switch (job.status) {
     case "waiting":
-      return "Chờ video trước";
+      return "Chờ đến lượt";
     case "done":
       return job.recutError ?? null;
     case "review":
@@ -602,7 +688,7 @@ function VideoCard({
   return (
     <li
       data-video-card={script.id}
-      className="rounded-xl border bg-card p-4"
+      className="scroll-mt-16 rounded-xl border bg-card p-4"
       {...agentWork(
         `staging:${script.id}`,
         staging.status === "staging" && (job?.planningSteps?.at(-1) ?? "Đọc kịch bản"),

@@ -680,6 +680,7 @@ export interface IpcContract {
   };
   "video:make-all": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
+  "video:stop-all": { args: [input: { sessionId: string }]; result: null };
   "video:retry-shot": {
     args: [input: { sessionId: string; scriptId: string; shot: number; note?: string }];
     result: null;
@@ -815,6 +816,7 @@ export const IPC_CHANNELS = [
   "video:direct",
   "video:make-all",
   "video:stop",
+  "video:stop-all",
   "video:retry-shot",
   "video:fix",
   "video:restore",

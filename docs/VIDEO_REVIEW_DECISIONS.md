@@ -99,4 +99,4 @@ Code: `src/shared/video-export.ts` (pure, tested), `saveFinals` in `src/main/vid
 
 ## Earlier concepts (10–12 November prototypes)
 
-The prototype-era review concepts that are not built yet (parallel generation, a quality marker, remove with undo, timestamp references) are tracked as open work in the owner's private task list. Where they differ from the sections above, the sections above win.
+The prototype-era review concepts that are not built yet (a quality marker, remove with undo, timestamp references) are tracked as open work in the owner's private task list. Where they differ from the sections above, the sections above win.

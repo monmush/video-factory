@@ -6,6 +6,7 @@ import { BrowserWindow } from "electron";
 import { type Asset, MAX_CHARACTER_IMAGES, type Workspace } from "../shared/ipc";
 import {
   type ClipDraft,
+  filedSignature,
   finishedVideo,
   type MaterialDraft,
   type MaterialItem,
@@ -13,6 +14,7 @@ import {
   type PictureDraft,
   type SeriesMaterial,
   sceneIdOfVideo,
+  supersededItems,
   usedBy,
 } from "../shared/material";
 import type { Picture, ShotList } from "../shared/shot-list";
@@ -199,7 +201,7 @@ function placeInScene(edit: Edit, job: VideoJob) {
 }
 
 export function syncVideoMaterial(job: VideoJob, folder: string): Promise<void> {
-  if (!finishedVideo(job)) return Promise.resolve();
+  if (!finishedVideo(job) && !filedSignature(job)) return Promise.resolve();
   return editMaterial(job.seriesId, async (edit) => {
     const ws = await getWorkspace();
     const drafts = materialOfVideo(
@@ -208,27 +210,24 @@ export function syncVideoMaterial(job: VideoJob, folder: string): Promise<void> 
       placeOf(ws, job.seriesId),
       ws.assets,
     );
-    const kept = new Set(drafts.map((d) => d.source.file));
     removeItems(
       edit,
-      edit.material.items.filter(fromVideo(job)).filter((i) => !kept.has(i.source.file)),
+      supersededItems(edit.material.items.filter(fromVideo(job)), drafts, finishedVideo(job)),
     );
     await addDrafts(edit, job, folder, drafts);
     placeInScene(edit, job);
   });
 }
 
-const filedCut = (job: VideoJob) => (finishedVideo(job) ? `${job.final}|${job.cutRev ?? 0}` : null);
-
-export function fileWhenFinished(before: VideoJob, after: VideoJob, folder: string) {
-  const cut = filedCut(after);
-  if (!cut || cut === filedCut(before)) return;
+export function fileWhenMade(before: VideoJob, after: VideoJob, folder: string) {
+  const made = filedSignature(after);
+  if (!made || made === filedSignature(before)) return;
   void syncVideoMaterial(after, folder).catch((error) =>
     console.error("[material] could not file the video", error),
   );
 }
 
-export async function fileFinishedVideos(videos: { job: VideoJob; folder: string }[]) {
+export async function fileVideosMade(videos: { job: VideoJob; folder: string }[]) {
   for (const { job, folder } of videos) {
     await syncVideoMaterial(job, folder).catch((error) =>
       console.error(`[material] could not file ${job.scriptId}`, error),

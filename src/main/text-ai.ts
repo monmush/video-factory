@@ -52,6 +52,12 @@ const CLAUDE_CODE_PROCESSES_AT_ONCE = 5;
 const CLAUDE_CODE_TIMEOUT_MS = 240_000;
 const queues = { "claude-code": limiter(CLAUDE_CODE_PROCESSES_AT_ONCE), fal: limiter(6) };
 
+const PICTURE_CHECKS_AT_ONCE = 4;
+const pictureChecks = limiter(PICTURE_CHECKS_AT_ONCE);
+
+export const askClaudeToLook = (input: Parameters<typeof askClaudeCode>[0]) =>
+  pictureChecks(() => askClaudeCode(input));
+
 export async function askText(input: {
   system: string;
   prompt: string;

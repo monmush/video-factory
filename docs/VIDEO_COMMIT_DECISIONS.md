@@ -115,6 +115,7 @@ As built: the button sits at the top of the Video tab, "Còn N video" with "Gi�
 
 - Voice is generated first and fixes each video's real length before the expensive step.
 - Running total on the Video tab: `Đã dùng $7.90 / ~$26.50`.
+- Several videos are made together (four on the pilot account), the earliest first, with batch progress, a jump to failed videos and "Dừng tất cả" ([video generation](VIDEO_GENERATION_DECISIONS.md), "Several videos at once").
 - One automatic retry, then "Thử lại"; a restart never pays twice.
 - Dropped for the MVP: pausing a batch that runs over estimate. It is a ceiling by another name; each company will set its own later.
 

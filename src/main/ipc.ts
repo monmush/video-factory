@@ -462,6 +462,7 @@ export function registerIpc() {
     return video.runAll(sessionId);
   });
   handle("video:stop", ({ sessionId, scriptId }) => video.stop(sessionId, scriptId));
+  handle("video:stop-all", ({ sessionId }) => video.stopAll(sessionId));
   handle("video:retry-shot", ({ sessionId, scriptId, shot, note }) =>
     video.retryShot(sessionId, scriptId, shot, typeof note === "string" ? note : undefined),
   );

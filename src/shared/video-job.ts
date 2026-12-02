@@ -1318,15 +1318,6 @@ export const retryNetworkNow = (job: VideoJob, nowMs: number): VideoJob =>
     ? { ...job, offline: { ...job.offline, retryAt: new Date(nowMs).toISOString() } }
     : job;
 
-export function pickNext(jobs: VideoJob[]): VideoJob | null {
-  const running = jobs.find((j) => j.status === "running");
-  if (running) return running;
-  const waiting = jobs
-    .filter((j) => j.status === "waiting")
-    .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
-  return waiting[0] ?? null;
-}
-
 export interface StepAverages {
   plan: number;
   frame: number;

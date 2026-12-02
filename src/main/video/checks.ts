@@ -1,8 +1,7 @@
 import type { ShotPlan } from "../../shared/shot-plan";
 import type { JobFrame } from "../../shared/video-job";
-import { askClaudeCode } from "../claude-code";
 import { providerMode } from "../providers";
-import { parseJsonObject, textAiMode } from "../text-ai";
+import { askClaudeToLook, parseJsonObject, textAiMode } from "../text-ai";
 import { logUsage } from "../usage";
 import { characterPeopleProblem } from "./still-people";
 
@@ -31,7 +30,7 @@ export async function checkStill(
 ): Promise<string | null> {
   if (!checksEnabled() || (frame.kind === "product" && !frame.cutout)) return null;
   try {
-    const answer = await askClaudeCode({
+    const answer = await askClaudeToLook({
       system: SYSTEM,
       prompt: QUESTION,
       imagePaths: [path],

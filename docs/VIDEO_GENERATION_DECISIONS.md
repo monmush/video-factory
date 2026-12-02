@@ -72,6 +72,29 @@ Picture models (`src/shared/image-models.ts`): GPT Image 2.6 (Tự động) and 
 - **Subtitles go on last** and clips are kept without them, so restyling later is free.
 - Scripts committed before jobs existed show as not started; nothing starts by itself on upgrade.
 
+## Several videos at once (2 December 2026; built, seen in fixture mode only)
+
+A batch used to make one video at a time, so 30 videos took about three and a half hours. Now several are made together; the rest show "Chờ đến lượt" and start in the order they were sent.
+
+- **Based on the account's real limit.** The provider runs a fixed number of requests together for an account: 20 for the pilot account (2 December 2026, read from the provider's dashboard; there is no API to read it). The app keeps at most that many requests out (`PROVIDER_REQUESTS_AT_ONCE`, `src/shared/video-queue.ts`). Raising the limit is a matter between the owner and the provider, not something the app works around; when it changes, this one number changes.
+- **The earliest video first (owner, 2 December 2026).** A free place always goes to the earliest video that has something to send; a later video gets only what is left. The first video finishes about as fast as it would alone, so there is a full result to look at early, instead of every video advancing slowly. Places are never split evenly.
+- **How many videos together** follows from the limit: a video keeps about 5 requests busy on average over its run (measured on eight real videos; it peaks at 12 to 16 while its speaking clips render), so 20 gives 4 videos, 40 gives 8 (`videosAtOnce`). The next video starts when a place is free, no request of a running video is held back, and every running video has sent its pictures.
+- **One failure never holds the others.** A failed or stopped video frees its place; the rest continue. Requests of a stopped video that were already running keep their places until they finish.
+- **Shared work is paid once.** A picture or silent clip two videos of a series both planned: see [series material](SERIES_MATERIAL_DECISIONS.md), "What is filed, and when". A voice sample two videos both need is made by the earlier one and the other waits for it, so a character also sounds the same in both. A product cut-out two videos share is charged to the one that asked first.
+- **One assembly at a time** (FFmpeg cut or re-cut), so videos finishing together do not slow the Mac to a crawl. Picture and clip checks by the text AI run at most four at once.
+- **Polling scales with the work in flight** in live mode: at least 200 ms per request being polled, so a large batch does not hammer the provider.
+- **Video tab:** while a batch runs the settings strip, which stays in view while scrolling, shows "Đã xong 3/8 video" with a thin bar; "N video lỗi" jumps to each failed card in turn; "Dừng tất cả" (hold 1.2 s, shown when two or more are running or waiting) marks every video of the batch stopped at once, before anything else can be sent, then follows the same rules as a single stop.
+- **Time per step:** waiting for a turn adds nothing, as before. Time a running video spends waiting for a place, for the one assembly or for another video's picture does count as its own work time.
+- **A place is held from the moment a request is marked for sending until its result is in.** A send interrupted by a lost connection keeps its place and uses that same place when it is tried again. Shots the Mac renders itself take no place.
+- **Not counted against the limit:** requests made outside a video (a voice in the library, angles, cleaning a place photo), requests of a deleted session that could no longer be withdrawn, and a second Mac on the same account. The provider then queues what is over the limit at no charge; nothing fails, the order between videos is just less strict.
+- **Development:** `HYAN_REQUESTS_AT_ONCE=<n>` sets the number, to watch a smaller or larger account for free in fixture mode (10 gives two videos together).
+
+What the limit buys, estimated by replaying real step times (a picture 30 s, a speaking clip 145 s, a moving clip 110 s) for a batch of 30: one by one about 220 minutes; at 20 about 70 minutes; at 40 about 36; at 100 about 25. In each case the first video is done after about 7.5 minutes, as when made alone.
+
+Seen in the built app in fixture mode: four videos in 38 s with the first done after 28 s (a video alone takes about 28 s), never more than 16 requests out; with the number set to 10, two videos together, the first again done after 27 s; four videos that all fail, each without holding the others; "Dừng tất cả" with two videos running and two waiting, all four stopped and staying stopped; the second video waiting for the first one's voice sample; four videos forced to run at the same instant, where each shared picture was made by one video and taken by the others. Not tried: anything live, so the real speed-up and the scaled polling are unproven.
+
+Code: `src/shared/video-queue.ts`, `src/shared/shared-material.ts`, `pump` / `stopAll` / `pictureFromAnotherVideo` / `clipFromAnotherVideo` in `src/main/video/runner.ts`, channel `video:stop-all`, `BatchProgress` in `src/renderer/src/components/videos.tsx`.
+
 ## Video tab
 
 A card per script. What it is sits on the left, what can be done on the right: the title, and under it one muted line with the status and the cost; top right the one button that applies, and under it the quiet actions ("Bản trước", "Sửa kịch bản", "Sửa video"). The cost is not beside the button, where it read as that button's price. "▶ Lời thoại" appears when the voice is ready. While a video is being staged the card says "Đang lên dàn dựng". Finished: the player beside its shots, and "Tải xuống". Every word is a state, a number or an action; no guidance text.
@@ -110,12 +133,13 @@ Unverified: whether either model holds the voice from the sample across clips, V
 - The instant between fal accepting a request and the app logging it is not covered: a lost reply could still be paid twice. Rare; check the usage log after live runs.
 - Whether a failed shot is billed by the provider is unverified; the app assumes not.
 - Very short lines (one or two words) may be shorter than the speaking model accepts. Untested.
+- Several videos at once has not run live. A request the provider never finishes keeps its place until its deadline (30 minutes for a picture, 90 for a clip), and reports of stuck requests exist; with 20 places one stuck request costs little.
 - The first live run with no cap on clips is still to be watched: total time from the first clip to assembly, and any clip that stays rendering for long.
 
 ## Not built
 
 **Sound beyond room tone (found in the second user test, 21 November 2026; nothing decided).** Today a video gets one room sound, mixed 22 dB under the voice, and a spot sound only on shots where nobody speaks: the two test videos had one spot sound each. There is no sound under a speaking shot, none at a cut, none for the mood of a moment, and no music, by rule. Candidates, each needing a listening test: a louder room sound, action sounds under speaking shots, short sounds at scene changes and at a turn in mood, a music bed per series (needs a source and a decision on rights).
 
-Several videos in parallel; generation while the app is closed; bundling FFmpeg.
+Generation while the app is closed; bundling FFmpeg.
 
 **Caption styles (later, a likely differentiator):** a set of styles with size and position, chosen per series, building on today's word-by-word highlight. Drawn by the app itself, not a provider's caption service. Start by testing fonts against hard Vietnamese syllables (stacked accents such as "ễ", "ặ"): most display fonts used by caption tools do not cover them.

@@ -217,7 +217,7 @@ export function materialOfVideo(
   place: AssetPhotos | undefined,
   assets: readonly AssetPhotos[],
 ): MaterialDraft[] {
-  if (!finishedVideo(job) || !job.live) return [];
+  if (!job.live) return [];
   const captured = job.frames.filter(capturedFrame);
   const pictureByFile = new Map<string, PictureDraft>();
   for (const frame of captured) {
@@ -236,6 +236,26 @@ export function materialOfVideo(
     if (picture && !clips.has(file)) clips.set(file, clipDraft(job, shot, picture));
   }
   return [...pictureByFile.values(), ...clips.values()];
+}
+
+export function supersededItems(
+  own: readonly MaterialItem[],
+  drafts: readonly MaterialDraft[],
+  finished: boolean,
+): MaterialItem[] {
+  const current = new Set(drafts.map((d) => d.source.file));
+  const keys = new Set(drafts.flatMap((d) => (d.kind === "picture" && d.key ? [d.key] : [])));
+  return own.filter((i) => !current.has(i.source.file) && (finished || keys.has(i.id)));
+}
+
+export function filedSignature(job: VideoJob): string | null {
+  if (!job.live) return null;
+  if (finishedVideo(job)) return `${job.final}|${job.cutRev ?? 0}`;
+  const made = [
+    ...job.frames.filter(capturedFrame).map((f) => f.file as string),
+    ...job.shots.filter(capturedShot).map((s) => s.clip as string),
+  ];
+  return made.length ? made.sort().join("|") : null;
 }
 
 const SCENE_KEYFRAME = "master";

@@ -2,9 +2,8 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { addedLettering, clipFrameTimes, readClipAnswer } from "../../shared/clip-check";
 import type { JobShot } from "../../shared/video-job";
-import { askClaudeCode } from "../claude-code";
 import { providerMode } from "../providers";
-import { parseJsonObject } from "../text-ai";
+import { askClaudeToLook, parseJsonObject } from "../text-ai";
 import { logUsage } from "../usage";
 import { checksEnabled } from "./checks";
 import { frameAt, probeSeconds } from "./ffmpeg";
@@ -65,7 +64,7 @@ async function ask(input: {
   sessionId: string;
 }): Promise<string | null> {
   return withClipFrames(input.clipPath, async (frames) => {
-    const answer = await askClaudeCode({
+    const answer = await askClaudeToLook({
       system: SYSTEM,
       prompt: QUESTION,
       imagePaths: [input.stillPath, ...frames],

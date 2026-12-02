@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { LiveDirection } from "./live-plan";
-import { type MaterialItem, materialOfVideo, materialState, sceneIdOfVideo } from "./material";
+import {
+  filedSignature,
+  type MaterialItem,
+  materialOfVideo,
+  materialState,
+  sceneIdOfVideo,
+  supersededItems,
+} from "./material";
 import type { Picture } from "./shot-list";
 import type { ShotPlan } from "./shot-plan";
 import type { JobFrame, JobShot, VideoJob } from "./video-job";
@@ -100,9 +107,18 @@ describe("materialOfVideo", () => {
     expect(filed(finished({ frames, shots: [shot(0, "cup")] }))).toEqual([]);
   });
 
-  it("files nothing from a video that is not finished", () => {
-    expect(filed(finished({ status: "running" }))).toEqual([]);
-    expect(filed(finished({ final: undefined }))).toEqual([]);
+  it("files what a video still being made has captured so far", () => {
+    const making = finished({
+      status: "running",
+      final: undefined,
+      frames: [frame("close"), frame("far", { file: undefined, requestId: "r" })],
+      shots: [shot(0, "close", { state: "rendering", clip: undefined }), shot(1, "close")],
+    });
+    expect(filed(making)).toEqual(["picture:close.png", "clip:shot-1.mp4"]);
+  });
+
+  it("files nothing from a video made without a plan", () => {
+    expect(filed(finished({ live: undefined }))).toEqual([]);
   });
 
   it("never files a clip that was itself taken from the store, nor a picture taken from it", () => {
@@ -136,6 +152,18 @@ describe("materialOfVideo", () => {
   });
 });
 
+describe("filedSignature", () => {
+  it("changes when a video being made captures another picture, and again when it finishes", () => {
+    const making = finished({ status: "running", final: undefined, shots: [] });
+    const more = { ...making, frames: [...making.frames, frame("far")] };
+    const flagged = { ...making, frames: [...making.frames, frame("far", { check: "text" })] };
+    expect(filedSignature(more)).not.toBe(filedSignature(making));
+    expect(filedSignature(flagged)).toBe(filedSignature(making));
+    expect(filedSignature(finished())).not.toBe(filedSignature(making));
+    expect(filedSignature({ ...making, frames: [] })).toBeNull();
+  });
+});
+
 const item = (patch: Partial<MaterialItem> = {}): MaterialItem => ({
   id: "i",
   kind: "picture",
@@ -152,6 +180,22 @@ const item = (patch: Partial<MaterialItem> = {}): MaterialItem => ({
   reusable: true,
   uses: [],
   ...patch,
+});
+
+describe("supersededItems", () => {
+  it("retires a redone picture under its key at once, and the rest only when the video is finished", () => {
+    const redoing = finished({
+      status: "running",
+      final: undefined,
+      shots: [],
+      frames: [frame("close", { file: "close-2.png", material: "k" })],
+    });
+    const drafts = materialOfVideo(redoing, PICTURES, PLACE, ASSETS);
+    const redone = item({ id: "k" });
+    const notMadeYet = item({ id: "far", source: { ...item().source, file: "far.png" } });
+    expect(supersededItems([redone, notMadeYet], drafts, false)).toEqual([redone]);
+    expect(supersededItems([redone, notMadeYet], drafts, true)).toEqual([redone, notMadeYet]);
+  });
 });
 
 describe("materialState", () => {

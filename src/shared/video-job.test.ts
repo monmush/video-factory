@@ -10,7 +10,6 @@ import {
   migrateJob,
   newJob,
   nextActions,
-  pickNext,
   remainingSec,
   resumeJob,
   resumesOnStart,
@@ -189,16 +188,6 @@ describe("next actions and resume", () => {
     const j = readyForShots();
     j.shots = j.shots.map((s) => ({ ...s, state: "done", clip: "c.mp4", clipSec: 3 }));
     expect(nextActions(j, new Set())).toEqual([{ kind: "assemble" }]);
-  });
-
-  it("runs one job at a time: the running one, else the earliest committed", () => {
-    const a = { ...plannedJob(), scriptId: "a", status: "waiting" as const, queuedAt: "2" };
-    const b = { ...plannedJob(), scriptId: "b", status: "waiting" as const, queuedAt: "1" };
-    const c = { ...plannedJob(), scriptId: "c", status: "stopped" as const };
-    expect(pickNext([a, b, c])?.scriptId).toBe("b");
-    expect(pickNext([a, { ...b, status: "done" }, { ...c, status: "running" }])?.scriptId).toBe(
-      "c",
-    );
   });
 });
 

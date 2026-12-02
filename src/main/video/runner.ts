@@ -43,7 +43,7 @@ import {
   videoUntouched,
 } from "../../shared/edit-in-place";
 import type { Asset, Script, Series } from "../../shared/ipc";
-import { plannedMotion } from "../../shared/material";
+import { finishedVideo, plannedMotion } from "../../shared/material";
 import {
   type MishapKind,
   mishapOfError,
@@ -96,6 +96,13 @@ import { classifyScriptEdit, listFitsPlan, type RestageBasis } from "../../share
 import { reworded, rewordedFrom } from "../../shared/reworded";
 import { seriesTargetSec } from "../../shared/series-guide";
 import { hasPlace, NO_PLACE, stagedWithoutPlace } from "../../shared/series-place";
+import {
+  mayReplayClip,
+  mayTakeFromMaterial,
+  sharedClip,
+  sharedPicture,
+  sharedVoice,
+} from "../../shared/shared-material";
 import type { ShotList } from "../../shared/shot-list";
 import {
   castOf,
@@ -169,7 +176,6 @@ import {
   newJob,
   nextActions,
   nextAverage,
-  pickNext,
   plannedFrame,
   repaced,
   requestWithdrawn,
@@ -200,6 +206,14 @@ import {
 } from "../../shared/video-job";
 import { motionSec } from "../../shared/video-models";
 import {
+  PROVIDER_REQUESTS_AT_ONCE,
+  pollEveryMs,
+  requestsInFlight,
+  sendsRequest,
+  videoToStart,
+  withinBudget,
+} from "../../shared/video-queue";
+import {
   type JobVoice,
   keptVoices,
   type VoiceChoice,
@@ -222,8 +236,8 @@ import { getBoard, onBoardChanged } from "../board";
 import { type Canceller, falCancel, falCancelUnlessStarted } from "../fal";
 import { type CancelOutcome, mayStillBeBilled } from "../fal-queue";
 import {
-  fileFinishedVideos,
-  fileWhenFinished,
+  fileVideosMade,
+  fileWhenMade,
   markVideoKept,
   onMaterialChanged,
   placeMaterialFile,
@@ -263,7 +277,13 @@ import {
   stillClip,
 } from "./ffmpeg";
 import { lookPath, lookStill, readLook, saveLook } from "./look";
-import { availabilityIn, stagingMaterial, storedClip, storedPicture } from "./material-staging";
+import {
+  availabilityIn,
+  reusing,
+  stagingMaterial,
+  storedClip,
+  storedPicture,
+} from "./material-staging";
 import {
   type CutoutResult,
   CutoutStopped,
@@ -382,11 +402,11 @@ async function update(key: string, change: (job: VideoJob) => VideoJob): Promise
   }
   const next = clocked(current, settle({ ...change(current), updatedAt: nowIso() }), Date.now());
   jobs.set(key, next);
+  fileWhenMade(current, next, jobDir(next));
   recordDerived(() => jobEvents(current, next));
   await save(key, next);
   emit(next);
   schedule();
-  fileWhenFinished(current, next, jobDir(next));
   return next;
 }
 
@@ -439,7 +459,9 @@ async function loadAll(): Promise<void> {
       }
     }
   }
-  void fileFinishedVideos([...jobs.values()].map((job) => ({ job, folder: jobDir(job) })));
+  const made = [...jobs.values()].map((job) => ({ job, folder: jobDir(job) }));
+  await fileVideosMade(made.filter(({ job }) => !finishedVideo(job)));
+  void fileVideosMade(made.filter(({ job }) => finishedVideo(job)));
 }
 
 function ensureLoaded() {
@@ -1205,11 +1227,23 @@ export async function jobFor(sessionId: string, scriptId: string): Promise<Video
   return jobs.get(keyOf(sessionId, scriptId)) ?? null;
 }
 
-export async function stop(sessionId: string, scriptId: string): Promise<null> {
-  await ensureLoaded();
-  const key = keyOf(sessionId, scriptId);
+async function stopAtOnce(key: string): Promise<void> {
   await update(key, (job) => stopJob(job, nowIso()));
   void withdrawAll(key, { cancel: falCancelUnlessStarted });
+}
+
+export async function stop(sessionId: string, scriptId: string): Promise<null> {
+  await ensureLoaded();
+  await stopAtOnce(keyOf(sessionId, scriptId));
+  return null;
+}
+
+export async function stopAll(sessionId: string): Promise<null> {
+  await ensureLoaded();
+  const making = [...jobs.values()].filter(
+    (job) => job.sessionId === sessionId && makingVideo(job),
+  );
+  await Promise.all(making.map((job) => stopAtOnce(jobKey(job))));
   return null;
 }
 
@@ -1498,38 +1532,82 @@ export async function saveFinals(
 
 const POLL_MS = { live: 5000, fixture: 1000 };
 
+const isPoll = (action: JobAction) =>
+  action.kind === "poll-shot" ||
+  action.kind === "poll-frame" ||
+  action.kind === "poll-sound" ||
+  action.kind === "poll-segment" ||
+  action.kind === "poll-voice";
+
+const isAssembly = (action: JobAction) => action.kind === "assemble" || action.kind === "recut";
+
+const assemblyRunning = () =>
+  [...busy].some((b) => b.endsWith("|assemble") || b.endsWith("|recut"));
+
+function requestsAtOnce(): number {
+  const requests = Number(process.env.HYAN_REQUESTS_AT_ONCE);
+  return Number.isInteger(requests) && requests > 0 ? requests : PROVIDER_REQUESTS_AT_ONCE;
+}
+
+const sendsUnderway = new Set<string>();
+
+async function underway<T>(busyKey: string, work: () => Promise<T>): Promise<T> {
+  sendsUnderway.add(busyKey);
+  try {
+    return await work();
+  } finally {
+    sendsUnderway.delete(busyKey);
+  }
+}
+
+function placesTaken(all: readonly VideoJob[]): Set<string> {
+  const inFlight = all.flatMap((job) =>
+    requestsInFlight(job).map((item) => `${jobKey(job)}|${item}`),
+  );
+  return new Set([...inFlight, ...sendsUnderway]);
+}
+
 function pump() {
   if (!loaded || !accepting) return;
   const all = [...jobs.values()];
 
-  const next = pickNext(all);
-  if (next && next.status === "waiting") {
+  const now = Date.now();
+  const planned = all
+    .filter((job) => !waitingForNetwork(job, now))
+    .flatMap((job) => {
+      const key = jobKey(job);
+      return nextActions(job, busyFor(key)).map((action) => ({
+        job,
+        key,
+        action,
+        busyKey: `${key}|${actionKey(action)}`,
+      }));
+    });
+  const pollEvery =
+    providerMode() === "live"
+      ? pollEveryMs(POLL_MS.live, planned.filter(({ action }) => isPoll(action)).length)
+      : POLL_MS.fixture;
+  const due = planned.filter(({ action, busyKey }) =>
+    isPoll(action)
+      ? now - (lastPoll.get(busyKey) ?? 0) >= pollEvery
+      : (heldForMaterial.get(busyKey) ?? 0) <= now,
+  );
+  const limit = requestsAtOnce();
+  const pass = withinBudget(due, placesTaken(all), limit);
+  for (const { job, key, action, busyKey } of pass.granted) {
+    if (isAssembly(action) && assemblyRunning()) continue;
+    if (isPoll(action)) lastPoll.set(busyKey, now);
+    const work = () => perform(key, action);
+    void occupy(busyKey, sendsRequest(job, action) ? () => underway(busyKey, work) : work).catch(
+      (error) => console.error("[video]", action.kind, error),
+    );
+  }
+
+  const next = videoToStart(all, pass, limit);
+  if (next) {
     void update(jobKey(next), (job) =>
       job.status === "waiting" ? { ...job, status: "running", phaseStartedAt: nowIso() } : job,
     );
-    return;
-  }
-
-  const pollEvery = POLL_MS[providerMode()];
-  for (const job of all) {
-    const key = jobKey(job);
-    if (waitingForNetwork(job, Date.now())) continue;
-    for (const action of nextActions(job, busyFor(key))) {
-      const busyKey = `${key}|${actionKey(action)}`;
-      if (
-        action.kind === "poll-shot" ||
-        action.kind === "poll-frame" ||
-        action.kind === "poll-sound" ||
-        action.kind === "poll-segment" ||
-        action.kind === "poll-voice"
-      ) {
-        if (Date.now() - (lastPoll.get(busyKey) ?? 0) < pollEvery) continue;
-        lastPoll.set(busyKey, Date.now());
-      }
-      void occupy(busyKey, () => perform(key, action)).catch((error) =>
-        console.error("[video]", action.kind, error),
-      );
-    }
   }
 }
 
@@ -1845,6 +1923,7 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
       return;
     }
     if (await takenFromMaterial(key, job, frame)) return;
+    if (await pictureFromAnotherVideo(key, job, frame)) return;
     const kept = frame.kind === "character" && inputs.lookPaths?.get(frame.characterId ?? "");
     if (kept && !frame.note && !planned(job, frame)) {
       const file = frameFile(job, frame);
@@ -1871,8 +1950,63 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
 
 const planned = plannedFrame;
 
-const mayTakeFromMaterial = (job: VideoJob, frame: JobFrame) =>
-  planned(job, frame) && Boolean(frame.material) && !frame.fresh && !frame.note;
+const MATERIAL_RECHECK_MS = 2000;
+const heldForMaterial = new Map<string, number>();
+
+function heldForAnotherVideo(busyKey: string, waits: boolean, what: string): boolean {
+  if (!waits) {
+    heldForMaterial.delete(busyKey);
+    return false;
+  }
+  if (!heldForMaterial.has(busyKey)) console.log(`[video] ${what} waits for another video`);
+  heldForMaterial.set(busyKey, Date.now() + MATERIAL_RECHECK_MS);
+  return true;
+}
+
+async function pictureFromAnotherVideo(
+  key: string,
+  job: VideoJob,
+  frame: JobFrame,
+): Promise<boolean> {
+  const busyKey = `${key}|${actionKey({ kind: "frame", frame: frame.id })}`;
+  const from = () => sharedPicture(job, frame, [...jobs.values()]);
+  if (!mayTakeFromMaterial(job, frame) || !(await reusing(job.seriesId))) {
+    heldForMaterial.delete(busyKey);
+    return false;
+  }
+  if (from() === "being-filed" && (await takenFromMaterial(key, job, frame))) {
+    heldForMaterial.delete(busyKey);
+    return true;
+  }
+  return heldForAnotherVideo(
+    busyKey,
+    from() === "being-made",
+    `${job.scriptId}: picture ${frame.keyframe}`,
+  );
+}
+
+async function clipFromAnotherVideo(
+  key: string,
+  job: VideoJob,
+  shot: JobShot,
+  frame: JobFrame,
+): Promise<boolean> {
+  const busyKey = `${key}|${actionKey({ kind: "submit-shot", index: shot.index })}`;
+  const from = () => sharedClip(job, shot, frame, [...jobs.values()]);
+  if (!mayReplayClip(job, shot, frame) || !(await reusing(job.seriesId))) {
+    heldForMaterial.delete(busyKey);
+    return false;
+  }
+  if (from() === "being-filed" && (await replayedFromMaterial(key, job, shot, frame))) {
+    heldForMaterial.delete(busyKey);
+    return true;
+  }
+  return heldForAnotherVideo(
+    busyKey,
+    from() === "being-made",
+    `${job.scriptId}: shot ${shot.index + 1}`,
+  );
+}
 
 async function takenFromMaterial(key: string, job: VideoJob, frame: JobFrame): Promise<boolean> {
   const item = mayTakeFromMaterial(job, frame)
@@ -1889,14 +2023,6 @@ async function takenFromMaterial(key: string, job: VideoJob, frame: JobFrame): P
   await recordUse(job.seriesId, item.id, job, nowIso());
   return true;
 }
-
-const mayReplayClip = (job: VideoJob, shot: JobShot, frame: JobFrame) =>
-  Boolean(job.live) &&
-  shot.route === "motion" &&
-  !shot.fallback &&
-  frame.source === "material" &&
-  Boolean(frame.material) &&
-  !frame.fresh;
 
 const shotClipFile = (job: VideoJob, index: number) =>
   revFile(job, `shot-${String(index + 1).padStart(2, "0")}`, "mp4");
@@ -2129,6 +2255,8 @@ async function runSubmitShot(key: string, job: VideoJob, index: number) {
     if (!frame?.file) throw new Error("Thiếu khung hình");
     if (!stillQueuedToSend(key, index)) return;
     if (await replayedFromMaterial(key, job, shot, frame)) return;
+    if (await clipFromAnotherVideo(key, job, shot, frame)) return;
+    if (!stillQueuedToSend(key, index)) return;
     if (!madeByProvider(shot)) {
       const clip = revFile(job, `shot-${String(index + 1).padStart(2, "0")}`, "mp4");
       const spoken = shot.speech && job.segments?.find((g) => g.id === shot.speech)?.clip;
@@ -2511,14 +2639,26 @@ const patchVoiceOf = (key: string, id: string, change: (v: JobVoice) => JobVoice
     voices: j.voices?.map((v) => (v.characterId === id ? change(v) : v)),
   }));
 
+const voiceBusyKey = (key: string, id: string) =>
+  `${key}|${actionKey({ kind: "submit-voice", voice: id })}`;
+
+const voiceFromAnotherVideo = (key: string, job: VideoJob, voice: JobVoice) =>
+  heldForAnotherVideo(
+    voiceBusyKey(key, voice.characterId),
+    sharedVoice(job, voice, [...jobs.values()]),
+    `${job.scriptId}: voice of ${voice.characterId}`,
+  );
+
 async function runSubmitVoice(key: string, job: VideoJob, id: string) {
   const voice = voiceOf(job, id);
   if (!voice || !voiceToSend(voice) || jobs.get(key)?.status !== "running") return;
   try {
     if (await sampleExists(voice.file)) {
+      heldForMaterial.delete(voiceBusyKey(key, id));
       await patchVoiceOf(key, id, voiceMade);
       return;
     }
+    if (voiceFromAnotherVideo(key, job, voice)) return;
     await assertFfmpegBeforeAnyPaidStep();
     const sending = await markSending(key, { voice: id });
     const marked = sending && voiceOf(sending, id);
