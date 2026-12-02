@@ -63,6 +63,7 @@ export type ActivityEvent =
     }
   | { name: "renderer-error"; message: string }
   | { name: "window"; state: "focus" | "blur" }
+  | { name: "power"; state: "sleep" | "wake" }
   | { name: "screen"; route: string; params: Record<string, string> }
   | {
       name: "action";

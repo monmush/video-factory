@@ -38,6 +38,8 @@ export function cancelOutcome(status: number, body: unknown): CancelOutcome {
 
 export const mayStillBeBilled = (outcome: CancelOutcome) => outcome !== "removed";
 
+export const finishedBeforeTheCancel = (outcome: CancelOutcome) => outcome === "completed";
+
 export function outcomeOnceStarted(queueStatus: unknown): CancelOutcome | null {
   if (queueStatus === "IN_QUEUE") return null;
   if (queueStatus === "IN_PROGRESS") return "may-complete";

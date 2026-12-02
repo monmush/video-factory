@@ -8,6 +8,8 @@ import { clearStaging, handleMediaProtocol, registerMediaSchemeBeforeAppReady } 
 import { chooseDataFolder, superviseDevelopmentRestarts } from "./profiles";
 import { confirmBeforeClosing, confirmBeforeQuitting, quitWithoutAskingOnSignals } from "./quit";
 import { readSettings } from "./settings";
+import { getWorkspace } from "./store";
+import { onNoticeOpened } from "./unattended";
 import { startRunner } from "./video/runner";
 
 function showAppIconInDevelopmentDock() {
@@ -39,7 +41,7 @@ const isMac = process.platform === "darwin";
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
 const SIDEBAR_COLOR_BEHIND_CONTENT = { dark: "#000000", light: "#f4f4f5" };
 
-function createWindow() {
+function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1320,
     height: 860,
@@ -79,6 +81,19 @@ function createWindow() {
   } else {
     void win.loadFile(join(__dirname, "../renderer/index.html"));
   }
+  return win;
+}
+
+async function showVideos(sessionId: string) {
+  const win = BrowserWindow.getAllWindows()[0] ?? createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  const sessionStillExists = (await getWorkspace()).sessions.some((s) => s.id === sessionId);
+  if (!sessionStillExists || win.isDestroyed()) return;
+  const send = () => win.webContents.send("session:show-videos", { sessionId });
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", send);
+  else send();
 }
 
 const PRODUCT_DESCRIPTION =
@@ -111,6 +126,9 @@ function startApp() {
     registerIpc();
     void clearStaging();
     createWindow();
+    onNoticeOpened((sessionId) => {
+      void showVideos(sessionId).catch((error) => console.error("[notice] open:", error));
+    });
     void startRunner().catch((error) => console.error("[video] could not start", error));
 
     app.on("activate", () => {

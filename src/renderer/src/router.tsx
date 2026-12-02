@@ -115,6 +115,12 @@ router.subscribe("onResolved", () => {
     .catch(() => undefined);
 });
 
+api.on(
+  "session:show-videos",
+  ({ sessionId }) =>
+    void router.navigate({ to: "/sessions/$sessionId/videos", params: { sessionId } }),
+);
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;

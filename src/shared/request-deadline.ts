@@ -23,6 +23,15 @@ export function requestOverdue(
   return Number.isFinite(sent) && nowMs - sent > DEADLINES[kind];
 }
 
+export type PollAnswer = "pending" | "failed" | "done";
+
+export const gaveNoAnswerInTime = (
+  kind: RequestKind,
+  submittedAt: string | undefined,
+  nowMs: number,
+  answer: PollAnswer,
+) => answer === "pending" && requestOverdue(kind, submittedAt, nowMs);
+
 export const timedOutMessage = (kind: RequestKind) =>
   `Quá ${Math.round(DEADLINES[kind] / 60_000)} phút không có kết quả, đã hủy yêu cầu`;
 

@@ -66,7 +66,7 @@ Picture models (`src/shared/image-models.ts`): GPT Image 2.6 (Tự động) and 
 - **Leaving never wastes paid work silently.** Stopping a video withdraws the requests the provider has not started (free) and keeps polling the rest; quitting with paid work in flight asks first, then waits up to 10 s for work in progress and saved state; deleting a session or series cancels its requests and logs those that may still be billed; a sidebar spinner and the dock badge show videos being made.
 - **Stop** (hold 1.2 s; the button shows what is lost): shots not yet sent are never sent. Shots already rendering finish, are charged and their clips kept. **"Giữ để tạo tiếp"** continues from what exists and pays only for what is missing.
 - **Never pay twice, also across a restart.** Each still and clip is marked in `job.json` before it is sent, and its `requests.jsonl` line carries the mark. The request id is saved the moment the provider accepts it. On start, a request fal accepted but `job.json` never got is attached by its mark and polled, not resent (`src/shared/request-reconcile.ts`). Video cut-outs go through the queue and are picked up the same way. Paid voice and cut-out results are saved before the step is settled, so a failure or a restart reuses them. `job.json` writes are flushed before the rename, and leftover `.tmp` files are removed on start. Requests sent before the mark existed are not covered.
-- **Deadlines.** A request past its deadline is cancelled at the provider and counts as one failed attempt: a still 30 minutes, a clip 90, a cut-out 20, a sound 10 (`src/shared/request-deadline.ts`).
+- **Deadlines.** A request that still has no answer past its deadline is cancelled at the provider and counts as one failed attempt: a still 30 minutes, a clip 90, a cut-out 20, a sound or a voice sample 10 (`src/shared/request-deadline.ts`). The answer is always read first: a result that is there is taken however late it is (see "A batch left running").
 - **Failures:** one automatic retry per shot, then "Thử lại" on that shot. A provider-side failure is not logged as a cost. Failed downloads and polls count as attempts instead of looping.
 - **Network trouble is not a failure** (`src/shared/net-error.ts`): a lost connection, DNS, timeouts and HTTP 408, 429 and 5xx leave the step as it was, with saved request ids kept and polled. The job stays running and marked offline, retries after 5, 10, 20 and 40 seconds and then every minute, and the card says "Mất kết nối, sẽ thử lại" with "Thử lại" to try now. `HYAN_FIXTURE_OFFLINE=<seconds>` simulates an outage.
 - **Subtitles go on last** and clips are kept without them, so restyling later is free.
@@ -94,6 +94,35 @@ What the limit buys, estimated by replaying real step times (a picture 30 s, a s
 Seen in the built app in fixture mode: four videos in 38 s with the first done after 28 s (a video alone takes about 28 s), never more than 16 requests out; with the number set to 10, two videos together, the first again done after 27 s; four videos that all fail, each without holding the others; "Dừng tất cả" with two videos running and two waiting, all four stopped and staying stopped; the second video waiting for the first one's voice sample; four videos forced to run at the same instant, where each shared picture was made by one video and taken by the others. Not tried: anything live, so the real speed-up and the scaled polling are unproven.
 
 Code: `src/shared/video-queue.ts`, `src/shared/shared-material.ts`, `pump` / `stopAll` / `pictureFromAnotherVideo` / `clipFromAnotherVideo` in `src/main/video/runner.ts`, channel `video:stop-all`, `BatchProgress` in `src/renderer/src/components/videos.tsx`.
+
+## A batch left running (2 December 2026; built, seen in fixture mode only)
+
+A batch of 30 takes about 70 minutes and one video 6 to 18 (three live videos measured on the development Mac), so the operator starts it and leaves. Before this, nothing in the app expected that.
+
+What was wrong, measured on the development Mac on 2 December 2026:
+
+- **The Mac went to sleep.** Its settings put the display to sleep after 2 minutes on battery and 10 on the power adapter, and the system a minute later; that day it slept five times (four idle, one lid). The app held nothing against it. Requests already sent keep running and are billed at the provider; everything after them waits for the Mac.
+- **Results that came in while the Mac slept, or while the app was closed, were thrown away.** The deadline was judged before the answer was read. A fixture batch stopped with five requests out and reopened as if two hours later: all five (four pictures, one voice sample) were cancelled as timed out and sent again. Live, each had finished and been billed, the cancel answers "already completed", and the second send is paid again. The provider keeps a finished result for 90 days and its files at least 7, so the result was there to take.
+- **Nothing said the batch was finished.**
+
+What the app does now:
+
+- **Stays awake while it works.** The app holds the system's "no idle sleep" for as long as a video is being made, a staging runs, a request already sent has no answer yet, or a finished video is being cut again (`keepsRunnerBusy`, `stayAwakeWhile`). The display still sleeps and the screen still locks. No setting. Closing the lid still puts the Mac to sleep; no app can prevent that.
+- **Reads the answer before judging the deadline.** A picture, clip, speech segment, voice sample, sound or cut-out is given up only when the provider still says it is not finished after the deadline. A result that is there is taken, however late. A request that finished in the instant before its cancel is polled again, not sent again. A paid sound whose download fails on the network is tried again, not dropped.
+- **Picks up at once after waking.** Videos waiting out a lost connection try again immediately, and every open request is asked about immediately. Sleep and wake are written to the usage record (`power`), so a batch that took three hours can be explained. Step times that span a sleep or a restart are left out of the averages behind "còn ~N phút".
+- **Says when a batch has settled**, when the app's window is not in front: every video of the session's batch has finished, failed or reached the pause. The Dock icon bounces once and carries "✓", or "!" when a video failed or waits at "Nghe và xem cảnh chính", until the window is in front again; a "!" is never replaced by a later "✓". A system notification says "Đã xong 4 video" with the batch's name, "Đã xong 3 video" / "1 video lỗi", "4 video lỗi", or "Chờ bạn nghe và xem cảnh chính"; clicking it opens that batch's Video tab. A batch the operator stopped says nothing. One notice per batch, never one per video.
+
+**The notification needs an Apple-signed app.** macOS shows notifications only for an app with a Developer ID signature; today's builds are signed ad hoc, so the notification fails (seen: `UNErrorDomain error 1`) and the Dock mark is what the operator gets. It starts working with the signing that the soft launch needs anyway; nothing in the code has to change.
+
+Looked at first: HandBrake holds the same "no idle sleep" while it encodes, with no setting; Transmission while a transfer is active, on by default; VS Code's agent host uses the same Electron call. All let the display sleep, none tries to stop a lid sleep, and a notice at the end sits beside it.
+
+Seen in the built app in fixture mode (2 December 2026): the hold appears in `pmset -g assertions` 5 s into a batch and during a staging, and is gone when the batch ends and 39 s later when a staging by the real director ends. The same "two hours later" state: no request cancelled or sent again, four videos finished. With the window not in front: "✓" on the Dock after four finished videos, "!" after four failed ones. A wake event fired by hand in the main process while a video was waiting out a lost connection with 31 s to go: sending again within 2 s. The click's event, sent by hand, moved the window from Cài đặt to the batch's Video tab.
+
+Not tried: a real sleep of the Mac (idle or lid), so the wake event and the first seconds without a network are unproven; anything live, so "already completed" from the provider and the 90 days are from its documentation; the notification itself and its click, which need a signed build.
+
+Not built: a batch that finished while the app was closed is not announced when it reopens; after a restart in the middle of a batch the notice counts only the videos still being made then; holding back on battery or in Low Power Mode; a sound; an estimate of when the whole batch will be done.
+
+Code: `src/main/unattended.ts`, `src/shared/batch-outcome.ts`, `gaveNoAnswerInTime` in `src/shared/request-deadline.ts`, `keepsRunnerBusy` in `src/shared/paid-work.ts`, `noticeMaking` / `wokeUp` and the poll functions in `src/main/video/runner.ts`, `showVideos` in `src/main/index.ts`, event `session:show-videos`.
 
 ## Video tab
 
@@ -133,6 +162,7 @@ Unverified: whether either model holds the voice from the sample across clips, V
 - The instant between fal accepting a request and the app logging it is not covered: a lost reply could still be paid twice. Rare; check the usage log after live runs.
 - Whether a failed shot is billed by the provider is unverified; the app assumes not.
 - Very short lines (one or two words) may be shorter than the speaking model accepts. Untested.
+- A batch left running has not met a real sleep or a live provider: see "Not tried" in that section. A request cancelled past its deadline while the provider is finishing it is asked about again only when the cancel answers "already completed"; a cancel that answers "in progress" still counts as a failed attempt that may be billed.
 - Several videos at once has not run live. A request the provider never finishes keeps its place until its deadline (30 minutes for a picture, 90 for a clip), and reports of stuck requests exist; with 20 places one stuck request costs little.
 - The first live run with no cap on clips is still to be watched: total time from the first clip to assembly, and any clip that stays rendering for long.
 

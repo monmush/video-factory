@@ -12,10 +12,10 @@ import {
   toneGains,
   usableCutout,
 } from "../../shared/product-shot";
-import { requestOverdue, timedOutMessage } from "../../shared/request-deadline";
+import { gaveNoAnswerInTime, timedOutMessage } from "../../shared/request-deadline";
 import { openCutout } from "../../shared/request-reconcile";
 import { falCall, falCancel, falPoll, falSubmit } from "../fal";
-import { mayStillBeBilled } from "../fal-queue";
+import { finishedBeforeTheCancel, mayStillBeBilled } from "../fal-queue";
 import { uploadImages } from "../fal-upload";
 import { assetDir } from "../media";
 import { falClient, providerMode } from "../providers";
@@ -133,12 +133,6 @@ async function queuedCutout(
   }
   for (;;) {
     if (!alive()) throw new CutoutStopped();
-    if (requestOverdue("cutout", sentAt, Date.now())) {
-      const outcome = await falCancel(CUTOUT_ENDPOINT, requestId);
-      throw new CutoutTimedOut(
-        mayStillBeBilled(outcome) ? [{ usd: CUTOUT_USD, billed: false, requestId }] : [],
-      );
-    }
     const result = await falPoll<{ image?: { url?: string } }>(client, CUTOUT_ENDPOINT, requestId, {
       purpose: "product-cutout",
       productId,
@@ -149,6 +143,14 @@ async function queuedCutout(
       return { usd: result.cost.usd ?? CUTOUT_USD, billed: result.cost.billed, requestId };
     }
     if (result.state === "failed") throw new Error(result.message);
+    if (gaveNoAnswerInTime("cutout", sentAt, Date.now(), result.state)) {
+      const outcome = await falCancel(CUTOUT_ENDPOINT, requestId);
+      if (!finishedBeforeTheCancel(outcome)) {
+        throw new CutoutTimedOut(
+          mayStillBeBilled(outcome) ? [{ usd: CUTOUT_USD, billed: false, requestId }] : [],
+        );
+      }
+    }
     await wait(CUTOUT_POLL_MS);
   }
 }

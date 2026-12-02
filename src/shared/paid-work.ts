@@ -107,6 +107,12 @@ export function paidWork(jobs: readonly VideoJob[]): PaidWork {
   );
 }
 
+const recutting = (job: Pick<VideoJob, "status" | "recut">) =>
+  job.status === "done" && Boolean(job.recut);
+
+export const keepsRunnerBusy = (job: VideoJob) =>
+  makingVideo(job) || sentRequests(job).length > 0 || recutting(job);
+
 export function videosBeingMade(jobs: readonly VideoJob[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const job of jobs.filter(makingVideo)) {

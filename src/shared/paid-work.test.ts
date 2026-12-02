@@ -3,6 +3,7 @@ import { SOUND_EFFECT_USD_PER_SEC, STILL_USD } from "./cost/rates";
 import { placed, plannedJob, spoken, withStills } from "./job.fixture";
 import {
   deleteWarning,
+  keepsRunnerBusy,
   paidWork,
   quitConfirmation,
   stillOwedHint,
@@ -120,6 +121,22 @@ describe("paid work in progress", () => {
 
 const nothing = { videos: 0, requests: 0, usd: 0 };
 const REOPEN = "Mở lại ứng dụng để nhận kết quả và tạo tiếp phần còn lại.";
+
+describe("work that keeps the Mac awake", () => {
+  it("includes a stopped video still waiting for a paid answer", () => {
+    expect(keepsRunnerBusy(stoppedWithClipOut())).toBe(true);
+  });
+
+  it("includes a finished video being cut again", () => {
+    expect(keepsRunnerBusy(made("s1", { status: "done", recut: true }))).toBe(true);
+  });
+
+  it("ends when a video is finished, stopped or failed with nothing out", () => {
+    for (const status of ["done", "stopped", "failed", "review", "idle"] as const) {
+      expect(keepsRunnerBusy(made("s1", { status }))).toBe(false);
+    }
+  });
+});
 
 describe("quit confirmation", () => {
   it("is not asked with no paid work in progress", () => {

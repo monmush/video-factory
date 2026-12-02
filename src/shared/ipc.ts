@@ -838,6 +838,7 @@ export interface IpcEvents {
   "video:making": VideosBeingMade;
   "material:changed": { seriesId: string };
   "usage:media-balance": MediaBalance;
+  "session:show-videos": { sessionId: string };
 }
 
 export type IpcEvent = keyof IpcEvents;
@@ -851,6 +852,7 @@ export const IPC_EVENTS = [
   "video:making",
   "material:changed",
   "usage:media-balance",
+  "session:show-videos",
 ] as const satisfies readonly IpcEvent[];
 
 type UnlistedAtCompileTime<All, Listed> =
