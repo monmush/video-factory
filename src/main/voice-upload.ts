@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { BrowserWindow, dialog } from "electron";
-import { mediaUrl, type UploadedVoice } from "../shared/ipc";
+import { mediaUrl, type PlayableTake } from "../shared/ipc";
 import { uploadedSampleName } from "../shared/voices";
 import { voicesDir } from "./paths";
 import { probeSeconds, probeStreams, voiceSample } from "./video/ffmpeg";
@@ -46,12 +46,15 @@ async function keepUpload(source: string): Promise<string> {
   }
 }
 
-export async function pickUploadedVoice(): Promise<UploadedVoice | null> {
+export async function pickUploadedVoice(): Promise<PlayableTake | null> {
   const source = await pickedVoiceFile();
   if (!source) return null;
   await assertHasSound(source);
   const file = await keepUpload(source);
   const version = await sampleVersion(file);
   if (version === null) throw new Error("Không tìm thấy giọng đã tải lên");
-  return { file, url: mediaUrl.voice(file, version) };
+  return {
+    take: { file, source: "upload", at: new Date().toISOString() },
+    url: mediaUrl.voice(file, version),
+  };
 }

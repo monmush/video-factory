@@ -15,6 +15,7 @@ import {
   type StagedImage,
 } from "@shared/ipc";
 import { findingLabel, findingReason, isAccepted, isFlagged } from "@shared/place-check";
+import { type VoiceTakes, voiceTakesOf } from "@shared/voice-takes";
 import {
   characterVoiceTraits,
   cleanVoiceText,
@@ -23,7 +24,7 @@ import {
   voiceKey,
 } from "@shared/voices";
 import { ImagePlus, LoaderCircle, Sparkles, Star, TriangleAlert, Upload, X } from "lucide-react";
-import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ASSET_KINDS } from "@/lib/asset-kinds";
 import { errorMessage } from "@/lib/errors";
@@ -122,7 +123,7 @@ export function AssetDialog({
 
   return (
     <Dialog open={open} onOpenChange={requestClose} disablePointerDismissal>
-      <DialogPopup className="max-w-4xl" showCloseButton={guard !== "work-in-flight"}>
+      <DialogPopup className="max-w-5xl" showCloseButton={guard !== "work-in-flight"}>
         {open && (
           <CharacterForm
             kind={asset?.kind ?? kind}
@@ -226,14 +227,32 @@ function CharacterForm({
   );
   const voice = cleanVoiceText(typedVoice ?? "") || defaultVoice;
   const savedVoiceSample = character?.voiceSample ?? null;
-  const [uploadedVoice, setUploadedVoice] = useState<string | null>(savedVoiceSample);
+  const savedVoiceTakes = character?.voiceTakes ?? [];
+  const [voices, setVoices] = useState<VoiceTakes>(() => voiceTakesOf(character));
+  const [makingVoice, setMakingVoice] = useState(false);
+  const earlierVoiceShown = useRef(false);
+  const noteEarlierVoice = useCallback(() => {
+    earlierVoiceShown.current = true;
+  }, []);
+  const [savedVoiceAsk] = useState(() =>
+    character?.kind === "character" && character.voiceTakes === undefined
+      ? { text: character.voice ?? "", name: character.name, description: character.description }
+      : null,
+  );
+  const unsavedVoice = voices.takes.some(
+    (t) =>
+      t.source === "made" &&
+      t.costUsd !== undefined &&
+      !savedVoiceTakes.some((s) => s.file === t.file),
+  );
 
   const generating = pendingAngles.length > 0;
-  const inFlight = describing || generating || saving || cleaning.size > 0;
+  const inFlight = describing || generating || saving || cleaning.size > 0 || makingVoice;
   const busy = inFlight || adding || reviews.length > 0;
   const cleanBlocked = describing || generating || saving || adding;
   const reviewFor = (key: string) => reviews.find((r) => r.key === key);
   const unsavedAi =
+    unsavedVoice ||
     reviews.length > 0 ||
     images.some((i) => (i.origin === "ai" || i.isCutout) && i.ref.source === "staged");
   const anyFlagged = isPlace && images.some((i) => isFlagged(i.check));
@@ -533,7 +552,13 @@ function CharacterForm({
       contains: kind === "product" ? contains : undefined,
       voice: kind === "character" ? voice : undefined,
       voiceSample:
-        kind === "character" && uploadedVoice !== savedVoiceSample ? uploadedVoice : undefined,
+        kind === "character" && voices.inUse !== savedVoiceSample ? voices.inUse : undefined,
+      voiceTakes:
+        kind === "character" &&
+        (JSON.stringify(voices.takes) !== JSON.stringify(savedVoiceTakes) ||
+          (earlierVoiceShown.current && character?.voiceTakes === undefined))
+          ? voices.takes
+          : undefined,
     };
     try {
       const id = character?.id ?? createdId.current;
@@ -574,7 +599,7 @@ function CharacterForm({
         <DialogTitle>{character ? copy.titleEdit : copy.titleNew}</DialogTitle>
       </DialogHeader>
 
-      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_340px] overflow-y-auto">
+      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_440px] overflow-y-auto">
         <section
           aria-label="Ảnh tham chiếu"
           className={cn(
@@ -1022,8 +1047,11 @@ function CharacterForm({
               description={description}
               disabled={saving}
               onChange={setTypedVoice}
-              uploaded={uploadedVoice}
-              onUploadedChange={setUploadedVoice}
+              voices={voices}
+              onVoicesChange={setVoices}
+              saved={savedVoiceAsk}
+              onEarlierVoice={noteEarlierVoice}
+              onMakingChange={setMakingVoice}
             />
           )}
 
@@ -1070,7 +1098,7 @@ function CharacterForm({
       {confirmDiscard && unsavedAi && !inFlight ? (
         <DialogFooter className="bg-warning-surface">
           <span className="flex-1 text-warning-foreground">
-            Ảnh AI vừa tạo chưa được lưu. Đóng sẽ bỏ các ảnh này.
+            Ảnh hoặc giọng AI vừa tạo chưa được lưu. Đóng sẽ bỏ.
           </span>
           <Button variant="outline" onClick={() => setConfirmDiscard(false)}>
             Ở lại
@@ -1095,7 +1123,11 @@ function CharacterForm({
           <span className="flex-1" />
           {inFlight && !saving && (
             <span className="text-xs text-muted-foreground">
-              {generating || cleaning.size > 0 ? "Đang tạo ảnh…" : "Đang tạo mô tả…"}
+              {generating || cleaning.size > 0
+                ? "Đang tạo ảnh…"
+                : makingVoice
+                  ? "Đang tạo giọng…"
+                  : "Đang tạo mô tả…"}
             </span>
           )}
           <Button

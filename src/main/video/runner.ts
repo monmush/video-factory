@@ -235,12 +235,12 @@ import {
   voiceToSend,
   withVoiceChoices,
 } from "../../shared/voice-step";
+import { pinnedVoiceChoice } from "../../shared/voice-takes";
 import {
   characterVoice,
   characterVoiceTraits,
   defaultVoiceText,
   guessVoiceTraits,
-  isUploadedSample,
 } from "../../shared/voices";
 import { record, recordDerived } from "../activity";
 import { getBoard, onBoardChanged } from "../board";
@@ -2677,17 +2677,8 @@ const UNKNOWN_CHARACTER_VOICE = defaultVoiceText(characterVoiceTraits("", ""));
 async function characterVoiceChoice(character: Asset, all: readonly Asset[]): Promise<VoiceChoice> {
   const text = characterVoice(character, all);
   const traits = guessVoiceTraits(character.name, character.description);
-  const uploaded = character.voiceSample;
-  if (uploaded && isUploadedSample(uploaded) && (await sampleExists(uploaded))) {
-    return {
-      characterId: character.id,
-      text,
-      character: traits,
-      file: uploaded,
-      ready: true,
-      uploaded: true,
-    };
-  }
+  const pinned = pinnedVoiceChoice(character, text, traits);
+  if (pinned && (await sampleExists(pinned.file))) return pinned;
   return voiceChoice(character.id, text, traits);
 }
 

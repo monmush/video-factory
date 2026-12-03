@@ -9,9 +9,11 @@ import {
   type BatchProductItem,
   type ImageRef,
   MAX_CHARACTER_IMAGES,
+  type VoiceTake,
   type Workspace,
 } from "../shared/ipc";
-import { cleanVoiceText, defaultVoiceFor, isUploadedSample } from "../shared/voices";
+import { cleanTakes, isVoiceSampleFile } from "../shared/voice-takes";
+import { cleanVoiceText, defaultVoiceFor } from "../shared/voices";
 import { assetDir, imageRefPath } from "./media";
 import { carryOverCheck } from "./place-check";
 import { checkSets } from "./product-sets";
@@ -69,10 +71,21 @@ async function voiceSampleToSave(
 ): Promise<string | undefined> {
   if (kind !== "character" || given === null) return undefined;
   if (given === undefined) return saved;
-  if (!isUploadedSample(given) || !(await sampleExists(given))) {
-    throw new Error("Không tìm thấy giọng đã tải lên");
-  }
-  return given;
+  if (!isVoiceSampleFile(given)) throw new Error("Không tìm thấy giọng đã chọn");
+  return (await sampleExists(given)) ? given : undefined;
+}
+
+async function voiceTakesToSave(
+  kind: Asset["kind"],
+  given: unknown,
+  saved: VoiceTake[] | undefined,
+): Promise<VoiceTake[] | undefined> {
+  if (kind !== "character") return undefined;
+  if (given === undefined) return saved;
+  const takes = cleanTakes(given);
+  const onDisk = await Promise.all(takes.map((t) => sampleExists(t.file)));
+  const kept = takes.filter((_, i) => onDisk[i]);
+  return kept;
 }
 
 const imageFiles = (asset?: Asset) => new Map(asset?.images.map((i) => [i.id, i.file]));
@@ -170,6 +183,7 @@ async function buildAsset(
   const name = input.name.trim();
   const description = input.description.trim();
   const voiceSample = await voiceSampleToSave(input.kind, input.voiceSample, undefined);
+  const voiceTakes = await voiceTakesToSave(input.kind, input.voiceTakes, undefined);
   return {
     id,
     kind: input.kind,
@@ -180,6 +194,7 @@ async function buildAsset(
     contains: input.kind === "product" ? cleanContains(input.contains) : undefined,
     voice: voiceToSave(ws, { id, kind: input.kind, name, description }, input.voice),
     ...(voiceSample ? { voiceSample } : {}),
+    ...(voiceTakes ? { voiceTakes } : {}),
     createdAt: now(),
     updatedAt: now(),
   };
@@ -247,6 +262,7 @@ export async function updateAsset(id: string, input: AssetInput): Promise<Asset>
         : cleanContains(input.contains);
     checkSets(ws.assets.map((a) => (a.id === id ? { ...a, contains } : a)));
     const voiceSample = await voiceSampleToSave(asset.kind, input.voiceSample, asset.voiceSample);
+    const voiceTakes = await voiceTakesToSave(asset.kind, input.voiceTakes, asset.voiceTakes);
     asset.name = input.name.trim();
     asset.handle = input.handle;
     asset.description = input.description.trim();
@@ -257,6 +273,8 @@ export async function updateAsset(id: string, input: AssetInput): Promise<Asset>
     asset.voice = voiceToSave(ws, asset, input.voice ?? asset.voice);
     if (voiceSample) asset.voiceSample = voiceSample;
     else delete asset.voiceSample;
+    if (voiceTakes) asset.voiceTakes = voiceTakes;
+    else delete asset.voiceTakes;
     asset.updatedAt = now();
     return asset;
   });

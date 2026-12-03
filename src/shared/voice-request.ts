@@ -85,24 +85,19 @@ function whoAndAccent(text: string, gender: VoiceGender, age: VoiceAge | undefin
   return `${who} Vietnamese ${PERSON[gender]}, a native speaker with ${ACCENT[accent]}.`;
 }
 
-export type VoiceRequest = {
-  prompt: string;
-  voice: string;
-  style_instructions: string;
-};
+export interface VoiceStyle {
+  text: string;
+  gender: VoiceGender;
+  instructions: string;
+}
 
-const presetFor = (text: string, gender: VoiceGender) => {
-  const pool = BASE_VOICES[gender];
-  return pool[stableHash(voiceKey(text)) % pool.length] as string;
-};
-
-export function voiceRequest(text: string, character: VoiceTraits): VoiceRequest {
+export function voiceStyle(text: string, character: VoiceTraits): VoiceStyle {
   const clean = cleanVoiceText(text);
   const { gender, age } = spokenTraits(clean, character);
   return {
-    prompt: VOICE_PREVIEW_TEXT,
-    voice: presetFor(clean, gender),
-    style_instructions: [
+    text: clean,
+    gender,
+    instructions: [
       whoAndAccent(clean, gender, age),
       `The voice is described in Vietnamese as: "${clean.replace(/"/g, "'")}".`,
       DELIVERY,
@@ -110,7 +105,5 @@ export function voiceRequest(text: string, character: VoiceTraits): VoiceRequest
   };
 }
 
-export function sampleIdentity(endpoint: string, text: string, character: VoiceTraits): string {
-  const { voice, style_instructions } = voiceRequest(text, character);
-  return [endpoint, voice, style_instructions].join("\n");
-}
+export const presetOf = (pool: readonly string[], text: string, variant: number) =>
+  pool[(stableHash(voiceKey(text)) + variant) % pool.length] as string;

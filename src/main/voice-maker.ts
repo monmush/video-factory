@@ -2,9 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
-import { calculated, VOICE_SAMPLE_USD } from "../shared/cost/rates";
+import { calculated, type ResultCost, VOICE_SAMPLE_USD } from "../shared/cost/rates";
+import type { VoiceTake } from "../shared/ipc";
 import type { VideoJob } from "../shared/video-job";
-import { sampleIdentity, voiceRequest } from "../shared/voice-request";
+import {
+  automaticVoiceAsk,
+  DEFAULT_VOICE_MODEL,
+  type VoiceAsk,
+  type VoicePlan,
+  voiceModel,
+  voicePlan,
+  voiceSampleUsd,
+} from "../shared/voice-models";
+import { VOICE_PREVIEW_TEXT } from "../shared/voice-request";
 import { characterTraitsOf, type JobVoice, type VoiceChoice } from "../shared/voice-step";
 import { cleanVoiceText, type VoiceTraits } from "../shared/voices";
 import {
@@ -23,7 +33,6 @@ import { probeSeconds, voiceSample } from "./video/ffmpeg";
 import { fixtureNetwork } from "./video/fixture-net";
 import type { StepPoll } from "./video/steps";
 
-const ENDPOINT = "google/gemini-3.8-flash-tts";
 const PURPOSE = "character-voice";
 
 export const SHORTEST_SAMPLE_SEC = 2;
@@ -34,10 +43,19 @@ const fixtureSource = () => join(app.getAppPath(), "resources/fixtures/video/dia
 
 type Result = { audio?: { url?: string } };
 
+const fileOf = (plan: VoicePlan) =>
+  `${createHash("sha256").update(plan.identity).digest("hex")}.mp3`;
+
+const fileOfItsOwn = (plan: VoicePlan) =>
+  `${createHash("sha256").update(`${plan.identity}\n${randomUUID()}`).digest("hex")}.mp3`;
+
+const automaticPlan = (text: string, character: VoiceTraits) =>
+  voicePlan(automaticVoiceAsk(text, character));
+
+const ENDPOINT = voiceModel(DEFAULT_VOICE_MODEL).endpoint;
+
 export const sampleFile = (text: string, character: VoiceTraits) =>
-  `${createHash("sha256")
-    .update(sampleIdentity(ENDPOINT, text, character))
-    .digest("hex")}.mp3`;
+  fileOf(automaticPlan(text, character));
 
 export const samplePath = (file: string) => childPath(voicesDir(), file);
 
@@ -102,47 +120,73 @@ async function keepDownload(url: string, file: string): Promise<void> {
   }
 }
 
-const making = new Map<string, Promise<void>>();
+const making = new Map<string, Promise<ResultCost>>();
 
-async function makeNow(text: string, character: VoiceTraits, file: string): Promise<void> {
+async function makeNow(plan: VoicePlan, file: string): Promise<ResultCost> {
+  const usd = voiceSampleUsd(plan.model.id, plan.spoken);
   if (isFixture()) {
     await new Promise((resolve) => setTimeout(resolve, FIXTURE_VOICE_MS));
     await keepDownload("fixture:voice", file);
-    return;
+    return calculated(usd);
   }
-  const { data } = await falCall<Result>(await fal(), ENDPOINT, voiceRequest(text, character), {
+  const { data, cost } = await falCall<Result>(await fal(), plan.model.endpoint, plan.input, {
     purpose: PURPOSE,
-    cost: () => VOICE_SAMPLE_USD,
+    cost: () => usd,
     costIsEstimate: true,
+    voiceModel: plan.model.id,
   });
   const url = data.audio?.url;
   if (!url) throw new Error("Không nhận được giọng nói");
   await keepDownload(url, file);
+  return cost;
 }
 
-async function makeOnce(text: string, character: VoiceTraits, file: string): Promise<void> {
+function makeOnce(plan: VoicePlan, file: string): Promise<ResultCost> {
   const running = making.get(file);
   if (running) return running;
-  const run = makeNow(text, character, file).finally(() => making.delete(file));
+  const run = makeNow(plan, file).finally(() => making.delete(file));
   making.set(file, run);
   return run;
 }
 
-function sampleFileOf(text: string, character: VoiceTraits): string {
-  if (!cleanVoiceText(text)) throw new Error("Chưa có mô tả giọng");
-  return sampleFile(text, character);
+const nowIso = () => new Date().toISOString();
+
+function madeTake(plan: VoicePlan, ask: VoiceAsk, file: string, at: string): VoiceTake {
+  return {
+    file,
+    source: "made",
+    model: plan.model.id,
+    preset: plan.preset,
+    variant: ask.variant,
+    text: plan.text,
+    ...(plan.spoken === VOICE_PREVIEW_TEXT ? {} : { spoken: plan.spoken }),
+    at,
+  };
 }
 
-export async function makeSample(text: string, character: VoiceTraits): Promise<string> {
-  const file = sampleFileOf(text, character);
-  if (!(await sampleExists(file))) await makeOnce(text, character, file);
-  return file;
+export async function makeTake(ask: VoiceAsk): Promise<VoiceTake> {
+  if (!cleanVoiceText(ask.text)) throw new Error("Chưa có mô tả giọng");
+  const plan = voicePlan(ask);
+  const file = fileOfItsOwn(plan);
+  const cost = await makeOnce(plan, file);
+  return {
+    ...madeTake(plan, ask, file, nowIso()),
+    costUsd: cost.usd,
+    ...(cost.billed ? { costBilled: true } : {}),
+  };
 }
 
-export async function remakeSample(text: string, character: VoiceTraits): Promise<string> {
-  const file = sampleFileOf(text, character);
-  await makeOnce(text, character, file);
-  return file;
+export async function automaticTake(
+  text: string,
+  character: VoiceTraits,
+): Promise<VoiceTake | null> {
+  if (!cleanVoiceText(text)) return null;
+  const ask = automaticVoiceAsk(text, character);
+  const plan = voicePlan(ask);
+  const file = fileOf(plan);
+  const info = await stat(samplePath(file)).catch(() => null);
+  if (!info?.isFile()) return null;
+  return madeTake(plan, ask, file, info.mtime.toISOString());
 }
 
 export async function submitVoice(job: VideoJob, voice: JobVoice): Promise<string> {
@@ -150,13 +194,18 @@ export async function submitVoice(job: VideoJob, voice: JobVoice): Promise<strin
     fixtureNetwork();
     return `fixture-${randomUUID()}`;
   }
-  return falSubmit(await fal(), ENDPOINT, voiceRequest(voice.text, characterTraitsOf(voice)), {
-    purpose: PURPOSE,
-    sessionId: job.sessionId,
-    scriptId: job.scriptId,
-    voice: voice.characterId,
-    attempt: voice.sending,
-  });
+  return falSubmit(
+    await fal(),
+    ENDPOINT,
+    automaticPlan(voice.text, characterTraitsOf(voice)).input,
+    {
+      purpose: PURPOSE,
+      sessionId: job.sessionId,
+      scriptId: job.scriptId,
+      voice: voice.characterId,
+      attempt: voice.sending,
+    },
+  );
 }
 
 export async function pollVoice(job: VideoJob, voice: JobVoice): Promise<StepPoll> {

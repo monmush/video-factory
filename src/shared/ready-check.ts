@@ -2,7 +2,8 @@ import { boardOrder } from "./board";
 import type { Asset, Script, Session } from "./ipc";
 import { lengthFit, scriptSeconds, scriptTargetSec } from "./pace";
 import { flaggedPlaces } from "./place-check";
-import { characterVoice, voiceKey } from "./voices";
+import { sameVoiceKey } from "./voice-takes";
+import { characterVoice } from "./voices";
 
 export const finishedScripts = (scripts: Script[]) =>
   boardOrder(scripts).filter((s) => s.status === "ready");
@@ -119,9 +120,7 @@ function sharedVoices(
   ].flatMap((id) => characters.get(id) ?? []);
   const byVoice = new Map<string, Asset[]>();
   for (const character of cast) {
-    const key = character.voiceSample
-      ? `upload:${character.voiceSample}`
-      : voiceKey(characterVoice(character, assets));
+    const key = sameVoiceKey(character, characterVoice(character, assets));
     byVoice.set(key, [...(byVoice.get(key) ?? []), character]);
   }
   return [...byVoice.values()].filter((group) => group.length > 1);

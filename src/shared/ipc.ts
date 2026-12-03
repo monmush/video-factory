@@ -9,6 +9,7 @@ import type { UsageData } from "./usage-stats";
 import type { FixChange } from "./video-fix";
 import type { StepAverages, VideoJob } from "./video-job";
 import type { VideoModelId } from "./video-models";
+import type { VoiceModelId } from "./voice-models";
 
 export type ClaudeTerminalAction = "install" | "login" | "switch";
 
@@ -257,6 +258,7 @@ export interface Asset {
   contains?: string[];
   voice?: string;
   voiceSample?: string;
+  voiceTakes?: VoiceTake[];
   createdAt: string;
   updatedAt: string;
 }
@@ -317,6 +319,7 @@ export interface AssetInput {
   contains?: string[];
   voice?: string;
   voiceSample?: string | null;
+  voiceTakes?: VoiceTake[];
 }
 
 export interface VoiceSuggestion {
@@ -404,11 +407,29 @@ export interface VoiceSampleAsk {
   text: string;
   name: string;
   description: string;
-  uploaded?: string;
 }
 
-export interface UploadedVoice {
+export interface VoiceMakeAsk extends VoiceSampleAsk {
+  model: VoiceModelId | null;
+  spoken: string;
+  variant: number;
+}
+
+export interface VoiceTake {
   file: string;
+  source: "made" | "upload";
+  model?: VoiceModelId;
+  preset?: string;
+  variant?: number;
+  text?: string;
+  spoken?: string;
+  costUsd?: number | null;
+  costBilled?: boolean;
+  at: string;
+}
+
+export interface PlayableTake {
+  take: VoiceTake;
   url: string;
 }
 
@@ -638,10 +659,10 @@ export interface IpcContract {
     args: [input: { name: string; description: string }];
     result: VoiceSuggestion[];
   };
-  "voices:sample": { args: [voice: VoiceSampleAsk]; result: { url: string | null } };
-  "voices:make": { args: [voice: VoiceSampleAsk]; result: { url: string } };
-  "voices:remake": { args: [voice: VoiceSampleAsk]; result: { url: string } };
-  "voices:pick-upload": { args: []; result: UploadedVoice | null };
+  "voices:urls": { args: [files: string[]]; result: Record<string, string | null> };
+  "voices:default-take": { args: [voice: VoiceSampleAsk]; result: VoiceTake | null };
+  "voices:make": { args: [voice: VoiceMakeAsk]; result: PlayableTake };
+  "voices:pick-upload": { args: []; result: PlayableTake | null };
   "material:list": { args: [seriesId: string]; result: MaterialItem[] };
   "material:set-reusable": {
     args: [input: { seriesId: string; itemId: string; reusable: boolean }];
@@ -798,9 +819,9 @@ export const IPC_CHANNELS = [
   "assets:clean-place-photo",
   "assets:cut-out-product-photo",
   "voices:suggest",
-  "voices:sample",
+  "voices:urls",
+  "voices:default-take",
   "voices:make",
-  "voices:remake",
   "voices:pick-upload",
   "material:list",
   "material:set-reusable",

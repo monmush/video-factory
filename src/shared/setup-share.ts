@@ -4,6 +4,7 @@ import { type Asset, type AssetKind, SERIES_ASSET_FIELD, type Series, type Works
 import { NOTE_AREAS, type Note } from "./notes";
 import { isSafeSegment } from "./safe-segment";
 import { withoutOldSeriesFields } from "./saved-series";
+import { cleanTakes } from "./voice-takes";
 import { type SavedAsset, withVoiceTexts } from "./voices";
 
 export const SHARE_FORMAT = "video-factory-setup";
@@ -87,6 +88,13 @@ const shareSchema = z.looseObject({
 
 const versionSchema = z.looseObject({ format: z.literal(SHARE_FORMAT), version: z.number() });
 
+function withCleanTakes(asset: Asset): Asset {
+  if (asset.voiceTakes === undefined) return asset;
+  const { voiceTakes, ...rest } = asset;
+  const takes = asset.kind === "character" ? cleanTakes(voiceTakes) : [];
+  return takes.length ? { ...rest, voiceTakes: takes } : rest;
+}
+
 export function parseShare(raw: unknown): ShareFile {
   const header = versionSchema.safeParse(raw);
   if (header.success && header.data.version > SHARE_VERSION) throw new Error(NEWER_SHARE_MESSAGE);
@@ -96,7 +104,7 @@ export function parseShare(raw: unknown): ShareFile {
   return {
     ...share,
     series: share.series.map((s) => withoutOldSeriesFields(s as Partial<Series> & { id: string })),
-    assets: withVoiceTexts(share.assets as SavedAsset[]),
+    assets: withVoiceTexts(share.assets as SavedAsset[]).map(withCleanTakes),
     notes: share.notes ?? [],
   };
 }

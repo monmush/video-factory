@@ -1,20 +1,54 @@
-import { VOICE_SAMPLE_USD } from "@shared/cost/rates";
-import { estimateText } from "@shared/cost/table";
-import type { UploadedVoice, VoiceSuggestion } from "@shared/ipc";
-import { cleanVoiceText, guessVoiceTraits, MAX_VOICE_CHARS, spokenTraits } from "@shared/voices";
-import { LoaderCircle, Play, Square, Upload } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { formatSmallCost } from "@shared/credits";
+import type { VoiceSampleAsk, VoiceSuggestion, VoiceTake } from "@shared/ipc";
+import {
+  cleanSpoken,
+  DEFAULT_VOICE_MODEL,
+  MAX_SPOKEN_CHARS,
+  VOICE_MODELS,
+  type VoiceModelId,
+  voiceModel,
+  voiceSampleUsd,
+} from "@shared/voice-models";
+import { VOICE_PREVIEW_TEXT } from "@shared/voice-request";
+import { nextVariant, type VoiceTakes, withoutTake } from "@shared/voice-takes";
+import { MAX_VOICE_CHARS } from "@shared/voices";
+import { Upload } from "lucide-react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
+import { ModelPicker, type PickerGroup } from "./model-picker";
 import { Button } from "./ui/button";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "./ui/tabs";
 import { Textarea } from "./ui/textarea";
+import { usePlayer, VoiceTakesList } from "./voice-takes-list";
 
 const SUGGEST_AFTER_MS = 1000;
-const SAMPLE_CHECK_AFTER_MS = 250;
 
-type VoiceSource = "made" | "upload";
+const MODEL_GROUPS = [
+  { label: "Theo mô tả", group: "described" },
+  { label: "Giọng có sẵn", group: "preset" },
+] as const;
+
+const priceText = (model: VoiceModelId, spoken: string) =>
+  `~${formatSmallCost(voiceSampleUsd(model, spoken))}`;
+
+function pickerGroups(spoken: string): PickerGroup[] {
+  return MODEL_GROUPS.map(({ label, group }) => ({
+    label,
+    models: VOICE_MODELS.filter((m) => m.group === group).map((m) => ({
+      id: m.id,
+      name: m.name,
+      price: priceText(m.id, spoken),
+    })),
+  }));
+}
 
 export function VoiceField({
   value,
@@ -24,8 +58,11 @@ export function VoiceField({
   description,
   disabled,
   onChange,
-  uploaded,
-  onUploadedChange,
+  voices,
+  onVoicesChange,
+  saved,
+  onEarlierVoice,
+  onMakingChange,
 }: {
   value: string;
   shown: string;
@@ -34,24 +71,58 @@ export function VoiceField({
   description: string;
   disabled?: boolean;
   onChange: (typed: string | null) => void;
-  uploaded: string | null;
-  onUploadedChange: (file: string | null) => void;
+  voices: VoiceTakes;
+  onVoicesChange: Dispatch<SetStateAction<VoiceTakes>>;
+  saved: VoiceSampleAsk | null;
+  onEarlierVoice: () => void;
+  onMakingChange: (making: boolean) => void;
 }) {
   const suggestions = useVoiceSuggestions(name, description);
   const player = usePlayer();
-  const upload = useUploadedVoice(uploaded);
-  const [source, setSource] = useState<VoiceSource>(uploaded ? "upload" : "made");
-  const lastUploaded = useRef(uploaded);
+  const { urls, remember } = useVoiceUrls(voices.takes.map((t) => t.file));
+  useDefaultTake(saved, voices, onVoicesChange, onEarlierVoice);
+  const [spoken, setSpoken] = useState(
+    () => voices.takes.find((t) => t.file === voices.inUse)?.spoken ?? VOICE_PREVIEW_TEXT,
+  );
+  const [model, setModel] = useState<VoiceModelId | null>(null);
+  const [making, setMaking] = useState(false);
+  const [makeFailed, setMakeFailed] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [pickFailed, setPickFailed] = useState<string | null>(null);
-  const changeLocked = disabled || picking;
+  const sentence = cleanSpoken(spoken);
 
-  const choose = (next: VoiceSource) => {
-    if (changeLocked || next === source) return;
+  useEffect(() => onMakingChange(making || picking), [making, picking, onMakingChange]);
+
+  const addTake = (take: VoiceTake, url: string) => {
+    remember(take.file, url);
+    onVoicesChange((v) => ({
+      takes: [take, ...v.takes.filter((t) => t.file !== take.file)],
+      inUse: take.file,
+    }));
+    player.toggle(url);
+  };
+
+  const make = async () => {
+    const modelId = model ?? DEFAULT_VOICE_MODEL;
     player.stop();
-    setPickFailed(null);
-    setSource(next);
-    onUploadedChange(next === "upload" ? lastUploaded.current : null);
+    setMakeFailed(null);
+    setMaking(true);
+    try {
+      const made = await api.invoke("voices:make", {
+        text: value,
+        name,
+        description,
+        model,
+        spoken: sentence,
+        variant: nextVariant(voices.takes, modelId),
+      });
+      addTake(made.take, made.url);
+    } catch (e) {
+      const reason = errorMessage(e);
+      setMakeFailed(reason ? `Không tạo được giọng: ${reason}` : "Không tạo được giọng");
+    } finally {
+      setMaking(false);
+    }
   };
 
   const pick = async () => {
@@ -59,11 +130,7 @@ export function VoiceField({
     setPickFailed(null);
     try {
       const picked = await api.invoke("voices:pick-upload");
-      if (!picked) return;
-      upload.remember(picked);
-      lastUploaded.current = picked.file;
-      onUploadedChange(picked.file);
-      player.toggle(picked.url);
+      if (picked) addTake(picked.take, picked.url);
     } catch (e) {
       setPickFailed(errorMessage(e));
     } finally {
@@ -71,84 +138,204 @@ export function VoiceField({
     }
   };
 
-  const playing = upload.url ? player.playing === upload.url : false;
+  const remove = (take: VoiceTake) => {
+    const url = urls[take.file];
+    if (url && player.playing === url) player.stop();
+    onVoicesChange((v) => withoutTake(v.takes, v.inUse, take.file, (file) => Boolean(urls[file])));
+  };
 
   return (
-    <Tabs
-      value={source}
-      onValueChange={(next) => choose(next === "upload" ? "upload" : "made")}
-      className="flex flex-col gap-1.5"
-    >
-      <div className="flex min-h-6 items-center justify-between gap-2">
-        <label htmlFor="character-voice" className="font-medium">
-          Giọng nói
-        </label>
-        <TabsList>
-          <TabsTab value="made">AI tạo</TabsTab>
-          <TabsTab value="upload">Tải lên</TabsTab>
-        </TabsList>
-      </div>
-      <TabsPanel value="made" className="flex flex-col gap-1.5">
-        <Textarea
-          id="character-voice"
-          rows={2}
-          className="field-sizing-content min-h-16"
-          maxLength={MAX_VOICE_CHARS}
-          value={shown}
-          placeholder={fallback}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value.trim() ? e.target.value : "")}
-          onBlur={(e) => {
-            if (!e.target.value.trim()) onChange(null);
-          }}
-        />
-        {suggestions.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {suggestions.map((s) => (
-              <Button
-                key={s.text}
-                variant="outline"
-                size="xs"
-                disabled={disabled}
-                title={s.text}
-                onClick={() => onChange(s.text)}
-              >
-                {s.label}
-              </Button>
-            ))}
-          </div>
-        )}
-        <ListenControl text={value} name={name} description={description} player={player} />
-      </TabsPanel>
-      <TabsPanel value="upload" className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          {upload.url && (
+    <div className="flex min-w-0 flex-col gap-2">
+      <label htmlFor="character-voice" className="font-medium">
+        Giọng nói
+      </label>
+      <Textarea
+        id="character-voice"
+        rows={2}
+        className="field-sizing-content min-h-16"
+        maxLength={MAX_VOICE_CHARS}
+        value={shown}
+        placeholder={fallback}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value.trim() ? e.target.value : "")}
+        onBlur={(e) => {
+          if (!e.target.value.trim()) onChange(null);
+        }}
+      />
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Gợi ý</span>
+          {suggestions.map((s) => (
             <Button
+              key={s.text}
               variant="outline"
               size="xs"
-              onClick={() => upload.url && player.toggle(upload.url)}
+              disabled={disabled}
+              title={s.text}
+              onClick={() => onChange(s.text)}
             >
-              {playing ? <Square className="fill-current" /> : <Play />}
-              {playing ? "Dừng" : "Nghe thử"}
+              {s.label}
             </Button>
-          )}
-          {upload.url !== undefined && (
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={changeLocked}
-              title="Dùng 12 giây đầu của tệp"
-              onClick={pick}
-            >
-              <Upload />
-              {upload.url ? "Đổi tệp" : "Chọn tệp"}
-            </Button>
-          )}
+          ))}
         </div>
-        {pickFailed && <span className="text-xs text-destructive-foreground">{pickFailed}</span>}
-      </TabsPanel>
-    </Tabs>
+      )}
+      <SpokenSentence value={spoken} onChange={setSpoken} disabled={disabled} />
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <ModelPicker
+          value={model}
+          onChange={(id) => setModel(id === null ? null : (id as VoiceModelId))}
+          auto={{
+            name: voiceModel(DEFAULT_VOICE_MODEL).name,
+            price: priceText(DEFAULT_VOICE_MODEL, sentence),
+          }}
+          groups={pickerGroups(sentence)}
+          disabled={disabled}
+        />
+        <HoldButton
+          tone="outline"
+          size="sm"
+          className="shrink-0"
+          disabled={disabled || making}
+          onHold={make}
+        >
+          Giữ để tạo giọng
+          <ButtonPrice>{priceText(model ?? DEFAULT_VOICE_MODEL, sentence)}</ButtonPrice>
+        </HoldButton>
+      </div>
+      {makeFailed && <span className="text-xs text-destructive-foreground">{makeFailed}</span>}
+      <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">Phiên bản</span>
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={disabled || picking}
+          title="Dùng 12 giây đầu của tệp"
+          onClick={pick}
+        >
+          <Upload />
+          Tải lên
+        </Button>
+      </div>
+      <VoiceTakesList
+        takes={voices.takes}
+        inUse={voices.inUse}
+        urls={urls}
+        making={making}
+        player={player}
+        onUse={(file) => onVoicesChange((v) => ({ ...v, inUse: file }))}
+        onRemove={remove}
+      />
+      {pickFailed && <span className="text-xs text-destructive-foreground">{pickFailed}</span>}
+    </div>
   );
+}
+
+function SpokenSentence({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (spoken: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+
+  if (!open) {
+    return (
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="shrink-0 text-xs text-muted-foreground">Câu đọc mẫu</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={value}>
+          “{value}”
+        </span>
+        <Button variant="ghost" size="xs" disabled={disabled} onClick={() => setOpen(true)}>
+          Sửa
+        </Button>
+      </div>
+    );
+  }
+
+  const close = () => {
+    onChange(cleanSpoken(value));
+    setOpen(false);
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor="character-voice-spoken" className="text-xs text-muted-foreground">
+        Câu đọc mẫu
+      </label>
+      <Textarea
+        id="character-voice-spoken"
+        rows={3}
+        maxLength={MAX_SPOKEN_CHARS}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <div className="flex justify-end gap-1">
+        {cleanSpoken(value) !== VOICE_PREVIEW_TEXT && (
+          <Button variant="ghost" size="xs" onClick={() => onChange(VOICE_PREVIEW_TEXT)}>
+            Dùng câu mặc định
+          </Button>
+        )}
+        <Button variant="ghost" size="xs" onClick={close}>
+          Xong
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function useVoiceUrls(files: string[]) {
+  const [urls, setUrls] = useState<Record<string, string | null>>({});
+  const unknown = files.filter((f) => !(f in urls)).join("\n");
+
+  useEffect(() => {
+    if (!unknown) return;
+    let live = true;
+    api
+      .invoke("voices:urls", unknown.split("\n"))
+      .then((found) => live && setUrls((u) => ({ ...u, ...found })))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [unknown]);
+
+  const remember = useCallback(
+    (file: string, url: string) => setUrls((u) => ({ ...u, [file]: url })),
+    [],
+  );
+  return { urls, remember };
+}
+
+function useDefaultTake(
+  saved: VoiceSampleAsk | null,
+  voices: VoiceTakes,
+  onVoicesChange: Dispatch<SetStateAction<VoiceTakes>>,
+  onFound: () => void,
+) {
+  const first = useRef({ saved, empty: !voices.takes.length && !voices.inUse });
+
+  useEffect(() => {
+    const { saved: ask, empty } = first.current;
+    if (!ask || !empty) return;
+    let live = true;
+    api
+      .invoke("voices:default-take", ask)
+      .then((take) => {
+        if (!live || !take) return;
+        onFound();
+        onVoicesChange((v) =>
+          v.takes.length || v.inUse ? v : { takes: [take], inUse: take.file },
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [onVoicesChange, onFound]);
 }
 
 function useVoiceSuggestions(name: string, description: string) {
@@ -184,164 +371,4 @@ function useVoiceSuggestions(name: string, description: string) {
   }, [description]);
 
   return list;
-}
-
-function sampleKey(text: string, name: string, description: string): string {
-  const clean = cleanVoiceText(text);
-  if (!clean) return "";
-  const { gender, age } = spokenTraits(clean, guessVoiceTraits(name, description));
-  return JSON.stringify([clean, gender, age ?? null]);
-}
-
-function useUploadedVoice(file: string | null) {
-  const [known, setKnown] = useState<{ file: string; url: string | null } | null>(null);
-
-  useEffect(() => {
-    if (!file || known?.file === file) return;
-    let live = true;
-    api
-      .invoke("voices:sample", { text: "", name: "", description: "", uploaded: file })
-      .then((r) => live && setKnown({ file, url: r.url }))
-      .catch(() => live && setKnown({ file, url: null }));
-    return () => {
-      live = false;
-    };
-  }, [file, known]);
-
-  const remember = useCallback((picked: UploadedVoice) => setKnown(picked), []);
-  const url = !file ? null : known?.file === file ? known.url : undefined;
-  return { url, remember };
-}
-
-type Player = ReturnType<typeof usePlayer>;
-
-function ListenControl({
-  text,
-  name,
-  description,
-  player,
-}: {
-  text: string;
-  name: string;
-  description: string;
-  player: Player;
-}) {
-  const [known, setKnown] = useState<{ key: string; url: string | null } | null>(null);
-  const [making, setMaking] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const key = sampleKey(text, name, description);
-  const latestKey = useRef(key);
-  latestKey.current = key;
-
-  useEffect(() => {
-    if (!key) return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      api
-        .invoke("voices:sample", { text, name, description })
-        .then((r) => live && setKnown({ key, url: r.url }))
-        .catch(() => live && setKnown({ key, url: null }));
-    }, SAMPLE_CHECK_AFTER_MS);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [key, text, name, description]);
-
-  const { stop } = player;
-  useEffect(() => {
-    if (key) stop();
-  }, [key, stop]);
-
-  if (!key) return null;
-  if (making === key) {
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <LoaderCircle className="size-3.5 animate-spin" />
-        Đang tạo giọng…
-      </span>
-    );
-  }
-  const url = known?.key === key ? known.url : undefined;
-  if (url === undefined) return null;
-
-  const make = async (channel: "voices:make" | "voices:remake") => {
-    const madeKey = key;
-    player.stop();
-    setFailed(null);
-    setMaking(madeKey);
-    try {
-      const made = await api.invoke(channel, { text, name, description });
-      setKnown({ key: madeKey, url: made.url });
-      if (latestKey.current === madeKey) player.toggle(made.url);
-    } catch {
-      setFailed(madeKey);
-    } finally {
-      setMaking((current) => (current === madeKey ? null : current));
-    }
-  };
-
-  const price = <ButtonPrice>{estimateText(VOICE_SAMPLE_USD)}</ButtonPrice>;
-  const playing = url !== null && player.playing === url;
-
-  return (
-    <span className="flex flex-wrap items-center gap-2">
-      {url ? (
-        <>
-          <Button variant="outline" size="xs" onClick={() => player.toggle(url)}>
-            {playing ? <Square className="fill-current" /> : <Play />}
-            {playing ? "Dừng" : "Nghe thử"}
-          </Button>
-          <HoldButton tone="outline" size="xs" onHold={() => make("voices:remake")}>
-            Tạo lại
-            {price}
-          </HoldButton>
-        </>
-      ) : (
-        <HoldButton tone="outline" size="xs" onHold={() => make("voices:make")}>
-          Giữ để tạo giọng
-          {price}
-        </HoldButton>
-      )}
-      {failed === key && (
-        <span className="text-xs text-destructive-foreground">Không tạo được giọng</span>
-      )}
-    </span>
-  );
-}
-
-function usePlayer() {
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const current = useRef<string | null>(null);
-  const [playing, setPlaying] = useState<string | null>(null);
-
-  const stop = useCallback(() => {
-    audio.current?.pause();
-    audio.current = null;
-    current.current = null;
-    setPlaying(null);
-  }, []);
-
-  const toggle = useCallback(
-    (url: string) => {
-      const wasPlaying = current.current === url;
-      stop();
-      if (wasPlaying) return;
-      const clip = new Audio(url);
-      clip.onended = () => {
-        if (audio.current === clip) stop();
-      };
-      audio.current = clip;
-      current.current = url;
-      setPlaying(url);
-      clip.play().catch(() => {
-        if (audio.current === clip) stop();
-      });
-    },
-    [stop],
-  );
-
-  useEffect(() => () => audio.current?.pause(), []);
-
-  return { playing, toggle, stop };
 }

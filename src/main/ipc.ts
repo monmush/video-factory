@@ -8,12 +8,20 @@ import {
   MAX_IMPORT_PHOTOS,
   mediaUrl,
   type Series,
+  type VoiceMakeAsk,
   type VoiceSampleAsk,
 } from "../shared/ipc";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { usageData } from "../shared/usage-stats";
 import { isVideoModelId } from "../shared/video-models";
-import { guessVoiceTraits, isUploadedSample } from "../shared/voices";
+import {
+  cleanSpoken,
+  DEFAULT_VOICE_MODEL,
+  isVoiceModelId,
+  type VoiceAsk,
+} from "../shared/voice-models";
+import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
+import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record, recordDerived } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
 import { estimateAngles, generateAngles } from "./angles";
@@ -72,7 +80,7 @@ import {
   updateSession,
 } from "./store";
 import * as video from "./video/runner";
-import { makeSample, remakeSample, sampleFile, sampleVersion } from "./voice-maker";
+import { automaticTake, makeTake, sampleVersion } from "./voice-maker";
 import { suggestVoices } from "./voice-suggestions";
 import { pickUploadedVoice } from "./voice-upload";
 
@@ -380,29 +388,41 @@ export function registerIpc() {
     const version = await sampleVersion(file);
     return version === null ? null : mediaUrl.voice(file, version);
   };
-  const madeSampleUrl = async (file: string) => {
+  const MAX_VOICE_URLS = 200;
+  handle("voices:urls", async (files) => {
+    const asked = Array.isArray(files) ? files.slice(0, MAX_VOICE_URLS) : [];
+    const urls: Record<string, string | null> = {};
+    for (const file of asked) {
+      if (typeof file !== "string") continue;
+      urls[file] = isVoiceSampleFile(file) ? await sampleUrl(file) : null;
+    }
+    return urls;
+  });
+  const askedText = (value: unknown) => (typeof value === "string" ? value : "");
+  const characterOf = (ask: VoiceSampleAsk) =>
+    guessVoiceTraits(askedText(ask.name), askedText(ask.description));
+  const voiceAskOf = (ask: VoiceMakeAsk): VoiceAsk => {
+    const text = cleanVoiceText(askedText(ask.text));
+    if (!text) throw new Error("Chưa có mô tả giọng");
+    if (ask.model !== null && !isVoiceModelId(ask.model)) throw new Error("Invalid voice model");
+    if (!isVoiceVariant(ask.variant)) throw new Error("Invalid voice variant");
+    return {
+      text,
+      character: characterOf(ask),
+      model: ask.model ?? DEFAULT_VOICE_MODEL,
+      spoken: cleanSpoken(askedText(ask.spoken)),
+      variant: ask.variant,
+    };
+  };
+  handle("voices:default-take", (ask) => automaticTake(askedText(ask.text), characterOf(ask)));
+  handle("voices:make", async (ask) => {
+    const take = await makeTake(voiceAskOf(ask));
     followVoices();
-    const url = await sampleUrl(file);
+    const url = await sampleUrl(take.file);
     if (!url) throw new Error("Không tìm thấy giọng vừa tạo");
-    return { url };
-  };
-  const characterOf = (ask: VoiceSampleAsk) => guessVoiceTraits(ask.name, ask.description);
-  const uploadedSampleOf = (file: string) => {
-    if (!isUploadedSample(file)) throw new Error("Invalid uploaded voice");
-    return file;
-  };
-  handle("voices:sample", async (ask) => ({
-    url: await sampleUrl(
-      ask.uploaded === undefined
-        ? sampleFile(ask.text, characterOf(ask))
-        : uploadedSampleOf(ask.uploaded),
-    ),
-  }));
+    return { take, url };
+  });
   handle("voices:pick-upload", pickUploadedVoice);
-  handle("voices:make", async (ask) => madeSampleUrl(await makeSample(ask.text, characterOf(ask))));
-  handle("voices:remake", async (ask) =>
-    madeSampleUrl(await remakeSample(ask.text, characterOf(ask))),
-  );
 
   handle("assets:check-place", ({ images }) => checkPlaceImages(images));
   handle("assets:estimate-clean", estimateClean);
