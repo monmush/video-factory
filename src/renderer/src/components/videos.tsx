@@ -70,6 +70,7 @@ import {
   useVideoJobs,
   useVideoJobsError,
 } from "@/lib/video-jobs";
+import { PLAYER_FRAME, playAtTempo } from "@/lib/video-playback";
 import { useSeriesTargetSec, useSessionBookends, useWorkspace } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
@@ -78,7 +79,6 @@ import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
 import { MODELS_LABEL, ModelGroups } from "./models-chip";
 import { Page } from "./page";
 import { stagingText, useMakeVideos } from "./ready-check";
-import { SaveVideosButton } from "./save-videos";
 import { PlanningSteps } from "./shot-brief";
 import { InlineMenuTrigger, TempoMenu } from "./tempo-menu";
 import { Button } from "./ui/button";
@@ -307,7 +307,6 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
           </Button>
         </span>
       )}
-      <SaveVideosButton sessionId={sessionId} />
       <MakeAll sessionId={sessionId} batch={batch} />
     </div>
   );
@@ -887,12 +886,6 @@ function priceOf(job: VideoJob, change: FixChange): number | null {
   }
 }
 
-function playAtTempo(video: HTMLVideoElement, tempo: number) {
-  video.preservesPitch = true;
-  video.defaultPlaybackRate = tempo;
-  video.playbackRate = tempo;
-}
-
 function JobBody({
   job,
   number,
@@ -989,7 +982,7 @@ function JobBody({
           controls
           playsInline
           preload="metadata"
-          className="aspect-[9/16] w-full rounded-xl bg-black object-contain"
+          className={cn(PLAYER_FRAME, "w-full")}
         />
         <div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-2">{tiles}</div>

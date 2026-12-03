@@ -128,7 +128,7 @@ function StatsBody({ stats }: { stats: UsageStats }) {
         <SpendCharts stats={stats} />
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-3 gap-4">
         <Figure
           label="Mỗi video"
           value={
@@ -140,6 +140,8 @@ function StatsBody({ stats }: { stats: UsageStats }) {
         />
         <Figure label="Mỗi giây video" value={orNone(stats.perSecondUsd, formatCost)} />
         <Figure label="Thời gian tạo" value={orNone(stats.makingSec, clock)} />
+        <Figure label="Video đã tải" value={`${stats.savedVideos}/${stats.finishedVideos}`} />
+        <Figure label="Mỗi video đã tải" value={orNone(stats.perSavedUsd, formatCost)} />
         <Figure
           label="Làm lại và bỏ dở"
           value={

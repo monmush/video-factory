@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { redoneCharges, spentUsd } from "./cost/charges";
 import { withInUsePaid } from "./cost/charges.fixture";
 import { STILL_USD as FRAME_USD } from "./cost/rates";
+import { withPicked, withSaved } from "./download";
 import { finished, plannedJob, withStills } from "./job.fixture";
 import { answer, LINES } from "./shot-list.fixture";
 import type { PlannedShot } from "./shot-plan";
@@ -296,6 +297,17 @@ describe("the previous cut", () => {
     expect([again.final, again.shots[MOVING]?.clip]).toEqual(["final-r1.mp4", "shot-02-r1.mp4"]);
     expect(spentUsd(again)).toBeCloseTo(spent);
     expect(applyFix(back, [{ op: "redo_shot", shot: MOVING }], LATER).rev).toBe(2);
+  });
+
+  it("keeps the selection and the last save with the cut they belong to", () => {
+    const saved = withSaved(done(), { final: "final.mp4" }, LATER);
+    const fixing = applyFix(withPicked(saved, true), [{ op: "redo_shot", shot: MOVING }], LATER);
+    expect([fixing.picked, fixing.savedAt]).toEqual([undefined, undefined]);
+    const fixed = withPicked<VideoJob>({ ...fixing, status: "done", final: "final-r1.mp4" }, true);
+    const back = restorePrevious(fixed, LATER);
+    expect([back.final, back.picked, back.savedAt]).toEqual(["final.mp4", true, LATER]);
+    const again = restorePrevious(back, LATER);
+    expect([again.final, again.picked, again.savedAt]).toEqual(["final-r1.mp4", true, undefined]);
   });
 
   it("a stopped fix can be abandoned for the cut before it", () => {

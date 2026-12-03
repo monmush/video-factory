@@ -1,4 +1,5 @@
 import { costToFinishUsd } from "./cost/estimate";
+import { withoutCutMarks } from "./download";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
 import {
   cutOf,
@@ -44,7 +45,7 @@ export function canUseCut(job: VideoJob, cut: JobCut): boolean {
 
 const withoutCutState = (job: VideoJob): VideoJob => {
   const { subtitles: _, recut: __, recutError: ___, ...rest } = job;
-  return rest;
+  return withoutCutMarks(rest);
 };
 
 export function withCut(job: VideoJob, cut: JobCut): VideoJob {

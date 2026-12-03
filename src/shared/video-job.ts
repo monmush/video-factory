@@ -1,6 +1,7 @@
 import type { Charge } from "./cost/charges";
 import type { FirstPass } from "./cost/estimate";
 import type { DirectionEntry } from "./direction";
+import { cutMarksOf } from "./download";
 import type { ScriptLine } from "./ipc";
 import {
   keyframeDeps,
@@ -219,6 +220,8 @@ export interface VideoJob {
   recut?: true;
   recutError?: string;
   tempo?: Tempo;
+  picked?: true;
+  savedAt?: string;
   error?: string;
   offline?: { since: string; tries: number; retryAt: string; error: string };
   phaseStartedAt?: string;
@@ -253,6 +256,8 @@ export interface JobCut {
   subtitles?: false;
   cutRev?: number;
   firstPass?: FirstPass;
+  picked?: true;
+  savedAt?: string;
 }
 
 export const cutOf = (job: Omit<VideoJob, "version">): JobCut => ({
@@ -272,6 +277,7 @@ export const cutOf = (job: Omit<VideoJob, "version">): JobCut => ({
   ...(job.subtitles === false ? { subtitles: false as const } : {}),
   cutRev: job.cutRev,
   ...(job.firstPass ? { firstPass: job.firstPass } : {}),
+  ...cutMarksOf(job),
 });
 
 export const withNote = <T extends { note?: string }>(item: T, note?: string): T =>

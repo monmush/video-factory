@@ -125,10 +125,21 @@ interface Names {
   latestDone: Map<string, Done>;
   finishedOfSession: Map<string, Set<string>>;
   rev: Map<string, number>;
+  download: Map<string, DownloadState>;
+}
+
+interface DownloadState {
+  picked: boolean;
+  savedAt: string;
 }
 
 function setIfText(map: Map<string, string>, key: string, value: unknown) {
   if (typeof value === "string" && value) map.set(key, value);
+}
+
+function changeDownload(names: Names, key: string, change: Partial<DownloadState>) {
+  const before = names.download.get(key) ?? { picked: false, savedAt: "" };
+  names.download.set(key, { ...before, ...change });
 }
 
 function finishFromJob(names: Names, job: VideoJob) {
@@ -154,6 +165,7 @@ function namesFrom(
     latestDone: new Map(),
     finishedOfSession: new Map(),
     rev: new Map(),
+    download: new Map(),
   };
   const scriptTitle = new Map<string, string>();
   for (const event of events) {
@@ -176,7 +188,10 @@ function namesFrom(
       setIfText(names.videoTitle, key, fields.title);
       if (typeof fields.rev === "number") names.rev.set(key, fields.rev);
     }
+    if (event.name === "video-picked") changeDownload(names, key, { picked: event.picked });
+    if (event.name === "video-saved") changeDownload(names, key, { savedAt: event.at });
     if (event.name === "video-done") {
+      names.download.delete(key);
       names.latestDone.set(key, event);
       const finished = names.finishedOfSession.get(sessionId) ?? new Set<string>();
       finished.add(scriptId);
@@ -191,7 +206,13 @@ function namesFrom(
   for (const [key, title] of titleFallbacks) {
     if (!names.videoTitle.has(key)) setIfText(names.videoTitle, key, title);
   }
-  for (const job of current.jobs) finishFromJob(names, job);
+  for (const job of current.jobs) {
+    finishFromJob(names, job);
+    names.download.set(videoKey(job.sessionId, job.scriptId), {
+      picked: Boolean(job.picked),
+      savedAt: job.savedAt ?? "",
+    });
+  }
   for (const session of workspace.sessions) {
     if (!names.seriesOfSession.has(session.id)) {
       names.seriesOfSession.set(session.id, session.seriesId);
@@ -383,6 +404,8 @@ function videosTable(calls: readonly CallRow[], names: Names): Table {
       finalSec,
       done?.estimatedSec ?? null,
       names.rev.get(key) ?? null,
+      names.download.get(key)?.picked ? "true" : "",
+      names.download.get(key)?.savedAt || null,
       ...sumCells(sums),
       done && finalSec ? perUnit(sums.paidUsd, finalSec) : null,
       ...TIMED_PHASES.map((p) => done?.phaseSec[p] ?? null),
@@ -404,6 +427,8 @@ function videosTable(calls: readonly CallRow[], names: Names): Table {
       "final_sec",
       "estimated_sec",
       "revision",
+      "picked",
+      "saved_at",
       ...sumColumns,
       "usd_per_finished_sec",
       ...TIMED_PHASES.map((p) => `${p}_sec`),

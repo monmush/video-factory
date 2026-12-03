@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ActivityRecord } from "./activity";
+import { type ActivityRecord, videoDoneEvent } from "./activity";
 import {
   type CostReport,
   type CurrentVideos,
@@ -187,6 +187,27 @@ describe("costReport for videos made before the activity record", () => {
     expect(column(tables.calls, "outcome")).toEqual(["redone", "used"]);
     expect(column(tables.videos, "title")).toEqual(["Tên đã ghi"]);
     expect(column(tables.videos, "final_sec")).toEqual([30]);
+  });
+
+  it("tells whether each video is selected and when its cut was saved, job first", () => {
+    const event = (fields: Record<string, unknown>) =>
+      ({ at: AT, run: "r", sessionId: "s1", scriptId: "a", ...fields }) as ActivityRecord;
+    const marks = (events: ActivityRecord[], jobs: VideoJob[]) => {
+      const videos = costReport(shots, events, workspace, { jobs, scripts: [] }).videos;
+      return [column(videos, "picked")[0], column(videos, "saved_at")[0]];
+    };
+    const picked = event({ name: "video-picked", picked: true });
+    const saved = event({ name: "video-saved" });
+    expect(marks([picked], [])).toEqual(["true", null]);
+    expect(marks([picked, saved, event({ name: "video-picked", picked: false })], [])).toEqual([
+      "",
+      AT,
+    ]);
+    expect(marks([saved], [madeEarlier({ picked: true })])).toEqual(["true", null]);
+    expect(marks([picked, saved, event({ ...videoDoneEvent(madeEarlier()) })], [])).toEqual([
+      "",
+      null,
+    ]);
   });
 
   it("names an unfinished video by its job, then by its script", () => {

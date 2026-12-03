@@ -21,6 +21,7 @@ export const QUIET_CHANNELS: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
   "video:jobs",
   "video:paid-work",
   "video:making",
+  "video:save-folder",
 ]);
 
 const ID_FIELDS = ["sessionId", "scriptId", "seriesId"] as const;

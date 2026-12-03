@@ -17,6 +17,8 @@ export interface ExportVideo {
   number: number;
   title: string;
   seconds: number | null;
+  picked: boolean;
+  savedAt: string | null;
   versions: ExportVersion[];
 }
 
@@ -32,7 +34,7 @@ export interface ExportFile extends ExportPick {
   base: string;
 }
 
-export const pickKey = (pick: ExportPick) => `${pick.scriptId}|${pick.version}`;
+const pickKey = (pick: ExportPick) => `${pick.scriptId}|${pick.version}`;
 
 const VERSION_IN_USE = "in-use";
 
@@ -68,20 +70,26 @@ export function exportableVideos(
       number: i + 1,
       title: script.title || job.title,
       seconds: null,
+      picked: Boolean(job.picked),
+      savedAt: job.savedAt ?? null,
       versions: finished,
     };
     return [{ ...video, seconds: firstChoice(video).seconds }];
   });
 }
 
-export const offeredFiles = (videos: ExportVideo[]) =>
-  videos.reduce((n, v) => n + v.versions.length, 0);
+export const pickedVideos = (videos: readonly ExportVideo[]): ExportPick[] =>
+  videos
+    .filter((v) => v.picked)
+    .map((v) => ({ scriptId: v.scriptId, version: firstChoice(v).version }));
 
-export const defaultPicks = (videos: ExportVideo[]): ExportPick[] =>
-  videos.map((v) => ({ scriptId: v.scriptId, version: firstChoice(v).version }));
+export const allPicked = (videos: readonly ExportVideo[]) =>
+  videos.length > 0 && videos.every((v) => v.picked);
 
-export const allPicks = (videos: ExportVideo[]): ExportPick[] =>
-  videos.flatMap((v) => v.versions.map((x) => ({ scriptId: v.scriptId, version: x.version })));
+export const pickAllChange = (videos: readonly ExportVideo[]) => ({
+  scriptIds: videos.map((v) => v.scriptId),
+  picked: !allPicked(videos),
+});
 
 export const safeFileTitle = (title: string) =>
   title
@@ -89,6 +97,21 @@ export const safeFileTitle = (title: string) =>
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80) || "video";
+
+export interface BatchNames {
+  series: string | undefined;
+  session: string;
+}
+
+const localDay = (at: Date) =>
+  [at.getFullYear(), at.getMonth() + 1, at.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+
+const shownInFinder = (name: string | undefined) => name?.trim().replace(/^[.\s]+/, "") ?? "";
+
+export const batchFolderName = (names: BatchNames, at: Date) =>
+  `${safeFileTitle(shownInFinder(names.series) || shownInFinder(names.session))} ${localDay(at)}`;
 
 export function exportPlan(
   videos: ExportVideo[],

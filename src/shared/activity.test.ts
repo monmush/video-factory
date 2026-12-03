@@ -51,6 +51,22 @@ describe("jobEvents", () => {
     expect(named(jobEvents(after, { ...after, updatedAt: LATER }), "video-mishap")).toEqual([]);
   });
 
+  it("records a selection, its undoing, and a save of the cut on screen", () => {
+    const made = finished();
+    const picked: VideoJob = { ...made, picked: true };
+    expect(named(jobEvents(made, picked), "video-picked")).toEqual([
+      expect.objectContaining({ picked: true, scriptId: made.scriptId }),
+    ]);
+    expect(named(jobEvents(picked, made), "video-picked")).toEqual([
+      expect.objectContaining({ picked: false }),
+    ]);
+    const saved: VideoJob = { ...made, savedAt: LATER };
+    expect(named(jobEvents(picked, saved), "video-saved")).toHaveLength(1);
+    expect(named(jobEvents(saved, { ...saved, updatedAt: LATER }), "video-saved")).toEqual([]);
+    const otherCut: VideoJob = { ...made, final: "final-r1.mp4" };
+    expect(named(jobEvents(otherCut, saved), "video-saved")).toEqual([]);
+  });
+
   it("gives the seconds spent in the phase it leaves", () => {
     const before: VideoJob = { ...running(plannedJob()), phaseSec: { frames: 42 } };
     const after: VideoJob = {

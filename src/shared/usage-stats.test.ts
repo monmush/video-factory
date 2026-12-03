@@ -32,6 +32,7 @@ const video = (fields: Partial<StatsVideo>): StatsVideo => ({
   doneAt: day(0),
   finalSec: 30,
   makingSec: 120,
+  savedAt: null,
   ...fields,
 });
 
@@ -101,6 +102,30 @@ describe("usageStats", () => {
     );
     expect(stats.wastedUsd).toBe(4);
     expect(stats.wastedShare).toBeCloseTo(0.4);
+  });
+
+  it("prices each saved video at all money spent, waste and other videos included", () => {
+    const stats = usageStats(
+      data(
+        [
+          call({ usd: 3 }),
+          call({ usd: 2, outcome: "redone" }),
+          call({ scriptId: "b", usd: 4 }),
+          call({ scriptId: "c", usd: 1, outcome: "unfinished" }),
+          call({ scriptId: "old", usd: 9, at: day(-40) }),
+        ],
+        [
+          video({ savedAt: day(0) }),
+          video({ scriptId: "b" }),
+          video({ scriptId: "old", doneAt: day(-40), savedAt: day(-40) }),
+        ],
+      ),
+      "30d",
+      NOW,
+    );
+    expect([stats.savedVideos, stats.finishedVideos]).toEqual([1, 2]);
+    expect(stats.perSavedUsd).toBe(10);
+    expect(usageStats(data([call({})], [video({})]), "30d", NOW).perSavedUsd).toBeNull();
   });
 
   it("has no per-video value when nothing finished, rather than zero", () => {
@@ -247,12 +272,29 @@ describe("usageData", () => {
       usedRequestIds: ["k"],
       mishaps: {},
     } as unknown as ActivityRecord;
-    const result = usageData(costReport(usage, [doneEvent], workspace, { jobs: [], scripts: [] }));
+    const savedEvent = {
+      at: day(0, 13),
+      run: "r",
+      name: "video-saved",
+      sessionId: "s1",
+      scriptId: "a",
+      seriesId: "series-1",
+      rev: 0,
+    } as ActivityRecord;
+    const result = usageData(
+      costReport(usage, [doneEvent, savedEvent], workspace, { jobs: [], scripts: [] }),
+    );
     expect(result.calls).toEqual([
       expect.objectContaining({ usd: 0.5, kind: "clip", outcome: "used", seriesId: "series-1" }),
     ]);
     expect(result.videos).toEqual([
-      expect.objectContaining({ doneAt: day(0), finalSec: 30, makingSec: 90, title: "Video A" }),
+      expect.objectContaining({
+        doneAt: day(0),
+        finalSec: 30,
+        makingSec: 90,
+        title: "Video A",
+        savedAt: day(0, 13),
+      }),
     ]);
     expect(result.series).toEqual([{ seriesId: "series-1", name: "Chuyện nhà" }]);
   });

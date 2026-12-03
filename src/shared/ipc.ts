@@ -6,7 +6,6 @@ import type { PaidWork } from "./paid-work";
 import type { ProductMix } from "./product-mix";
 import type { GuideEdit, SeriesGuide } from "./series-guide";
 import type { UsageData } from "./usage-stats";
-import type { ExportPick } from "./video-export";
 import type { FixChange } from "./video-fix";
 import type { StepAverages, VideoJob } from "./video-job";
 import type { VideoModelId } from "./video-models";
@@ -705,6 +704,14 @@ export interface IpcContract {
     args: [input: { sessionId: string; scriptId: string; tempo: number }];
     result: null;
   };
+  "video:tempo-picked": {
+    args: [input: { sessionId: string; tempo: number }];
+    result: null;
+  };
+  "video:pick": {
+    args: [input: { sessionId: string; scriptIds: string[]; picked: boolean }];
+    result: null;
+  };
   "video:models": {
     args: [input: { sessionId: string; scriptId: string; kind: ModelKind; id: string | null }];
     result: null;
@@ -715,9 +722,11 @@ export interface IpcContract {
   };
   "video:save": { args: [input: { sessionId: string; scriptId: string }]; result: string | null };
   "video:save-many": {
-    args: [input: { sessionId: string; picks: ExportPick[] }];
-    result: { folder: string; failed: ExportPick[] } | null;
+    args: [input: { sessionId: string }];
+    result: { folder: string; failed: string[] } | null;
   };
+  "video:save-folder": { args: []; result: string | null };
+  "video:choose-save-folder": { args: []; result: string | null };
 }
 
 export type IpcChannel = keyof IpcContract;
@@ -823,10 +832,14 @@ export const IPC_CHANNELS = [
   "video:remake",
   "video:fresh-picture",
   "video:tempo",
+  "video:tempo-picked",
+  "video:pick",
   "video:models",
   "video:another",
   "video:save",
   "video:save-many",
+  "video:save-folder",
+  "video:choose-save-folder",
 ] as const satisfies readonly IpcChannel[];
 
 export interface IpcEvents {

@@ -16,7 +16,7 @@ These documents are the lasting product reference and are tracked in git. Privat
 | [Scripts to videos](VIDEO_COMMIT_DECISIONS.md) | Ready check, all-in price, the series' models ("Mô hình"), "one video first", moving between Kịch bản and Video, batch button | Built |
 | [Video generation](VIDEO_GENERATION_DECISIONS.md) | Recipe, shot list and build, pipeline (the video model speaks), video models, subtitles, several videos at once, a batch left running, stop and resume, never pay twice | Built; two videos finished live, the rest fixture mode |
 | [Directing rules](DIRECTING_RULES.md) | Rules that turn a script into a shot plan, prompt building, still checks, product shots, failure table, flexible direction | Built; the 19 November changes not yet seen live |
-| [Reviewing and fixing videos](VIDEO_REVIEW_DECISIONS.md) | Fixes in place, the pause, series look, learned preferences ("Ghi nhớ"), videos made the old way | Built, fixture mode only |
+| [Reviewing and fixing videos](VIDEO_REVIEW_DECISIONS.md) | Fixes in place, the pause, series look, learned preferences ("Ghi nhớ"), videos made the old way, step 4 "Tải xuống" (watch, select, save) | Built, fixture mode only |
 | [Series material](SERIES_MATERIAL_DECISIONS.md) | What a series keeps from its videos ("Tư liệu"), the shared scene, when a later video reuses a picture or a moving clip, the operator's controls | Built 25 November; fixture mode and one real staging |
 | [Voices](VOICE_DECISIONS.md) | A character's voice as text, default and suggestions, the voice sample by content, the voices step, unverified points | Built 25 Nov; fixture mode only |
 | [Design lessons](DESIGN_LESSONS.md) | What repeated feedback teaches: no dead ends, primary colour, prices, holds | Current rules |

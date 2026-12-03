@@ -12,7 +12,13 @@ import { HomePage } from "./screens/home";
 import { NotFound } from "./screens/not-found";
 import { SeriesPage } from "./screens/series";
 import { SeriesNewPage } from "./screens/series-new";
-import { ScriptsPage, SessionLayout, StagingPage, VideosPage } from "./screens/session";
+import {
+  DownloadPage,
+  ScriptsPage,
+  SessionLayout,
+  StagingPage,
+  VideosPage,
+} from "./screens/session";
 import { SettingsPage } from "./screens/settings";
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFound });
@@ -63,6 +69,12 @@ const videosRoute = createRoute({
   component: VideosPage,
 });
 
+const downloadRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: "download",
+  component: DownloadPage,
+});
+
 const retiredSessionSettingsRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: "settings",
@@ -98,6 +110,7 @@ const routeTree = rootRoute.addChildren([
     scriptsRoute,
     stagingRoute,
     videosRoute,
+    downloadRoute,
     retiredSessionSettingsRoute,
   ]),
   assetsRoute,

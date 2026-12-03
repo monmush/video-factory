@@ -24,6 +24,7 @@ export interface StatsVideo {
   doneAt: string | null;
   finalSec: number | null;
   makingSec: number | null;
+  savedAt: string | null;
 }
 
 export interface StatsSeries {
@@ -85,6 +86,8 @@ const CHANGE_GROUP = 3;
 export interface UsageStats {
   totalUsd: number;
   finishedVideos: number;
+  savedVideos: number;
+  perSavedUsd: number | null;
   perVideoUsd: number | null;
   perVideoChange: number | null;
   points: VideoPoint[];
@@ -140,6 +143,7 @@ export function usageData(report: CostReport): UsageData {
       doneAt: text(row.done_at) || null,
       finalSec: numberOrNull(row.final_sec),
       makingSec: measuredOrNull(row.total_making_sec),
+      savedAt: text(row.saved_at) || null,
     }),
   );
   const series = rowsOf(report.series).flatMap((row): StatsSeries[] => {
@@ -242,6 +246,7 @@ export function usageStats(data: UsageData, period: Period, now: Date): UsageSta
   const finishedUsd = finished.reduce((n, v) => n + costOfVideo(v), 0);
   const finishedSec = finished.reduce((n, v) => n + (v.finalSec ?? 0), 0);
   const wastedUsd = sum(calls.filter((c) => WASTED.has(c.outcome)));
+  const savedVideos = finished.filter((v) => v.savedAt !== null).length;
 
   const seriesName = new Map(data.series.map((s) => [s.seriesId, s.name]));
   const videoOf = new Map(data.videos.map((v) => [keyOf(v), v]));
@@ -293,6 +298,8 @@ export function usageStats(data: UsageData, period: Period, now: Date): UsageSta
   return {
     totalUsd,
     finishedVideos: finished.length,
+    savedVideos,
+    perSavedUsd: ratio(totalUsd, savedVideos),
     perVideoUsd: ratio(finishedUsd, finished.length),
     perVideoChange: recentChange(points),
     points,

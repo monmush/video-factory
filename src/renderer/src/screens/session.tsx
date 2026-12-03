@@ -4,6 +4,7 @@ import { sessionSteps } from "@shared/session-steps";
 import { Link, Outlet, useMatches, useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowRight, Check, ChevronRight, LoaderCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { DownloadStep, useHasDownloads } from "@/components/download-step";
 import { LayoutToggle } from "@/components/layout-toggle";
 import { ScriptBoard } from "@/components/script-board";
 import { StagingList, StagingToolbar } from "@/components/staging";
@@ -29,6 +30,7 @@ export function SessionLayout() {
   const session = useWorkspace().sessions.find((s) => s.id === sessionId);
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
+  const downloads = useHasDownloads(sessionId);
   const matches = useMatches();
   const onStep = (step: string) =>
     matches.some((m) => m.routeId === `/sessions/$sessionId/${step}`);
@@ -100,6 +102,16 @@ export function SessionLayout() {
           ) : (
             <span className={disabledTab} title="Tạo video từ bước Dàn dựng" aria-disabled="true">
               <StepLabel number={3} name="Video" count={null} />
+            </span>
+          )}
+          {chevron}
+          {downloads ? (
+            <Link to="/sessions/$sessionId/download" params={{ sessionId }} className={tab}>
+              <StepLabel number={4} name="Tải xuống" count={null} />
+            </Link>
+          ) : (
+            <span className={disabledTab} aria-disabled="true">
+              <StepLabel number={4} name="Tải xuống" count={null} />
             </span>
           )}
         </nav>
@@ -212,4 +224,9 @@ export function StagingPage() {
 export function VideosPage() {
   const { sessionId } = useParams({ from: "/sessions/$sessionId" });
   return <VideosList key={sessionId} sessionId={sessionId} />;
+}
+
+export function DownloadPage() {
+  const { sessionId } = useParams({ from: "/sessions/$sessionId" });
+  return <DownloadStep key={sessionId} sessionId={sessionId} />;
 }

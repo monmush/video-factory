@@ -53,6 +53,7 @@ import { groupProducts } from "./product-grouping";
 import { createProfile, deleteProfile, listProfiles, switchProfile } from "./profiles";
 import { productKeyStatus, saveKey } from "./providers";
 import { childPath } from "./safe-path";
+import { chooseSaveFolder, rememberedSaveFolder } from "./save-folder";
 import { draftGuide } from "./series-guide";
 import { readSettings, writeSettings } from "./settings";
 import { exportSetup, importSetup, SETUP_EXTENSION } from "./setup-file";
@@ -477,6 +478,10 @@ export function registerIpc() {
   handle("video:tempo", ({ sessionId, scriptId, tempo }) =>
     video.setTempo(sessionId, scriptId, tempo),
   );
+  handle("video:tempo-picked", ({ sessionId, tempo }) => video.setPickedTempo(sessionId, tempo));
+  handle("video:pick", ({ sessionId, scriptIds, picked }) =>
+    video.pickVideos(sessionId, scriptIds, picked),
+  );
   handle("video:models", ({ sessionId, scriptId, kind, id }) =>
     video.pickModel(sessionId, scriptId, kind, id),
   );
@@ -497,14 +502,16 @@ export function registerIpc() {
     return copyId;
   });
   handle("video:save", ({ sessionId, scriptId }) => video.saveFinal(sessionId, scriptId));
-  handle("video:save-many", async ({ sessionId, picks }) => {
-    const saved = await video.saveFinals(sessionId, picks);
+  handle("video:save-many", async ({ sessionId }) => {
+    const saved = await video.saveFinals(sessionId);
     if (saved && saved.failed.length === 0) {
       const error = await shell.openPath(saved.folder);
       if (error) console.warn("[video] could not open the folder:", error);
     }
     return saved;
   });
+  handle("video:save-folder", rememberedSaveFolder);
+  handle("video:choose-save-folder", chooseSaveFolder);
 
   handle("usage:balances", balances);
   handle("usage:media-balance", readMediaBalance);

@@ -10,6 +10,7 @@ interface Settings {
   chatModel: string;
   chatEffort: ChatEffort | null;
   onboarded: boolean;
+  saveFolder: string | null;
 }
 
 const FILE = "settings.json";
@@ -22,6 +23,7 @@ const defaultSettings = (): Settings => ({
   chatModel: "opus",
   chatEffort: "medium",
   onboarded: false,
+  saveFolder: null,
 });
 
 function storedSettings(): Settings {

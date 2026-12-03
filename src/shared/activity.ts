@@ -160,6 +160,8 @@ export type ActivityEvent =
       segments: number;
       models: JobModels;
     } & VideoRef)
+  | ({ name: "video-picked"; picked: boolean } & VideoRef)
+  | ({ name: "video-saved" } & VideoRef)
   | ({ name: "video-removed" } & VideoRef);
 
 export type ActivityName = ActivityEvent["name"];
@@ -361,6 +363,19 @@ export function jobEvents(before: VideoJob | null, after: VideoJob): ActivityEve
   events.push(...newMishaps(before, after));
   if (before) events.push(...statusChange(before, after));
   if (after.status === "done" && before?.status !== "done") events.push(videoDoneEvent(after));
+  if (before) events.push(...downloadEvents(before, after));
+  return events;
+}
+
+function downloadEvents(before: VideoJob, after: VideoJob): ActivityEvent[] {
+  const events: ActivityEvent[] = [];
+  const picked = Boolean(after.picked);
+  if (Boolean(before.picked) !== picked) {
+    events.push({ name: "video-picked", ...videoRef(after), picked });
+  }
+  const savedNow =
+    Boolean(after.savedAt) && after.savedAt !== before.savedAt && after.final === before.final;
+  if (savedNow) events.push({ name: "video-saved", ...videoRef(after) });
   return events;
 }
 

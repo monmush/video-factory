@@ -41,6 +41,7 @@ import {
   sameSpokenLines,
   setDirection,
 } from "../../shared/direction";
+import { withoutCutMarks, withPicked, withSaved } from "../../shared/download";
 import {
   editsInPlace,
   failedUnpaid,
@@ -146,10 +147,12 @@ import {
 import { buildAss, wordCues } from "../../shared/subtitles";
 import { jobTempo, pickedTempo } from "../../shared/tempo";
 import {
-  type ExportPick,
+  type BatchNames,
+  batchFolderName,
   exportableVideos,
   exportPlan,
   freeFileName,
+  pickedVideos,
   sameFileName,
 } from "../../shared/video-export";
 import {
@@ -254,6 +257,7 @@ import {
 import { assetDir } from "../media";
 import { bookendsDir, dataFile, mediaDir, removeStaleTmp, writeJsonAtomic } from "../paths";
 import { providerMode } from "../providers";
+import { saveFolderForBatch } from "../save-folder";
 import { getWorkspace } from "../store";
 import { batchSettled, dockBadge, stayAwakeWhile, watchSleep } from "../unattended";
 import { logUsage, openFalRequests } from "../usage";
@@ -1378,13 +1382,45 @@ export async function retryShot(
   return null;
 }
 
+const atTempo =
+  (tempo: unknown) =>
+  ({ tempo: _old, ...job }: VideoJob): VideoJob => {
+    const chosen = pickedTempo(tempo) ?? 1;
+    return chosen === 1 ? job : { ...job, tempo: chosen };
+  };
+
 export async function setTempo(sessionId: string, scriptId: string, tempo: unknown): Promise<null> {
   await ensureLoaded();
-  const chosen = pickedTempo(tempo) ?? 1;
-  await update(keyOf(sessionId, scriptId), ({ tempo: _old, ...job }) =>
-    chosen === 1 ? job : { ...job, tempo: chosen },
-  );
+  await update(keyOf(sessionId, scriptId), atTempo(tempo));
   return null;
+}
+
+export async function setPickedTempo(sessionId: string, tempo: unknown): Promise<null> {
+  await ensureLoaded();
+  const own = [...jobs.values()].filter((j) => j.sessionId === sessionId);
+  const ifStillPicked = (j: VideoJob) => (j.picked ? atTempo(tempo)(j) : j);
+  await Promise.all(own.map((job) => update(jobKey(job), ifStillPicked)));
+  return null;
+}
+
+export async function pickVideos(
+  sessionId: string,
+  scriptIds: unknown,
+  picked: unknown,
+): Promise<null> {
+  if (!Array.isArray(scriptIds) || typeof picked !== "boolean") {
+    throw new Error("Chưa chọn video");
+  }
+  const run = (j: VideoJob) => withPicked(j, picked);
+  const own = await Promise.all(scriptIds.map((id) => jobOf(sessionId, String(id))));
+  const keys = own.map(jobKey);
+  for (const key of keys) run(jobs.get(key) as VideoJob);
+  await Promise.all(keys.map((key) => update(key, run)));
+  return null;
+}
+
+async function markSaved(saved: VideoJob): Promise<void> {
+  await update(jobKey(saved), (j) => withSaved(j, saved, nowIso()));
 }
 
 export async function abandonSessions(sessionIds: readonly string[]): Promise<void> {
@@ -1444,6 +1480,7 @@ export async function saveFinal(sessionId: string, scriptId: string): Promise<st
     await renderedForDelivery(delivery, dirname(destination), (rendered) =>
       rename(rendered, destination),
     );
+  await markSaved(job);
   try {
     const inputs = await frameInputs(job);
     await saveLook(job, jobDir(job), await assets(), inputs?.place);
@@ -1538,40 +1575,40 @@ async function keepLook(job: VideoJob): Promise<void> {
   }
 }
 
+async function batchNames(sessionId: string): Promise<BatchNames> {
+  const ws = await getWorkspace();
+  const session = ws.sessions.find((s) => s.id === sessionId);
+  const series = ws.series.find((s) => s.id === session?.seriesId);
+  return { series: series?.name, session: session?.name ?? "" };
+}
+
 export async function saveFinals(
   sessionId: string,
-  picks: ExportPick[],
-): Promise<{ folder: string; failed: ExportPick[] } | null> {
-  if (!Array.isArray(picks)) throw new Error("Chưa chọn video");
+): Promise<{ folder: string; failed: string[] } | null> {
   await ensureLoaded();
   const board = await getBoard(sessionId);
   const own = new Map(
     [...jobs.values()].filter((j) => j.sessionId === sessionId).map((j) => [j.scriptId, j]),
   );
-  const { files, unknown } = exportPlan(exportableVideos(board.scripts, own), picks);
-  if (!files.length) throw new Error(unknown.length ? "Video chưa xong" : "Chưa chọn video");
-  const options: Electron.OpenDialogOptions = {
-    title: "Chọn thư mục lưu video",
-    buttonLabel: "Lưu vào đây",
-    properties: ["openDirectory", "createDirectory"],
-  };
-  const win = BrowserWindow.getFocusedWindow();
-  const result = win
-    ? await dialog.showOpenDialog(win, options)
-    : await dialog.showOpenDialog(options);
-  const folder = result.filePaths[0];
-  if (result.canceled || !folder) return null;
+  const videos = exportableVideos(board.scripts, own);
+  const { files } = exportPlan(videos, pickedVideos(videos));
+  if (!files.length) throw new Error("Chưa chọn video");
+  const parent = await saveFolderForBatch();
+  if (!parent) return null;
+  const folder = join(parent, batchFolderName(await batchNames(sessionId), new Date()));
+  await mkdir(folder, { recursive: true });
   const taken = new Set((await readdir(folder)).map(sameFileName));
-  const failed: ExportPick[] = [...unknown];
+  const failed: string[] = [];
   const lookFrom = new Set<string>();
   for (const file of files) {
     const job = own.get(file.scriptId) as VideoJob;
     try {
       await deliverWithoutOverwriting(await deliveryOf(job, file.final), folder, file.base, taken);
+      await markSaved(job);
       if (file.inUse) lookFrom.add(file.scriptId);
     } catch (error) {
       console.error(`[video] could not save video #${file.number}`, error);
-      failed.push({ scriptId: file.scriptId, version: file.version });
+      failed.push(file.scriptId);
     }
   }
   for (const scriptId of lookFrom) await keepLook(own.get(scriptId) as VideoJob);
@@ -2981,7 +3018,7 @@ async function runAssemble(key: string, job: VideoJob) {
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
     measuredSince("assemble", startedAt);
     await update(key, ({ subtitles: _, ...j }) => ({
-      ...j,
+      ...withoutCutMarks(j),
       final,
       finalSec,
       ...subtitlesFlag(subtitles),
