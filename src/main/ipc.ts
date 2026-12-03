@@ -7,10 +7,12 @@ import {
   type IpcContract,
   MAX_IMPORT_PHOTOS,
   mediaUrl,
+  type PlacePictureAsk,
   type Series,
   type VoiceMakeAsk,
   type VoiceSampleAsk,
 } from "../shared/ipc";
+import { isPlaceModelId, isPlaceShape } from "../shared/place-models";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { usageData } from "../shared/usage-stats";
 import { isVideoModelId } from "../shared/video-models";
@@ -54,6 +56,8 @@ import {
   estimateClean,
   placePhotoPath,
 } from "./place-check";
+import { makePlacePicture } from "./place-maker";
+import { suggestPlaces } from "./place-suggestions";
 import { writeProblemReport } from "./problem-report";
 import * as products from "./product-change";
 import { cutOutProductPhoto } from "./product-cutout";
@@ -423,6 +427,22 @@ export function registerIpc() {
     return { take, url };
   });
   handle("voices:pick-upload", pickUploadedVoice);
+
+  handle("places:suggest", ({ name, description }) =>
+    suggestPlaces({ name: askedText(name), description: askedText(description) }),
+  );
+  const placeOrderOf = async (ask: PlacePictureAsk) => {
+    if (ask.model !== null && !isPlaceModelId(ask.model)) throw new Error("Invalid place model");
+    if (!isPlaceShape(ask.shape)) throw new Error("Invalid place shape");
+    return {
+      text: askedText(ask.text),
+      name: askedText(ask.name),
+      model: ask.model,
+      shape: ask.shape,
+      referencePath: ask.reference ? await placePhotoPath(ask.reference) : null,
+    };
+  };
+  handle("places:make", async (ask) => makePlacePicture(await placeOrderOf(ask)));
 
   handle("assets:check-place", ({ images }) => checkPlaceImages(images));
   handle("assets:estimate-clean", estimateClean);

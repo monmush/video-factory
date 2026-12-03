@@ -11,7 +11,7 @@ These documents are the lasting product reference and are tracked in git. Privat
 | Document | Owns | Status |
 | --- | --- | --- |
 | [Stack and skills](TECH_STACK_AND_SKILLS.md) | Stack, MVP architecture, data folder, bring-your-own-AI rules, code rules, project skills | Agreed |
-| [Series setup and workspace](SERIES_SETUP_DECISIONS.md) | Series as a saved record, the direction drafted from a rough description, library references, clean place photos, series page, the shell (rail, sidebar, steps, appearance) | Built; direction tried with real AI on scripts only; place photo check fixture only |
+| [Series setup and workspace](SERIES_SETUP_DECISIONS.md) | Series as a saved record, the direction drafted from a rough description, library references, clean place photos, a place's picture made by AI, series page, the shell (rail, sidebar, steps, appearance) | Built; direction tried with real AI on scripts only; place photo check fixture only |
 | [Script board](SCRIPT_BOARD_DECISIONS.md) | From a series request to approved scripts: cards, references, variants, session chat agent, Dàn dựng, product per video | Built; fixture mode for the newest parts |
 | [Scripts to videos](VIDEO_COMMIT_DECISIONS.md) | Ready check, all-in price, the series' models ("Mô hình"), "one video first", moving between Kịch bản and Video, batch button | Built |
 | [Video generation](VIDEO_GENERATION_DECISIONS.md) | Recipe, shot list and build, pipeline (the video model speaks), video models, subtitles, several videos at once, a batch left running, stop and resume, never pay twice | Built; two videos finished live, the rest fixture mode |

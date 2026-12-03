@@ -3,6 +3,7 @@ import type { MaterialItem } from "./material";
 import type { ModelKind, SeriesModels } from "./models";
 import type { Note } from "./notes";
 import type { PaidWork } from "./paid-work";
+import type { PlaceModelId, PlaceShape } from "./place-models";
 import type { ProductMix } from "./product-mix";
 import type { GuideEdit, SeriesGuide } from "./series-guide";
 import type { UsageData } from "./usage-stats";
@@ -259,6 +260,7 @@ export interface Asset {
   voice?: string;
   voiceSample?: string;
   voiceTakes?: VoiceTake[];
+  imageTakes?: ImageTake[];
   createdAt: string;
   updatedAt: string;
 }
@@ -308,6 +310,11 @@ export type ImageRef =
       id: string;
       angle?: AngleId;
       restore?: boolean;
+    }
+  | {
+      source: "version";
+      assetId: string;
+      file: string;
     };
 
 export interface AssetInput {
@@ -320,6 +327,7 @@ export interface AssetInput {
   voice?: string;
   voiceSample?: string | null;
   voiceTakes?: VoiceTake[];
+  imageTakes?: ImageTake[];
 }
 
 export interface VoiceSuggestion {
@@ -426,6 +434,30 @@ export interface VoiceTake {
   costUsd?: number | null;
   costBilled?: boolean;
   at: string;
+}
+
+export interface ImageTake {
+  file: string;
+  model: PlaceModelId;
+  shape: PlaceShape;
+  prompt: string;
+  fromReference: boolean;
+  costUsd?: number | null;
+  costBilled?: boolean;
+  at: string;
+}
+
+export interface PlacePictureAsk {
+  text: string;
+  name: string;
+  model: PlaceModelId | null;
+  shape: PlaceShape;
+  reference?: ImageRef;
+}
+
+export interface MadePlacePicture {
+  take: ImageTake;
+  image: StagedImage;
 }
 
 export interface PlayableTake {
@@ -663,6 +695,11 @@ export interface IpcContract {
   "voices:default-take": { args: [voice: VoiceSampleAsk]; result: VoiceTake | null };
   "voices:make": { args: [voice: VoiceMakeAsk]; result: PlayableTake };
   "voices:pick-upload": { args: []; result: PlayableTake | null };
+  "places:suggest": {
+    args: [input: { name: string; description: string }];
+    result: VoiceSuggestion[];
+  };
+  "places:make": { args: [ask: PlacePictureAsk]; result: MadePlacePicture };
   "material:list": { args: [seriesId: string]; result: MaterialItem[] };
   "material:set-reusable": {
     args: [input: { seriesId: string; itemId: string; reusable: boolean }];
@@ -823,6 +860,8 @@ export const IPC_CHANNELS = [
   "voices:default-take",
   "voices:make",
   "voices:pick-upload",
+  "places:suggest",
+  "places:make",
   "material:list",
   "material:set-reusable",
   "material:remove",

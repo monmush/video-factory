@@ -1,6 +1,7 @@
 import { CUTOUT_USD } from "@shared/cost/rates";
 import { formatCost } from "@shared/credits";
 import { cleanHandleInput, HANDLE_PATTERN, toHandle } from "@shared/handle";
+import { versionInUse, withoutVersion, withVersionInUse } from "@shared/image-takes";
 import {
   type AngleId,
   type Asset,
@@ -9,7 +10,9 @@ import {
   type GenerateAnglesResult,
   type ImageOrigin,
   type ImageRef,
+  type ImageTake,
   MAX_CHARACTER_IMAGES,
+  type MadePlacePicture,
   mediaUrl,
   type PlaceFinding,
   type StagedImage,
@@ -23,7 +26,16 @@ import {
   takenVoiceTexts,
   voiceKey,
 } from "@shared/voices";
-import { ImagePlus, LoaderCircle, Sparkles, Star, TriangleAlert, Upload, X } from "lucide-react";
+import {
+  ImagePlus,
+  LoaderCircle,
+  Sparkles,
+  SquareDashedMousePointer,
+  Star,
+  TriangleAlert,
+  Upload,
+  X,
+} from "lucide-react";
 import { type DragEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ASSET_KINDS } from "@/lib/asset-kinds";
@@ -33,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
 import { ANGLE_LABELS, AngleGenerator, PendingAngleTile } from "./angle-generator";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
+import { loadReference, PlacePictureField, type PlaceReference } from "./place-picture-field";
 import { Button } from "./ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
@@ -51,7 +64,10 @@ interface DraftImage {
   isCutout?: boolean;
   cutoutKept?: boolean;
   cutoutUsable?: boolean;
+  takeFile?: string;
 }
+
+const takeFileOf = (image: DraftImage) => image.takeFile;
 
 const fromStaged = (
   s: StagedImage,
@@ -68,7 +84,9 @@ const fromStaged = (
 const fromAsset = (asset: Asset): DraftImage[] =>
   asset.images.map((img) => {
     const isCutout = Boolean(img.cutout) && img.cutout?.file === img.file;
+    const isTake = asset.imageTakes?.some((t) => t.file === img.file);
     return {
+      takeFile: isTake ? img.file : undefined,
       key: img.id,
       ref: { source: "asset", assetId: asset.id, id: img.id },
       url: mediaUrl.asset(asset.id, img.file),
@@ -83,6 +101,9 @@ const fromAsset = (asset: Asset): DraftImage[] =>
         ref: { source: "asset", assetId: asset.id, id: img.id, restore: true },
         url: mediaUrl.asset(asset.id, img.original.file),
         origin: img.original.origin ?? "upload",
+        takeFile: asset.imageTakes?.some((t) => t.file === img.original?.file)
+          ? img.original.file
+          : undefined,
         angle: img.angle,
         check: img.original.placeCheck ?? null,
         cutoutKept: isCutout,
@@ -91,10 +112,12 @@ const fromAsset = (asset: Asset): DraftImage[] =>
     };
   });
 
-const toRef = (image: DraftImage): ImageRef =>
-  image.ref.source === "staged"
-    ? { ...image.ref, origin: image.origin, angle: image.angle }
-    : { ...image.ref, angle: image.angle };
+const toRef = (image: DraftImage): ImageRef => {
+  if (image.ref.source === "staged")
+    return { ...image.ref, origin: image.origin, angle: image.angle };
+  if (image.ref.source === "asset") return { ...image.ref, angle: image.angle };
+  return image.ref;
+};
 
 export function AssetDialog({
   open,
@@ -177,6 +200,8 @@ function CharacterForm({
       ? fromAsset(character)
       : (initialImages ?? []).slice(0, MAX_CHARACTER_IMAGES).map((s) => fromStaged(s)),
   );
+  const latestImages = useRef(images);
+  latestImages.current = images;
   const [name, setName] = useState(character?.name ?? "");
   const [handle, setHandle] = useState(character?.handle ?? "");
   const [handleTouched, setHandleTouched] = useState(Boolean(character));
@@ -239,6 +264,12 @@ function CharacterForm({
       ? { text: character.voice ?? "", name: character.name, description: character.description }
       : null,
   );
+  const savedImageTakes = character?.imageTakes ?? [];
+  const [imageTakes, setImageTakes] = useState<ImageTake[]>(savedImageTakes);
+  const [madeUrls, setMadeUrls] = useState<Record<string, string>>({});
+  const [reference, setReference] = useState<PlaceReference | null>(null);
+  const [makingPicture, setMakingPicture] = useState(false);
+  const unsavedPicture = imageTakes.some((t) => !savedImageTakes.some((s) => s.file === t.file));
   const unsavedVoice = voices.takes.some(
     (t) =>
       t.source === "made" &&
@@ -247,18 +278,23 @@ function CharacterForm({
   );
 
   const generating = pendingAngles.length > 0;
-  const inFlight = describing || generating || saving || cleaning.size > 0 || makingVoice;
+  const inFlight =
+    describing || generating || saving || cleaning.size > 0 || makingVoice || makingPicture;
   const busy = inFlight || adding || reviews.length > 0;
   const cleanBlocked = describing || generating || saving || adding;
   const reviewFor = (key: string) => reviews.find((r) => r.key === key);
   const unsavedAi =
     unsavedVoice ||
+    unsavedPicture ||
     reviews.length > 0 ||
     images.some((i) => (i.origin === "ai" || i.isCutout) && i.ref.source === "staged");
   const anyFlagged = isPlace && images.some((i) => isFlagged(i.check));
 
   useEffect(() => {
     if (!isPlace) return;
+    for (const key of placeChecksRequested.current) {
+      if (!images.some((i) => i.key === key)) placeChecksRequested.current.delete(key);
+    }
     const todo = images.filter(
       (i) => i.check === undefined && !placeChecksRequested.current.has(i.key),
     );
@@ -411,10 +447,18 @@ function CharacterForm({
   const discardCleaned = (key: string) =>
     setReviews((current) => current.filter((r) => r.key !== key));
 
-  const restoreOriginal = (key: string) =>
-    setImages((current) =>
-      current.map((image) => (image.key === key && image.original ? image.original : image)),
-    );
+  const restoreOriginal = (key: string) => {
+    const original = images.find((i) => i.key === key)?.original;
+    if (!original) return;
+    const asVersion = original.takeFile
+      ? withVersionInUse(
+          images.filter((i) => i.key !== key),
+          original,
+          takeFileOf,
+        )
+      : null;
+    setImages(asVersion ?? images.map((image) => (image.key === key ? original : image)));
+  };
 
   const reviewed = reviews.flatMap((review) => {
     const original = images.find((i) => i.key === review.key);
@@ -518,6 +562,59 @@ function CharacterForm({
       return picked ? [picked, ...current.filter((i) => i.key !== key)] : current;
     });
 
+  const takeUrl = (take: ImageTake) =>
+    madeUrls[take.file] ?? (character ? mediaUrl.asset(character.id, take.file) : "");
+
+  const draftForTake = (take: ImageTake): DraftImage => {
+    const saved = character?.images.find((i) => i.file === take.file);
+    const fromSaved = saved && character && fromAsset(character).find((d) => d.key === saved.id);
+    if (fromSaved) return fromSaved;
+    const url = takeUrl(take);
+    const ref: ImageRef =
+      madeUrls[take.file] || !character
+        ? { source: "staged", id: take.file, origin: "ai" }
+        : { source: "version", assetId: character.id, file: take.file };
+    return { key: take.file, ref, url, origin: "ai", takeFile: take.file };
+  };
+
+  const showInUse = (draft: DraftImage) => {
+    const current = latestImages.current;
+    const next = withVersionInUse(current, draft, takeFileOf);
+    if (!next) {
+      setAngleNote(
+        `Mỗi ${copy.noun} tối đa ${MAX_CHARACTER_IMAGES} ảnh; phiên bản này chưa được dùng.`,
+      );
+      return;
+    }
+    for (const image of current) if (!next.includes(image)) discardCleaned(image.key);
+    setAngleNote(null);
+    setImages(next);
+  };
+
+  const putInUse = (take: ImageTake) => showInUse(draftForTake(take));
+
+  const addMadePicture = (made: MadePlacePicture) => {
+    setMadeUrls((urls) => ({ ...urls, [made.take.file]: made.image.url }));
+    setImageTakes((takes) => [made.take, ...takes.filter((t) => t.file !== made.take.file)]);
+    showInUse({ ...fromStaged(made.image, "ai"), takeFile: made.take.file });
+  };
+
+  const removeTake = (take: ImageTake) => {
+    const left = withoutVersion(imageTakes, images, take.file, takeFileOf);
+    for (const image of images) if (!left.images.includes(image)) discardCleaned(image.key);
+    setImageTakes(left.takes);
+    setImages(left.images);
+  };
+
+  const pickAsReference = async (image: DraftImage) => {
+    setError(null);
+    try {
+      setReference(await loadReference(image.ref, image.url));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
   const describe = async () => {
     const before = description;
     setDescribing(true);
@@ -553,6 +650,10 @@ function CharacterForm({
       voice: kind === "character" ? voice : undefined,
       voiceSample:
         kind === "character" && voices.inUse !== savedVoiceSample ? voices.inUse : undefined,
+      imageTakes:
+        isPlace && JSON.stringify(imageTakes) !== JSON.stringify(savedImageTakes)
+          ? imageTakes
+          : undefined,
       voiceTakes:
         kind === "character" &&
         (JSON.stringify(voices.takes) !== JSON.stringify(savedVoiceTakes) ||
@@ -704,20 +805,32 @@ function CharacterForm({
                           Đặt làm ảnh chính
                         </Button>
                       )}
-                      <Button
-                        size="icon-xs"
-                        variant="secondary"
-                        aria-label="Bỏ ảnh"
-                        title="Bỏ ảnh"
-                        className="absolute top-2 right-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-                        disabled={cleaning.has(image.key)}
-                        onClick={() => {
-                          discardCleaned(image.key);
-                          setImages((c) => c.filter((i) => i.key !== image.key));
-                        }}
-                      >
-                        <X />
-                      </Button>
+                      <span className="absolute top-2 right-2 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                        {isPlace && (
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            disabled={makingPicture}
+                            onClick={() => pickAsReference(image)}
+                          >
+                            <SquareDashedMousePointer />
+                            Dùng làm mẫu
+                          </Button>
+                        )}
+                        <Button
+                          size="icon-xs"
+                          variant="secondary"
+                          aria-label="Bỏ ảnh"
+                          title="Bỏ ảnh"
+                          disabled={cleaning.has(image.key)}
+                          onClick={() => {
+                            discardCleaned(image.key);
+                            setImages((c) => c.filter((i) => i.key !== image.key));
+                          }}
+                        >
+                          <X />
+                        </Button>
+                      </span>
                     </figure>
                     {copy.views.length > 0 && (
                       <select
@@ -1055,6 +1168,25 @@ function CharacterForm({
             />
           )}
 
+          {isPlace && (
+            <PlacePictureField
+              name={name}
+              description={description}
+              disabled={saving}
+              versionsLocked={cleaning.size > 0}
+              takes={imageTakes}
+              inUse={versionInUse(images, takeFileOf)}
+              urlOf={takeUrl}
+              reference={reference}
+              onReferenceChange={setReference}
+              onMade={addMadePicture}
+              onUse={putInUse}
+              onRemove={removeTake}
+              onView={(list, index) => setViewer({ images: list, index })}
+              onBusyChange={setMakingPicture}
+            />
+          )}
+
           {kind === "product" && (members.length > 0 || memberOf) && (
             <div className="flex flex-col gap-1.5">
               <span className="font-medium">Bộ sản phẩm</span>
@@ -1123,7 +1255,7 @@ function CharacterForm({
           <span className="flex-1" />
           {inFlight && !saving && (
             <span className="text-xs text-muted-foreground">
-              {generating || cleaning.size > 0
+              {generating || cleaning.size > 0 || makingPicture
                 ? "Đang tạo ảnh…"
                 : makingVoice
                   ? "Đang tạo giọng…"

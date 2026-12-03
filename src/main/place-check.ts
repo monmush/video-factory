@@ -87,6 +87,8 @@ function checkFile(path: string): Promise<PlaceFinding | null> {
   return task;
 }
 
+export const knownCheck = (path: string): PlaceFinding | undefined => results.get(path);
+
 export function carryOverCheck(from: string, to: string): PlaceFinding | undefined {
   const known = results.get(from);
   if (known) {
@@ -177,6 +179,15 @@ export async function checkPlace(assetId: string): Promise<void> {
 
 export async function placePhotoPath(ref: ImageRef): Promise<string> {
   if (ref.source === "staged") return imageRefPath(ref);
+  if (ref.source === "version") {
+    const place = (await getWorkspace()).assets.find(
+      (a) => a.id === ref.assetId && a.kind === "environment",
+    );
+    if (!place?.imageTakes?.some((t) => t.file === ref.file)) {
+      throw new Error(`Image not found: ${ref.file}`);
+    }
+    return imageRefPath(ref);
+  }
   const image = (await getWorkspace()).assets
     .find((a) => a.id === ref.assetId)
     ?.images.find((i) => i.id === ref.id);

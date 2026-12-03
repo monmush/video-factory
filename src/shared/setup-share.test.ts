@@ -94,6 +94,26 @@ describe("parseShare", () => {
     const parsed = parseShare({ ...valid(), series: [series("s", { bookends })] });
     expect(parsed.series[0]?.bookends).toEqual({ outro: { file: "outro-1.mp4", seconds: 9 } });
   });
+
+  it("carries a place's picture versions and drops those it cannot trust", () => {
+    const file = "0b7a43c2-5d1e-4f7a-9c3b-2e8f6a1d4c90.png";
+    const take = {
+      file,
+      model: "flux-3" as const,
+      shape: "9:16" as const,
+      prompt: "Quán cà phê",
+      fromReference: false,
+      costUsd: 0.07,
+      at,
+    };
+    const place = asset("p", "environment", "p", {
+      imageTakes: [take, { ...take, file: "../../secrets.png" }],
+    });
+    const character = asset("c", "character", "c", { imageTakes: [take] });
+    const parsed = shareOf(workspace({ assets: [place, character] }));
+    expect(parsed.assets[0]?.imageTakes).toEqual([take]);
+    expect(parsed.assets[1]).not.toHaveProperty("imageTakes");
+  });
 });
 
 describe("buildShare", () => {

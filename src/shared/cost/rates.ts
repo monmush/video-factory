@@ -17,6 +17,16 @@ const MINIMAX_SPEECH_TURBO = "fal-ai/minimax/speech-2.8-turbo";
 const XAI_SPEECH = "xai/tts/v1";
 const HEYGEN_VOICE = "heygen/heygen-voice";
 const HEYGEN_VOICE_TURBO = "heygen/heygen-voice/turbo";
+const GPT_IMAGE_TEXT = "openai/gpt-image-2.6/sunburst/text-to-image";
+const NANO_BANANA_TEXT = "fal-ai/nano-banana-pro";
+const NANO_BANANA_2_1_TEXT = "google/nano-banana-2.1";
+const NANO_BANANA_2_1_EDIT = "google/nano-banana-2.1/edit";
+const SEEDREAM_TEXT = "bytedance/seedream/v5.5/text-to-image";
+const SEEDREAM_EDIT = "bytedance/seedream/v5.5/edit";
+const FLUX_2_PRO_TEXT = "fal-ai/flux-2-pro";
+const FLUX_2_PRO_EDIT = "fal-ai/flux-2-pro/edit";
+const FLUX_3_TEXT = "blackforestlabs/flux-3/text-to-image";
+const FLUX_3_EDIT = "blackforestlabs/flux-3/edit-image";
 
 export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [GPT_IMAGE_EDIT]: 1,
@@ -36,6 +46,16 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [XAI_SPEECH]: 0.015,
   [HEYGEN_VOICE]: 0.03,
   [HEYGEN_VOICE_TURBO]: 0.004,
+  [GPT_IMAGE_TEXT]: 1,
+  [NANO_BANANA_TEXT]: 0.15,
+  [NANO_BANANA_2_1_TEXT]: 1,
+  [NANO_BANANA_2_1_EDIT]: 1,
+  [SEEDREAM_TEXT]: 0.03,
+  [SEEDREAM_EDIT]: 0.03,
+  [FLUX_2_PRO_TEXT]: 0.03,
+  [FLUX_2_PRO_EDIT]: 0.03,
+  [FLUX_3_TEXT]: 0.048,
+  [FLUX_3_EDIT]: 0.048,
 };
 
 export const listUnitPriceUsd = (endpoint: string): number | null =>
@@ -50,11 +70,69 @@ const MINIMAX_H3_BILLED_UNITS_PER_SEC_UNMEASURED = 1;
 const SPEECH_BILLED_UNITS_PER_SPOKEN_CHAR = 1 / 1000;
 const GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_ROUNDED_UP = 0.07;
 const NANO_BANANA_BILLED_UNITS_PER_STILL_UNMEASURED = 1;
+const GPT_IMAGE_TEXT_BILLED_UNITS_PER_PLACE_PICTURE_UNMEASURED = 0.05;
+const GPT_IMAGE_EDIT_BILLED_UNITS_PER_PLACE_PICTURE_UNMEASURED = 0.06;
+const NANO_BANANA_TEXT_BILLED_UNITS_PER_PICTURE = 1;
+const NANO_BANANA_2_1_TEXT_2K_BILLED_UNITS_PER_PICTURE_UNMEASURED = 0.059;
+const NANO_BANANA_2_1_BILLED_UNITS_PER_REFERENCE_UNMEASURED = 0.002;
+const SEEDREAM_BILLED_UNITS_PER_PICTURE = 1;
+const SEEDREAM_BILLED_UNITS_PER_REFERENCE = 0.4;
+const FLUX_2_PRO_BILLED_UNITS_FIRST_MEGAPIXEL = 1;
+const FLUX_2_PRO_BILLED_UNITS_PER_EXTRA_MEGAPIXEL = 0.5;
+const FLUX_3_1_5K_BILLED_UNITS_PER_PICTURE_UNMEASURED = 0.07 / 0.048;
+const MEGAPIXEL = 1024 * 1024;
 
 export const STILL_USD =
   GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_ROUNDED_UP * unitPrice(GPT_IMAGE_EDIT);
 export const NANO_BANANA_STILL_USD =
   NANO_BANANA_BILLED_UNITS_PER_STILL_UNMEASURED * unitPrice(NANO_BANANA_EDIT);
+
+export const PLACE_PICTURE_USD = {
+  gptImage: {
+    text: GPT_IMAGE_TEXT_BILLED_UNITS_PER_PLACE_PICTURE_UNMEASURED * unitPrice(GPT_IMAGE_TEXT),
+    reference: GPT_IMAGE_EDIT_BILLED_UNITS_PER_PLACE_PICTURE_UNMEASURED * unitPrice(GPT_IMAGE_EDIT),
+  },
+  nanoBananaPro: {
+    text: NANO_BANANA_TEXT_BILLED_UNITS_PER_PICTURE * unitPrice(NANO_BANANA_TEXT),
+    reference: NANO_BANANA_STILL_USD,
+  },
+  nanoBanana21: {
+    text:
+      NANO_BANANA_2_1_TEXT_2K_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(NANO_BANANA_2_1_TEXT),
+    reference:
+      (NANO_BANANA_2_1_TEXT_2K_BILLED_UNITS_PER_PICTURE_UNMEASURED +
+        NANO_BANANA_2_1_BILLED_UNITS_PER_REFERENCE_UNMEASURED) *
+      unitPrice(NANO_BANANA_2_1_EDIT),
+  },
+  seedream: {
+    text: SEEDREAM_BILLED_UNITS_PER_PICTURE * unitPrice(SEEDREAM_TEXT),
+    reference:
+      (SEEDREAM_BILLED_UNITS_PER_PICTURE + SEEDREAM_BILLED_UNITS_PER_REFERENCE) *
+      unitPrice(SEEDREAM_EDIT),
+  },
+  flux3: {
+    text: FLUX_3_1_5K_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(FLUX_3_TEXT),
+    reference: FLUX_3_1_5K_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(FLUX_3_EDIT),
+  },
+} as const;
+
+export interface PixelSize {
+  width: number;
+  height: number;
+}
+
+const megapixels = (size: PixelSize) => Math.ceil((size.width * size.height) / MEGAPIXEL);
+
+export function flux2ProBilledUnits(output: PixelSize, inputs: readonly PixelSize[]): number {
+  const extra = megapixels(output) - 1 + inputs.reduce((sum, size) => sum + megapixels(size), 0);
+  return (
+    FLUX_2_PRO_BILLED_UNITS_FIRST_MEGAPIXEL + extra * FLUX_2_PRO_BILLED_UNITS_PER_EXTRA_MEGAPIXEL
+  );
+}
+
+export const flux2ProUsd = (output: PixelSize, inputs: readonly PixelSize[]) =>
+  flux2ProBilledUnits(output, inputs) *
+  unitPrice(inputs.length ? FLUX_2_PRO_EDIT : FLUX_2_PRO_TEXT);
 
 export const VIDEO_USD_PER_SEC = {
   wan: {

@@ -179,6 +179,7 @@ function PickerBody({
   const assets = useWorkspace().assets.filter((a) => a.kind === kind);
   const [draft, setDraft] = useState(selected);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Asset | null>(null);
   const [importing, setImporting] = useState(false);
   const { title } = LABEL[kind];
   const copy = ASSET_KINDS[kind];
@@ -223,28 +224,40 @@ function PickerBody({
           {assets.map((asset) => {
             const on = draft.includes(asset.id);
             return (
-              <button
-                key={asset.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => toggle(asset.id)}
-                className="group cursor-pointer text-left outline-none"
-              >
-                <div
-                  className={cn(
-                    "relative aspect-[3/4] overflow-hidden rounded-xl border bg-muted group-focus-visible:ring-2 group-focus-visible:ring-ring",
-                    on && "ring-2 ring-foreground",
-                  )}
+              <div key={asset.id} className="relative">
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggle(asset.id)}
+                  className="group w-full cursor-pointer text-left outline-none"
                 >
-                  <AssetThumb asset={asset} className="size-full rounded-none border-0" />
-                  {on && (
-                    <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-foreground text-background">
-                      <Check className="size-3" />
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 truncate text-xs font-medium">{asset.name}</div>
-              </button>
+                  <div
+                    className={cn(
+                      "relative aspect-[3/4] overflow-hidden rounded-xl border bg-muted group-focus-visible:ring-2 group-focus-visible:ring-ring",
+                      on && "ring-2 ring-foreground",
+                    )}
+                  >
+                    <AssetThumb asset={asset} className="size-full rounded-none border-0" />
+                    {on && (
+                      <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-foreground text-background">
+                        <Check className="size-3" />
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 truncate text-xs font-medium">{asset.name}</div>
+                </button>
+                {asset.images.length === 0 && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    className="absolute inset-x-2 bottom-8"
+                    onClick={() => setEditing(asset)}
+                  >
+                    <ImagePlus />
+                    Thêm ảnh
+                  </Button>
+                )}
+              </div>
             );
           })}
         </div>
@@ -266,6 +279,14 @@ function PickerBody({
         open={creating}
         onOpenChange={setCreating}
         onCreated={(asset) => select([asset])}
+      />
+      <AssetDialog
+        kind={kind}
+        asset={editing ?? undefined}
+        open={editing !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null);
+        }}
       />
       {kind === "product" && (
         <ProductImportDialog open={importing} onOpenChange={setImporting} onCreated={select} />

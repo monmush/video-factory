@@ -5,6 +5,7 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { net, protocol } from "electron";
+import { isImageTakeFile } from "../shared/image-takes";
 import { type ImageRef, mediaUrl, type StagedImage } from "../shared/ipc";
 import { findSession } from "./board";
 import { bookendsDir, dataDir, materialDir, mediaDir, voicesDir } from "./paths";
@@ -126,6 +127,10 @@ export function imageRefPath(ref: ImageRef, assetImages?: Map<string, string>): 
   if (ref.source === "staged") {
     if (!/^[0-9a-f-]+\.(png|jpg|webp)$/.test(ref.id)) throw new Error("Invalid staged image");
     return join(stagingDir(), ref.id);
+  }
+  if (ref.source === "version") {
+    if (!isImageTakeFile(ref.file)) throw new Error("Invalid picture version");
+    return join(assetDir(ref.assetId), ref.file);
   }
   const file = assetImages?.get(ref.id);
   if (!file) throw new Error(`Image not found: ${ref.id}`);

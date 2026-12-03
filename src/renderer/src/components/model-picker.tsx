@@ -20,7 +20,7 @@ export interface PickerModel {
 }
 
 export interface PickerGroup {
-  label: string;
+  label?: string;
   models: PickerModel[];
 }
 
@@ -64,9 +64,9 @@ export function ModelPicker({
           <MenuRadioItem value={AUTO}>
             <PickerRow name={AUTO_LABEL} note={auto.name} price={auto.price} />
           </MenuRadioItem>
-          {groups.map((group) => (
-            <MenuGroup key={group.label}>
-              <MenuGroupLabel>{group.label}</MenuGroupLabel>
+          {groups.map((group, index) => (
+            <MenuGroup key={group.label ?? index}>
+              {group.label && <MenuGroupLabel>{group.label}</MenuGroupLabel>}
               {group.models.map((model) => (
                 <MenuRadioItem key={model.id} value={model.id}>
                   <PickerRow name={model.name} price={model.price} />
