@@ -3,10 +3,8 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
 import { calculated } from "../../shared/cost/rates";
-import { splitTrailingCue } from "../../shared/cues";
 import { readMediaUrl } from "../../shared/live-plan";
 import { OUTPUT_SIZE } from "../../shared/output-size";
-import { plannedMotion, speechPrompt, withCorrection } from "../../shared/prompt-text";
 import {
   endingBeforeTrailingQuiet,
   type JobSegment,
@@ -18,8 +16,7 @@ import {
   trailingQuietSec,
 } from "../../shared/speech";
 import { segmentAnchor, type VideoJob } from "../../shared/video-job";
-import { speechUsd, type VideoModel, videoModel } from "../../shared/video-models";
-import { type JobVoice, voiceOf } from "../../shared/voice-step";
+import { speechSide, speechUsd, type VideoModel, videoModel } from "../../shared/video-models";
 import {
   type Canceller,
   type CancelOutcome,
@@ -46,31 +43,6 @@ function fal(): Promise<Fal> {
   return falPromise;
 }
 
-const spokenDescriptionOf = (voice: JobVoice | undefined) =>
-  !voice || voice.uploaded ? "" : voice.text;
-
-export function segmentPrompt(job: VideoJob, segment: JobSegment): string {
-  const ambient = job.plan?.seats.find((s) => s.characterId === segment.characterId)?.ambient;
-  const shot = segment.speakerShot === null ? undefined : job.shots[segment.speakerShot];
-  const route = shot && job.live?.plan.routes[shot.index];
-  const motion = shot
-    ? route
-      ? (route.motion ?? plannedMotion(route.input?.prompt, false, ambient))
-      : shot.visual
-    : "";
-  const { words, cue } = splitTrailingCue(segment.text);
-  const prompt = speechPrompt({
-    people: job.frames.find((f) => f.id === segment.frame)?.people ?? 1,
-    words,
-    cue,
-    voice: spokenDescriptionOf(voiceOf(job, segment.characterId)),
-    motion,
-    ambient,
-    pace: segment.pace,
-  });
-  return withCorrection(prompt, job.shots[segmentAnchor(segment)]?.note);
-}
-
 export async function submitSegment(input: {
   job: VideoJob;
   segment: JobSegment;
@@ -90,10 +62,11 @@ export async function submitSegment(input: {
     uploadImages(client, [input.stillPath]),
     uploadFile(client, input.voicePath, "audio/mpeg"),
   ]);
+  const side = speechSide(model);
   return falSubmit(
     client,
-    model.speechEndpoint,
-    model.speech({ prompt: input.prompt, imageUrl: imageUrl as string, voiceUrl, seconds }),
+    side.endpoint,
+    side.input({ prompt: input.prompt, imageUrl: imageUrl as string, voiceUrl, seconds }),
     {
       purpose: "video-speech",
       model: model.id,
@@ -123,7 +96,7 @@ export async function pollSegment(job: VideoJob, segment: JobSegment): Promise<S
   }
   const result = await falPoll<unknown>(
     await fal(),
-    model.speechEndpoint,
+    speechSide(model).endpoint,
     segment.requestId as string,
     {
       purpose: "video-speech",
@@ -146,7 +119,7 @@ export async function cancelSegment(
   cancel: Canceller = falCancel,
 ): Promise<CancelOutcome> {
   if (isFixture() || !segment.requestId) return "removed";
-  return cancel(videoModel(segment.model).speechEndpoint, segment.requestId);
+  return cancel(speechSide(videoModel(segment.model)).endpoint, segment.requestId);
 }
 
 const FIXTURE_SPEECH_STARTS_SEC = 0.4;

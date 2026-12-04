@@ -285,7 +285,6 @@ describe("layer placement", () => {
   it("mixes layers a source made as files and layers kept from a clip's own sound", () => {
     const clipsOwnSound: SoundSource = {
       id: "clips-own-sound",
-      usdPerSec: 0,
       asks: () => [],
       layers: (cues) =>
         cues.flatMap((c): AudioLayer[] =>

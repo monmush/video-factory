@@ -1,5 +1,13 @@
 import { plannedMotion } from "./material";
-import { frameFor, type JobFrame, type JobShot, plannedFrame, type VideoJob } from "./video-job";
+import {
+  frameFor,
+  frameModelId,
+  type JobFrame,
+  type JobShot,
+  plannedFrame,
+  shotModelId,
+  type VideoJob,
+} from "./video-job";
 import { queuedBefore } from "./video-queue";
 import type { JobVoice } from "./voice-step";
 
@@ -38,7 +46,12 @@ export function sharedPicture(
   if (!mayTakeFromMaterial(job, frame)) return "no";
   const sharing = otherRunningInSeries(job, all).flatMap((other) =>
     other.frames
-      .filter((f) => f.material === frame.material && mayTakeFromMaterial(other, f))
+      .filter(
+        (f) =>
+          f.material === frame.material &&
+          mayTakeFromMaterial(other, f) &&
+          frameModelId(other, f) === frameModelId(job, frame),
+      )
       .map((f) => ({ other, frame: f })),
   );
   if (sharing.some((s) => stillToMake(s.other, s.frame, job))) return "being-made";
@@ -69,7 +82,11 @@ export function sharedClip(
   const longEnough = (s: JobShot) => lengthNotKnownYet(s) || (plannedSec(s) as number) >= wanted;
   const sameClip = otherRunningInSeries(job, all).flatMap((other) => {
     const maker = other.frames.find(
-      (f) => f.material === frame.material && mayTakeFromMaterial(other, f) && madeHere(f),
+      (f) =>
+        f.material === frame.material &&
+        mayTakeFromMaterial(other, f) &&
+        madeHere(f) &&
+        frameModelId(other, f) === frameModelId(job, frame),
     );
     return maker
       ? other.shots.filter(
@@ -77,6 +94,7 @@ export function sharedClip(
             silentMotion(s) &&
             frameFor(other, s)?.id === maker.id &&
             plannedMotion(other, s) === motion &&
+            shotModelId(other, s) === shotModelId(job, shot) &&
             longEnough(s),
         )
       : [];

@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import { withInUsePaid } from "./cost/charges.fixture";
+import { shotEstimateUsd } from "./cost/estimate";
+import { finished, NOW, plannedJob, running, withStills } from "./job.fixture";
+import { motionAttempt, segmentPrompt, speechAttempt } from "./model-requests";
+import { AUTO_MODELS } from "./models";
+import { sharedPicture } from "./shared-material";
+import { usedModels } from "./used-models";
+import { applyFix, FixError, fixPriceUsd } from "./video-fix";
+import {
+  frameModelId,
+  migrateJob,
+  retryShot,
+  shotModelId,
+  speechChoice,
+  type VideoJob,
+} from "./video-job";
+import { motionUsd, videoModel } from "./video-models";
+
+const MOVING = 1;
+
+const OPENS_ON_IMAGE_1 =
+  "The scene, the people, their clothes, the light and the framing are exactly those of Image 1, and the clip opens on that picture.";
+const VOICE_OF_AUDIO_1 =
+  "The speaker's voice is the voice heard in Audio 1, with the same timbre, pitch, age and accent. Audio 1 is only a sample of that voice: never repeat its words.";
+
+const firstSegment = (job: VideoJob) => job.segments?.[0] as NonNullable<VideoJob["segments"]>[0];
+
+describe("the speaking prompt names the inputs the way each model reads them", () => {
+  it("Wan and MiniMax keep the prompt they were tuned on", () => {
+    const job = plannedJob();
+    for (const id of ["wan-3", "minimax-h3-max"]) {
+      const prompt = segmentPrompt(job, firstSegment(job), videoModel(id));
+      expect(prompt).toContain(OPENS_ON_IMAGE_1);
+      expect(prompt).toContain(VOICE_OF_AUDIO_1);
+    }
+  });
+
+  it("Seedance and Vidu read their own reference names", () => {
+    const job = plannedJob();
+    const seedance = segmentPrompt(job, firstSegment(job), videoModel("seedance-2-5"));
+    expect(seedance).toContain("@Image1");
+    expect(seedance).toContain("@Audio1");
+    expect(seedance).not.toContain("Image 1");
+    const vidu = segmentPrompt(job, firstSegment(job), videoModel("vidu-q4"));
+    expect(vidu).toContain("[@reference_image_1]");
+    expect(vidu).toContain("[reference_audio_1]");
+  });
+});
+
+describe("a prompt too long for the chosen model", () => {
+  it("moves on to the next model and remembers why", () => {
+    const job = { ...plannedJob(), models: { ...AUTO_MODELS, motion: "kling-2-5-turbo" as const } };
+    const long = "x".repeat(3000);
+    const shot = { ...(job.shots[MOVING] as VideoJob["shots"][number]), note: long };
+    const attempt = motionAttempt(job, shot);
+    expect(attempt.longPrompt).toEqual(["kling-2-5-turbo"]);
+    expect(attempt.model?.id).toBe("wan-3");
+  });
+});
+
+describe("a speaking line that the chosen model refused", () => {
+  it("goes to Wan, then MiniMax, and fails after that", () => {
+    const job = { ...plannedJob(), models: { ...AUTO_MODELS, speech: "seedance-2-5" as const } };
+    const segment = firstSegment(job);
+    expect(speechAttempt(job, segment).model?.id).toBe("seedance-2-5");
+    const once = { ...segment, rejectedModels: ["seedance-2-5"] };
+    expect(speechAttempt(job, once).model?.id).toBe("wan-3");
+    const all = { ...segment, rejectedModels: ["seedance-2-5", "wan-3", "minimax-h3-max"] };
+    expect(speechAttempt(job, all).model).toBeNull();
+  });
+
+  it("Thử lại starts the line again with a clean slate", () => {
+    const job = running(withStills(plannedJob()));
+    const failed = {
+      ...job,
+      segments: job.segments?.map((s, i) =>
+        i === 0
+          ? {
+              ...s,
+              state: "failed" as const,
+              error: "x",
+              rejectedModels: ["wan-3", "minimax-h3-max"],
+              atLeastSec: 30,
+            }
+          : s,
+      ),
+    };
+    const index = firstSegment(failed).shots[0] as number;
+    const again = firstSegment(retryShot(failed, index, NOW));
+    expect(again.state).toBe("queued");
+    expect(again.rejectedModels).toBeUndefined();
+    expect(again.atLeastSec).toBeUndefined();
+    const onSeedance = firstSegment(retryShot(failed, index, NOW, undefined, "seedance-2-5"));
+    expect(speechChoice(failed, onSeedance)).toBe("seedance-2-5");
+    expect(() => retryShot(failed, index, NOW, undefined, "veo-3-1")).toThrow();
+  });
+});
+
+describe("jobs saved with one video model", () => {
+  it("make both speaking and moving shots on that model, and drop unknown models", () => {
+    const saved = {
+      ...JSON.parse(JSON.stringify(plannedJob())),
+      version: 3,
+      models: { image: "gpt-image", video: "minimax-h3-max" },
+      ownModels: { video: "minimax-h3-max", image: "retired-model" },
+    };
+    const job = migrateJob(saved);
+    expect(job.models).toEqual({
+      image: "gpt-image",
+      speech: "minimax-h3-max",
+      motion: "minimax-h3-max",
+      sound: "sound-effects-v3",
+    });
+    expect(job.ownModels).toEqual({ speech: "minimax-h3-max", motion: "minimax-h3-max" });
+  });
+});
+
+const done = (): VideoJob =>
+  withInUsePaid({
+    ...finished(),
+    shots: finished().shots.map((s) =>
+      s.index === MOVING ? { ...s, clipSec: 1, requestId: "r1" } : s,
+    ),
+  });
+
+describe("redoing one scene on another model", () => {
+  it("prices the redo on that model and makes the scene with it, leaving the video's models", () => {
+    const job = done();
+    const onVeo = [{ op: "redo_shot" as const, shot: MOVING, model: "veo-3-1" }];
+    expect(fixPriceUsd(job, onVeo, NOW)).toBeCloseTo(motionUsd(videoModel("veo-3-1"), 1));
+    const fixed = applyFix(job, onVeo, NOW);
+    const shot = fixed.shots[MOVING] as VideoJob["shots"][number];
+    expect(shotModelId(fixed, shot)).toBe("veo-3-1");
+    expect(shotEstimateUsd(fixed, shot)).toBeCloseTo(motionUsd(videoModel("veo-3-1"), 1));
+    expect(fixed.models).toEqual(job.models);
+  });
+
+  it("redraws a picture on another picture model", () => {
+    const job = done();
+    const frame = job.frames.find((f) => f.source === "generated") ?? job.frames[0];
+    const fixed = applyFix(
+      job,
+      [{ op: "redo_still", frame: frame?.id as string, model: "flux-3" }],
+      NOW,
+    );
+    const redone = fixed.frames.find((f) => f.id === frame?.id);
+    expect(redone && frameModelId(fixed, redone)).toBe("flux-3");
+  });
+
+  it("refuses a model that cannot make that kind of scene", () => {
+    const wrong = [{ op: "redo_shot" as const, shot: MOVING, model: "gpt-image" }];
+    expect(() => applyFix(done(), wrong, NOW)).toThrow(FixError);
+  });
+});
+
+describe("the models a finished video used", () => {
+  it("lists each kind once, with every model that made part of it", () => {
+    const job = done();
+    const mixed = {
+      ...job,
+      shots: job.shots.map((s) => (s.index === MOVING ? { ...s, model: "veo-3-1" } : s)),
+    };
+    const used = usedModels(mixed);
+    expect(used.find((u) => u.kind === "motion")?.names).toEqual(["Veo 3.1"]);
+    expect(used.find((u) => u.kind === "speech")?.names).toEqual(["Wan 3.0"]);
+    expect(used.map((u) => u.kind)).not.toContain("sound");
+  });
+});
+
+describe("work shared between videos of a series", () => {
+  it("is only taken from a video that makes it on the same model", () => {
+    const material = (job: VideoJob, id: string): VideoJob => ({
+      ...job,
+      status: "running",
+      seriesId: "s",
+      frames: job.frames.map((f, i) => (i === 0 ? { ...f, material: "m1", fresh: false } : f)),
+      ...(id === "b" ? { scriptId: "b" } : {}),
+    });
+    const a = material(running(plannedJob()), "a");
+    const b = material(running(plannedJob()), "b");
+    const frame = a.frames[0] as VideoJob["frames"][number];
+    expect(sharedPicture(a, frame, [a, b])).not.toBe("no");
+    const other = { ...b, models: { ...AUTO_MODELS, image: "flux-3" as const } };
+    expect(sharedPicture(a, frame, [a, other])).toBe("no");
+  });
+});

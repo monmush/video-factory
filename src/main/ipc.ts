@@ -1,6 +1,7 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import type { ActivityEvent } from "../shared/activity";
+import { anotherTakeModels } from "../shared/copy-job";
 import {
   type ClaudeTerminalAction,
   type IpcChannel,
@@ -16,7 +17,7 @@ import { isPictureModelId, isPictureShape } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { usageData } from "../shared/usage-stats";
-import { isVideoModelId } from "../shared/video-models";
+import { isRoleModelId } from "../shared/video-models";
 import {
   cleanSpoken,
   DEFAULT_VOICE_MODEL,
@@ -506,8 +507,14 @@ export function registerIpc() {
   });
   handle("video:stop", ({ sessionId, scriptId }) => video.stop(sessionId, scriptId));
   handle("video:stop-all", ({ sessionId }) => video.stopAll(sessionId));
-  handle("video:retry-shot", ({ sessionId, scriptId, shot, note }) =>
-    video.retryShot(sessionId, scriptId, shot, typeof note === "string" ? note : undefined),
+  handle("video:retry-shot", ({ sessionId, scriptId, shot, note, model }) =>
+    video.retryShot(
+      sessionId,
+      scriptId,
+      shot,
+      typeof note === "string" ? note : undefined,
+      model === undefined ? undefined : String(model),
+    ),
   );
   handle("video:fix", ({ sessionId, scriptId, changes }) =>
     video.fix(sessionId, scriptId, changes),
@@ -527,9 +534,9 @@ export function registerIpc() {
   handle("video:models", ({ sessionId, scriptId, kind, id }) =>
     video.pickModel(sessionId, scriptId, kind, id),
   );
-  handle("video:another", async ({ sessionId, scriptId, video: model }) => {
-    if (!isVideoModelId(model)) throw new Error("Không tìm thấy mô hình này");
-    const { image } = await video.modelsOfStartedVideo(sessionId, scriptId);
+  handle("video:another", async ({ sessionId, scriptId, speech }) => {
+    if (!isRoleModelId("speech", speech)) throw new Error("Không tìm thấy mô hình này");
+    const used = await video.modelsOfStartedVideo(sessionId, scriptId);
     const copies = await board.duplicate(sessionId, [scriptId]);
     const copyId = copies[0]?.copyId;
     if (!copyId) throw new Error("Không tìm thấy kịch bản");
@@ -539,7 +546,7 @@ export function registerIpc() {
       await board.remove(sessionId, [copyId]);
       throw error;
     }
-    await video.carryToCopy(sessionId, scriptId, copyId, { image, video: model });
+    await video.carryToCopy(sessionId, scriptId, copyId, anotherTakeModels(used, speech));
     await approveSession(sessionId, [copyId]);
     return copyId;
   });

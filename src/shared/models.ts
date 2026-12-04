@@ -1,78 +1,149 @@
-import { DEFAULT_IMAGE_MODEL, isImageModelId, MODELS } from "./image-models";
-import type { AngleModel } from "./ipc";
-import { AUTO_VIDEO_MODEL, isVideoModelId, VIDEO_MODELS, type VideoModelId } from "./video-models";
+import { formatSmallCost } from "./credits";
+import {
+  DEFAULT_IMAGE_MODEL,
+  type ImageModelId,
+  imageModel,
+  isImageModelId,
+  VIDEO_IMAGE_MODELS,
+} from "./image-models";
+import {
+  AUTO_SOUND_MODEL,
+  isSoundModelId,
+  SOUND_MODELS,
+  type SoundModelId,
+  soundModel,
+} from "./sound-models";
+import {
+  AUTO_VIDEO_MODEL,
+  isRoleModelId,
+  roleModels,
+  unitUsdPerSec,
+  type VideoModelId,
+  type VideoRole,
+  videoModel,
+} from "./video-models";
 
-export type ImageModelId = AngleModel;
-
-export interface SeriesModels {
-  image?: ImageModelId;
-  video?: VideoModelId;
-}
+export type { ImageModelId } from "./image-models";
 
 export interface JobModels {
   image: ImageModelId;
-  video: VideoModelId;
+  speech: VideoModelId;
+  motion: VideoModelId;
+  sound: SoundModelId;
 }
+
+export type SeriesModels = Partial<JobModels>;
 
 export type ModelKind = keyof JobModels;
 
-export const AUTO_MODELS: JobModels = { image: DEFAULT_IMAGE_MODEL, video: AUTO_VIDEO_MODEL };
+export const MODEL_KIND_ORDER: readonly ModelKind[] = ["image", "speech", "motion", "sound"];
+
+export const AUTO_MODELS: JobModels = {
+  image: DEFAULT_IMAGE_MODEL,
+  speech: AUTO_VIDEO_MODEL,
+  motion: AUTO_VIDEO_MODEL,
+  sound: AUTO_SOUND_MODEL,
+};
 
 export interface ModelChoice {
   id: string;
   name: string;
 }
 
-export const MODEL_KINDS: readonly { kind: ModelKind; label: string; models: ModelChoice[] }[] = [
-  {
-    kind: "image",
-    label: "Hình ảnh",
-    models: Object.entries(MODELS).map(([id, m]) => ({ id, name: m.name })),
-  },
-  {
-    kind: "video",
-    label: "Video",
-    models: VIDEO_MODELS.map((m) => ({ id: m.id, name: m.name })),
-  },
-];
+export const KIND_LABEL: Record<ModelKind, string> = {
+  image: "Hình ảnh",
+  speech: "Video nhân vật nói",
+  motion: "Video cảnh quay",
+  sound: "Hiệu ứng âm thanh",
+};
 
-export const isModel = (kind: ModelKind, id: unknown) =>
-  kind === "image" ? isImageModelId(id) : isVideoModelId(id);
+const videoChoices = (role: VideoRole): ModelChoice[] =>
+  roleModels(role).map((m) => ({ id: m.id, name: m.name }));
 
-export function seriesModels(raw: unknown): SeriesModels | undefined {
-  const given = (raw ?? {}) as Record<string, unknown>;
-  const picked: SeriesModels = {
-    ...(isImageModelId(given.image) ? { image: given.image } : {}),
-    ...(isVideoModelId(given.video) ? { video: given.video } : {}),
-  };
-  return Object.keys(picked).length ? picked : undefined;
+const CHOICES: Record<ModelKind, ModelChoice[]> = {
+  image: Object.entries(VIDEO_IMAGE_MODELS).map(([id, m]) => ({ id, name: m.name })),
+  speech: videoChoices("speech"),
+  motion: videoChoices("motion"),
+  sound: SOUND_MODELS.map((m) => ({ id: m.id, name: m.name })),
+};
+
+export const MODEL_KINDS: readonly { kind: ModelKind; label: string; models: ModelChoice[] }[] =
+  MODEL_KIND_ORDER.map((kind) => ({ kind, label: KIND_LABEL[kind], models: CHOICES[kind] }));
+
+export const isModel = (kind: ModelKind, id: unknown): boolean =>
+  kind === "image"
+    ? isImageModelId(id)
+    : kind === "sound"
+      ? isSoundModelId(id)
+      : isRoleModelId(kind, id);
+
+export const isModelKind = (kind: unknown): kind is ModelKind =>
+  typeof kind === "string" && (MODEL_KIND_ORDER as readonly string[]).includes(kind);
+
+function picked(given: Record<string, unknown>): SeriesModels {
+  const out: Record<string, unknown> = {};
+  for (const kind of MODEL_KIND_ORDER) if (isModel(kind, given[kind])) out[kind] = given[kind];
+  return out as SeriesModels;
 }
 
-export const resolvedModels = (picked?: SeriesModels): JobModels => ({
-  image: picked?.image ?? AUTO_MODELS.image,
-  video: picked?.video ?? AUTO_MODELS.video,
+export function withVideoSplit(raw: unknown): Record<string, unknown> {
+  const { video, ...given } = (raw ?? {}) as Record<string, unknown>;
+  if (video === undefined) return given;
+  return { speech: video, motion: video, ...given };
+}
+
+export function seriesModels(raw: unknown): SeriesModels | undefined {
+  const chosen = picked(withVideoSplit(raw));
+  return Object.keys(chosen).length ? chosen : undefined;
+}
+
+export const resolvedModels = (chosen?: SeriesModels): JobModels => ({
+  image: chosen?.image ?? AUTO_MODELS.image,
+  speech: chosen?.speech ?? AUTO_MODELS.speech,
+  motion: chosen?.motion ?? AUTO_MODELS.motion,
+  sound: chosen?.sound ?? AUTO_MODELS.sound,
 });
 
 export const ownOrSeriesModels = (series?: SeriesModels, own?: SeriesModels): JobModels =>
   resolvedModels({ ...series, ...own });
 
+export const sameModels = (a: JobModels | undefined, b: JobModels) =>
+  MODEL_KIND_ORDER.every((kind) => a?.[kind] === b[kind]);
+
 export const modelName = (kind: ModelKind, id: string): string =>
-  MODEL_KINDS.find((k) => k.kind === kind)?.models.find((m) => m.id === id)?.name ?? id;
+  CHOICES[kind].find((m) => m.id === id)?.name ?? id;
 
 export const AUTO_LABEL = "Tự động";
 
-export function pickedLabel(picked?: SeriesModels): string {
-  const names = (["video", "image"] as const).flatMap((kind) => {
-    const id = picked?.[kind];
+export function pickedLabel(chosen?: SeriesModels): string {
+  const names = MODEL_KIND_ORDER.flatMap((kind) => {
+    const id = chosen?.[kind];
     return id && isModel(kind, id) ? [modelName(kind, id)] : [];
   });
-  return names.length ? names.join(" · ") : AUTO_LABEL;
+  const [first] = names;
+  if (!first) return AUTO_LABEL;
+  return names.length > 1 ? `${first} +${names.length - 1}` : first;
 }
 
-export const modelsLabel = (models: JobModels): string =>
-  `${modelName("video", models.video)} · ${modelName("image", models.image)}`;
+export function modelsLabel(models: JobModels): string {
+  const speech = modelName("speech", models.speech);
+  const motion = models.motion === models.speech ? [] : [modelName("motion", models.motion)];
+  return [speech, ...motion, modelName("image", models.image)].join(" · ");
+}
 
-export function withModel(picked: SeriesModels | undefined, kind: ModelKind, id: string | null) {
-  const { [kind]: _, ...rest } = picked ?? {};
+export function withModel(chosen: SeriesModels | undefined, kind: ModelKind, id: string | null) {
+  const { [kind]: _, ...rest } = chosen ?? {};
   return seriesModels(id && isModel(kind, id) ? { ...rest, [kind]: id } : rest) ?? {};
+}
+
+export function unitPriceLabel(kind: ModelKind, id: string): string {
+  if (kind === "image") return `~${formatSmallCost(imageModel(id).fallbackUsd)}/ảnh`;
+  if (kind === "sound") {
+    const model = soundModel(id);
+    const mark = model.priceVerified ? "" : "~";
+    return "usdPerClip" in model.price
+      ? `${mark}${formatSmallCost(model.price.usdPerClip)}/đoạn`
+      : `${mark}${formatSmallCost(model.price.usdPerSec)}/giây`;
+  }
+  return `~${formatSmallCost(unitUsdPerSec(videoModel(id), kind))}/giây`;
 }

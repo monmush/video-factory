@@ -1,4 +1,9 @@
-import { listUnitPriceUsd, type ResultCost, resultCost } from "../shared/cost/rates";
+import {
+  billedUnitsTrusted,
+  listUnitPriceUsd,
+  type ResultCost,
+  resultCost,
+} from "../shared/cost/rates";
 import { isNetworkError } from "../shared/net-error";
 import { refreshMediaBalanceSoon } from "./balances";
 import {
@@ -93,7 +98,9 @@ async function costOf(
   calculatedUsd: number | null,
   billedUnits: number | null,
 ): Promise<ResultCost> {
-  if (billedUnits === null) return resultCost(calculatedUsd, null, null);
+  if (billedUnits === null || !billedUnitsTrusted(endpoint)) {
+    return resultCost(calculatedUsd, null, null);
+  }
   return resultCost(calculatedUsd, billedUnits, await unitPriceUsd(endpoint));
 }
 

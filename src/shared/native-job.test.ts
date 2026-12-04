@@ -119,13 +119,18 @@ describe("costs", () => {
     const job = placed(spoken(withStills(plannedJob())));
     const wide = job.shots[1] as VideoJob["shots"][number];
     expect(shotEstimateUsd(job, wide)).toBeCloseTo(motionUsd(videoModel("wan-3"), 1));
-    expect(motionUsd(videoModel("wan-3"), 1)).toBeCloseTo(2 * 0.05);
-    expect(motionUsd(videoModel("minimax-h3-max"), 3.2)).toBeCloseTo(4 * 0.0375);
+    expect(motionUsd(videoModel("wan-3"), 1)).toBeCloseTo(2 * 0.1);
+    expect(motionUsd(videoModel("minimax-h3-max"), 3.2)).toBeCloseTo(4 * 0.08);
   });
 
   it("follow the series' models", () => {
     const wan = plannedJob();
-    const h3 = plannedJob({ image: "nano-banana-pro", video: "minimax-h3-max" });
+    const h3 = plannedJob({
+      image: "nano-banana-pro",
+      speech: "minimax-h3-max",
+      motion: "minimax-h3-max",
+      sound: "sound-effects-v3",
+    });
     expect(costToPreviewUsd(h3)).toBeCloseTo(h3.frames.length * NANO_BANANA_STILL_USD);
     expect(costToFinishUsd(h3)).not.toBeCloseTo(costToFinishUsd(wan) ?? Number.NaN);
     expect(costToFinishUsd(followSeriesModels(wan, h3.models))).toBeCloseTo(
@@ -152,19 +157,24 @@ describe("costs", () => {
 });
 
 describe("the series' models are taken when the first paid request is sent", () => {
-  const h3 = { video: "minimax-h3-max" as const };
+  const h3 = { speech: "minimax-h3-max" as const, motion: "minimax-h3-max" as const };
 
   it("a video follows the series until then, and keeps its models after", () => {
     const job = plannedJob();
     expect(followSeriesModels(job, h3).models).toEqual({
       image: "gpt-image",
-      video: "minimax-h3-max",
+      speech: "minimax-h3-max",
+      motion: "minimax-h3-max",
+      sound: "sound-effects-v3",
     });
     expect(followSeriesModels(job, undefined)).toBe(job);
     const kept = keepModels(job, h3);
-    expect(kept).toMatchObject({ modelsKept: true, models: { video: "minimax-h3-max" } });
+    expect(kept).toMatchObject({
+      modelsKept: true,
+      models: { speech: "minimax-h3-max", motion: "minimax-h3-max" },
+    });
     expect(followSeriesModels(kept, undefined)).toBe(kept);
-    expect(keepModels(kept, { video: "wan-3" })).toBe(kept);
+    expect(keepModels(kept, { speech: "wan-3", motion: "wan-3" })).toBe(kept);
   });
 
   it("an old video made the old way never takes models", () => {
@@ -174,13 +184,27 @@ describe("the series' models are taken when the first paid request is sent", () 
   });
 
   it("a video with its own model ignores the series for that kind until it follows again", () => {
-    const own = withOwnModel(plannedJob(), "video", "minimax-h3-max", undefined);
-    const seriesPicksWan = followSeriesModels(own, { image: "nano-banana-pro", video: "wan-3" });
-    expect(seriesPicksWan.models).toEqual({ image: "nano-banana-pro", video: "minimax-h3-max" });
-    expect(keepModels(own, { video: "wan-3" }).models?.video).toBe("minimax-h3-max");
-    const followsAgain = withOwnModel(seriesPicksWan, "video", null, { video: "wan-3" });
+    const own = withOwnModel(plannedJob(), "speech", "minimax-h3-max", undefined);
+    const seriesPicksWan = followSeriesModels(own, {
+      image: "nano-banana-pro",
+      speech: "wan-3",
+      motion: "wan-3",
+    });
+    expect(seriesPicksWan.models).toEqual({
+      image: "nano-banana-pro",
+      speech: "minimax-h3-max",
+      motion: "wan-3",
+      sound: "sound-effects-v3",
+    });
+    expect(keepModels(own, { speech: "wan-3", motion: "wan-3" }).models?.speech).toBe(
+      "minimax-h3-max",
+    );
+    const followsAgain = withOwnModel(seriesPicksWan, "speech", null, {
+      speech: "wan-3",
+      motion: "wan-3",
+    });
     expect(followsAgain.ownModels).toBeUndefined();
-    expect(followsAgain.models?.video).toBe("wan-3");
+    expect(followsAgain.models?.speech).toBe("wan-3");
   });
 });
 

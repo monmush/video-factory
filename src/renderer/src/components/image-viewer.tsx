@@ -15,6 +15,7 @@ import { Button } from "./ui/button";
 export type ViewerImage = {
   url: string;
   label?: string;
+  note?: string;
   transparent?: boolean;
   origin?: () => HTMLElement | null;
 };
@@ -389,6 +390,15 @@ export function ImageViewer({
               </button>
             )}
           </div>
+
+          {current?.note && (
+            <p
+              className="shrink-0 pt-2 text-center text-xs text-muted-foreground app-no-drag"
+              style={fade}
+            >
+              {current.note}
+            </p>
+          )}
 
           {many && (
             <nav

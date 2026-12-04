@@ -27,7 +27,10 @@ import {
   type JobModels,
   type ModelKind,
   ownOrSeriesModels,
+  resolvedModels,
   type SeriesModels,
+  sameModels,
+  seriesModels,
   withModel,
 } from "./models";
 import { isNetworkError, MAX_BUSY_ANSWERS, providerBusy, retryDelayMs } from "./net-error";
@@ -48,6 +51,7 @@ import {
   soundWithdrawn,
   withAsks,
 } from "./sound";
+import { type SoundModel, soundModel } from "./sound-models";
 import {
   cutOffAskedAgainLonger,
   type JobSegment,
@@ -55,6 +59,7 @@ import {
   segmentAttemptFailed,
   segmentCutOff,
   segmentKept,
+  segmentModel,
   segmentOpen,
   segmentTriedAfresh,
   segmentWithdrawn,
@@ -62,7 +67,10 @@ import {
   withSegments,
 } from "./speech";
 import type { Tempo } from "./tempo";
-import { type VideoModel, videoModel } from "./video-models";
+import { isRoleModelId, motionModelToTry, type VideoModel, videoModel } from "./video-models";
+
+export const UNKNOWN_MODEL = "Không tìm thấy mô hình này";
+
 import {
   type JobVoice,
   voiceAttemptFailed,
@@ -106,6 +114,9 @@ export interface JobShot {
   start?: number;
   end?: number;
   state: ShotState;
+  pick?: string;
+  model?: string;
+  rejectedModels?: string[];
   requestId?: string;
   submittedAt?: string;
   sending?: string;
@@ -151,6 +162,8 @@ export interface JobFrame {
   cutouts?: number;
   cutoutCostUsd?: number;
   cutoutBilled?: boolean;
+  pick?: string;
+  model?: string;
   requestId?: string;
   submittedAt?: string;
   sending?: string;
@@ -171,7 +184,7 @@ export type JobPhase = "plan" | "voice" | "frames" | "speech" | "shots" | "assem
 
 export type TimedPhase = Exclude<JobPhase, "done">;
 
-export const JOB_VERSION = 3;
+export const JOB_VERSION = 4;
 
 export interface VideoJob {
   version: typeof JOB_VERSION;
@@ -420,11 +433,38 @@ export const frameDeps = (job: Pick<VideoJob, "live">, frame: JobFrame): string[
 
 export const modelsOf = (job: Pick<VideoJob, "models">): JobModels => job.models ?? AUTO_MODELS;
 
-export const videoModelOf = (job: Pick<VideoJob, "models">): VideoModel =>
-  videoModel(modelsOf(job).video);
+type ModelsOfJob = Pick<VideoJob, "models">;
 
-const sameModels = (a: JobModels | undefined, b: JobModels) =>
-  a?.image === b.image && a?.video === b.video;
+export const imageChoice = (job: ModelsOfJob, frame: Pick<JobFrame, "pick">) =>
+  frame.pick ?? modelsOf(job).image;
+
+export const frameModelId = (job: ModelsOfJob, frame: Pick<JobFrame, "pick" | "model">) =>
+  frame.model ?? imageChoice(job, frame);
+
+export const motionChoice = (job: ModelsOfJob, shot: Pick<JobShot, "pick">) =>
+  shot.pick ?? modelsOf(job).motion;
+
+export const shotModelOf = (
+  job: ModelsOfJob,
+  shot: Pick<JobShot, "pick" | "model" | "rejectedModels">,
+): VideoModel | null =>
+  shot.model
+    ? videoModel(shot.model)
+    : motionModelToTry(motionChoice(job, shot), shot.rejectedModels ?? []);
+
+export const shotModelId = (
+  job: ModelsOfJob,
+  shot: Pick<JobShot, "pick" | "model" | "rejectedModels">,
+): string => shotModelOf(job, shot)?.id ?? motionChoice(job, shot);
+
+export const speechChoice = (job: ModelsOfJob, seg: Pick<JobSegment, "pick">) =>
+  seg.pick ?? modelsOf(job).speech;
+
+export const segmentModelOf = (job: ModelsOfJob, seg: JobSegment): VideoModel | null =>
+  segmentModel(speechChoice(job, seg), seg);
+
+export const soundModelOf = (job: ModelsOfJob, sound?: Pick<JobSound, "model">): SoundModel =>
+  soundModel(sound?.model ?? modelsOf(job).sound);
 
 export function followSeriesModels(job: VideoJob, picked: SeriesModels | undefined): VideoJob {
   if (job.modelsKept || job.dubbed) return job;
@@ -674,11 +714,11 @@ const startedToPay = (job: Pick<VideoJob, "status" | "dialogue" | "charges">) =>
 function nativeJob(job: SavedJob): VideoJob {
   const video = LEVELS_THAT_SPOKE_WITH_MINIMAX.includes(job.level ?? "")
     ? "minimax-h3-max"
-    : AUTO_MODELS.video;
+    : AUTO_MODELS.speech;
   const kept = withoutOldModelFields(job);
   return {
     ...kept,
-    models: { image: AUTO_MODELS.image, video },
+    models: { ...AUTO_MODELS, speech: video, motion: video },
     ...(startedToPay(kept) ? { modelsKept: true as const } : {}),
   };
 }
@@ -738,25 +778,37 @@ function freshVideo(job: SavedJob): VideoJob {
   };
 }
 
+function toVersion4(job: VideoJob): VideoJob {
+  const { ownModels, ...rest } = job;
+  const own = seriesModels(ownModels);
+  return {
+    ...rest,
+    version: JOB_VERSION,
+    ...(job.models ? { models: resolvedModels(seriesModels(job.models)) } : {}),
+    ...(own ? { ownModels: own } : {}),
+  };
+}
+
 function migratedVersion(saved: SavedJob): VideoJob {
   if (saved.version === JOB_VERSION) return saved as VideoJob;
+  if (saved.version === 3) return toVersion4(saved as VideoJob);
   const job = saved.version === 2 ? saved : fromVersion1(saved);
   if (job.voiceMode === "native") return nativeJob(job);
   return job.final ? dubbedVideo(job) : freshVideo(job);
 }
 
-export const shotModel = (job: Pick<VideoJob, "models" | "dubbed">): string | undefined =>
-  job.dubbed ? undefined : modelsOf(job).video;
+export const shotMakerId = (job: Pick<VideoJob, "models" | "dubbed">, shot: JobShot) =>
+  job.dubbed ? undefined : shotModelId(job, shot);
 
 function withMishapsOfOldJobs(job: VideoJob): VideoJob {
   const at = job.updatedAt;
   return {
     ...job,
     frames: job.frames.map((f) =>
-      withMishapsFromCounters(f, (x) => frameMishapsFromCounters(x, at, modelsOf(job).image)),
+      withMishapsFromCounters(f, (x) => frameMishapsFromCounters(x, at, frameModelId(job, f))),
     ),
     shots: job.shots.map((s) =>
-      withMishapsFromCounters(s, (x) => shotMishapsFromCounters(x, at, shotModel(job))),
+      withMishapsFromCounters(s, (x) => shotMishapsFromCounters(x, at, shotMakerId(job, s))),
     ),
     ...(job.segments
       ? {
@@ -839,7 +891,7 @@ export function segmentHeard(
   const sent = job.segments?.find((s) => s.id === id);
   if (sent?.state !== "rendering" || sent.resultUrl !== resultUrl) return job;
   const next = cutOffAskedAgainLonger(sent, heard.cutOff)
-    ? segmentCutOff(sent, videoModelOf(job))
+    ? segmentCutOff(sent, speechChoice(job, sent))
     : segmentKept(sent, heard);
   return { ...job, segments: job.segments?.map((s) => (s.id === id ? next : s)) };
 }
@@ -847,23 +899,47 @@ export function segmentHeard(
 export const failedSegmentAt = (job: Pick<VideoJob, "segments">, index: number) =>
   (job.segments ?? []).find((s) => s.state === "failed" && segmentAnchor(s) === index);
 
-export function retryShot(job: VideoJob, index: number, now: string, note?: string): VideoJob {
+export const withPick = <T extends { pick?: string }>(item: T, pick?: string): T =>
+  pick ? { ...item, pick } : item;
+
+export function retryShot(
+  job: VideoJob,
+  index: number,
+  now: string,
+  note?: string,
+  model?: string,
+): VideoJob {
   const shot = job.shots[index];
   const segment = failedSegmentAt(job, index);
   if (shot?.state !== "failed" && !segment) return job;
-  const again = { state: "queued" as const, retried: false, error: undefined };
+  const again = {
+    state: "queued" as const,
+    retried: false,
+    error: undefined,
+    rejectedModels: undefined,
+    model: undefined,
+  };
   const remadeByModel = Boolean(segment) || Boolean(shot && madeByProvider(shot));
+  const role = segment ? "speech" : "motion";
+  if (model !== undefined && (!remadeByModel || !isRoleModelId(role, model))) {
+    throw new Error(UNKNOWN_MODEL);
+  }
   const shots = job.shots.map((s) => {
     if (s.index !== index) return s;
     const noted = remadeByModel ? withNote(s, note) : s;
-    return s.state === "failed" ? { ...noted, ...again } : noted;
+    const picked = !segment && madeByProvider(s) ? withPick(noted, model) : noted;
+    return s.state === "failed" ? { ...picked, ...again } : picked;
   });
   const active = job.status === "running" || job.status === "waiting";
   return {
     ...job,
     shots,
     ...(segment
-      ? { segments: job.segments?.map((s) => (s.id === segment.id ? segmentTriedAfresh(s) : s)) }
+      ? {
+          segments: job.segments?.map((s) =>
+            s.id === segment.id ? withPick(segmentTriedAfresh(s), model) : s,
+          ),
+        }
       : {}),
     status: active ? job.status : "waiting",
     error: undefined,
@@ -891,7 +967,7 @@ export function shotAttemptFailed(
   shot: JobShot,
   message: string,
 ): JobShot {
-  const next = { ...shotFailed(shot, message), endpoint: undefined };
+  const next = { ...shotFailed(shot, message), endpoint: undefined, model: undefined };
   if (next.state !== "failed" || !job.live || !shot.route || shot.fallback) return next;
   return { ...next, state: "queued", fallback: true, retried: false, error: undefined };
 }
@@ -905,7 +981,7 @@ function shotFailedWithMishap(
 ): JobShot {
   const next = shotAttemptFailed(job, shot, message);
   const kinds: MishapKind[] = next.fallback && !shot.fallback ? [kind, "still-instead"] : [kind];
-  return withMishaps(next, kinds, at, shotModel(job));
+  return withMishaps(next, kinds, at, shotMakerId(job, shot));
 }
 
 export const hasInput = (s: JobShot) => s.end !== undefined;
@@ -1145,6 +1221,7 @@ function frameAttemptFailed(
     resultUrl: undefined,
     sending: undefined,
     busyAnswers: undefined,
+    model: undefined,
   };
   if (!frame.retried) return { ...reset, retried: true, error: undefined };
   if (plannedFrame(job, frame)) {
@@ -1162,7 +1239,7 @@ function frameFailedWithMishap(
 ): JobFrame {
   const next = frameAttemptFailed(job, frame, message);
   const kinds: MishapKind[] = next.fallback && !frame.fallback ? [kind, "simpler"] : [kind];
-  return withMishaps(next, kinds, at, modelsOf(job).image);
+  return withMishaps(next, kinds, at, frameModelId(job, frame));
 }
 
 export type JobStep =
@@ -1229,6 +1306,7 @@ const notSent = {
   sending: undefined,
   busyAnswers: undefined,
   endpoint: undefined,
+  model: undefined,
 };
 
 export function requestWithdrawn(job: VideoJob, step: JobStep, requestId: string): VideoJob {

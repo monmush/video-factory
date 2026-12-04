@@ -1,9 +1,12 @@
 import { PACKED_NO_FIX } from "./archive";
-import { costToFinishUsd } from "./cost/estimate";
+import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import { withoutCutMarks } from "./download";
+import { isModel, type ModelKind } from "./models";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
+import { segmentEstimateUsd } from "./speech";
 import {
   cutOf,
+  failedSegmentAt,
   frameFor,
   frameIdFor,
   hasInput,
@@ -12,14 +15,17 @@ import {
   type JobFrame,
   type JobShot,
   madeByProvider,
+  retryShot,
+  speechChoice,
   type VideoJob,
   withNote,
+  withPick,
   withSpeech,
 } from "./video-job";
 
 export type FixChange =
-  | { op: "redo_shot"; shot: number; visual?: string; note?: string }
-  | { op: "redo_still"; frame: string; note?: string }
+  | { op: "redo_shot"; shot: number; visual?: string; note?: string; model?: string }
+  | { op: "redo_still"; frame: string; note?: string; model?: string }
   | { op: "replace_line"; line: number; shots: PlannedShot[] };
 
 export const canFix = (job: VideoJob) =>
@@ -73,14 +79,18 @@ export const clearShot = (s: JobShot): JobShot => ({
   costBilled: undefined,
   reused: undefined,
   materialClip: undefined,
+  model: undefined,
+  rejectedModels: undefined,
+  endpoint: undefined,
   retried: false,
   failures: 0,
   mishaps: [],
   error: undefined,
 });
 
-const clearFrame = (f: JobFrame, note?: string): JobFrame => ({
-  ...withNote(f, note),
+const clearFrame = (f: JobFrame, note?: string, model?: string): JobFrame => ({
+  ...withPick(withNote(f, note), model),
+  model: undefined,
   file: undefined,
   plate: undefined,
   source: undefined,
@@ -158,9 +168,9 @@ export const speechFixRefused = (job: VideoJob, change: FixChange) =>
 function applyChange(job: VideoJob, change: FixChange): VideoJob {
   switch (change.op) {
     case "redo_shot":
-      return redoShot(job, change.shot, change.visual, change.note);
+      return redoShot(job, change.shot, change.visual, change.note, change.model);
     case "redo_still":
-      return redoStill(job, change.frame, change.note);
+      return redoStill(job, change.frame, change.note, change.model);
     case "replace_line":
       return replaceLine(job, change.line, change.shots);
   }
@@ -172,17 +182,31 @@ function shotAt(job: VideoJob, index: number): JobShot {
   return shot;
 }
 
-function redoShot(job: VideoJob, index: number, visual?: string, note?: string): VideoJob {
+const UNKNOWN_MODEL = "Không tìm thấy mô hình này";
+
+function checkedModel(kind: ModelKind, model: string | undefined): string | undefined {
+  if (model !== undefined && !isModel(kind, model)) throw new FixError(UNKNOWN_MODEL);
+  return model;
+}
+
+function redoShot(
+  job: VideoJob,
+  index: number,
+  visual?: string,
+  note?: string,
+  model?: string,
+): VideoJob {
   const shot = shotAt(job, index);
   const withVisual = (s: JobShot) =>
     s.index === index && visual?.trim() ? { ...s, visual: visual.trim() } : s;
   if (madeByProvider(shot)) {
+    const pick = checkedModel("motion", model);
     const frame = frameFor(job, shot);
     return {
       ...job,
       frames: job.frames.map((f) => (f.id === frame?.id && shot.reused ? freshFrame(f) : f)),
       shots: job.shots.map((s) =>
-        s.index === index ? clearShot(withNote(withVisual(s), note)) : s,
+        s.index === index ? clearShot(withPick(withNote(withVisual(s), note), pick)) : s,
       ),
     };
   }
@@ -190,24 +214,26 @@ function redoShot(job: VideoJob, index: number, visual?: string, note?: string):
   if (!frame || !isGenerated(job, frame)) {
     throw new FixError(`Cảnh ${index + 1} dùng ảnh gốc của sản phẩm nên không tạo lại được`);
   }
+  const pick = checkedModel("image", model);
   return {
     ...job,
-    frames: job.frames.map((f) => (f.id === frame.id ? clearFrame(f, note) : f)),
+    frames: job.frames.map((f) => (f.id === frame.id ? clearFrame(f, note, pick) : f)),
     shots: job.shots.map((s) =>
       frameIdFor(s) === frame.id ? clearShot(withVisual(s)) : withVisual(s),
     ),
   };
 }
 
-function redoStill(job: VideoJob, frameId: string, note?: string): VideoJob {
+function redoStill(job: VideoJob, frameId: string, note?: string, model?: string): VideoJob {
   const frame = job.frames.find((f) => f.id === frameId);
   if (!frame) throw new FixError("Không tìm thấy khung hình này");
   if (!isGenerated(job, frame)) {
     throw new FixError("Khung hình này là ảnh gốc nên không tạo lại được");
   }
+  const pick = checkedModel("image", model);
   return {
     ...job,
-    frames: job.frames.map((f) => (f.id === frameId ? clearFrame(f, note) : f)),
+    frames: job.frames.map((f) => (f.id === frameId ? clearFrame(f, note, pick) : f)),
     shots: job.shots.map((s) => (frameIdFor(s) === frameId ? clearShot(s) : s)),
   };
 }
@@ -410,4 +436,13 @@ export function restorePrevious(job: VideoJob, now: string): VideoJob {
     error: undefined,
     assembleProgress: undefined,
   };
+}
+
+export function retryPriceUsd(job: VideoJob, index: number, model?: string): number | null {
+  const next = retryShot(job, index, new Date().toISOString(), undefined, model);
+  const segment = failedSegmentAt(job, index);
+  const retried = segment && next.segments?.find((s) => s.id === segment.id);
+  if (retried) return segmentEstimateUsd(speechChoice(next, retried), retried);
+  const shot = next.shots[index];
+  return shot && madeByProvider(shot) ? shotEstimateUsd(next, shot) : null;
 }

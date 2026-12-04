@@ -1,5 +1,3 @@
-import { SOUND_EFFECT_USD_PER_SEC } from "./cost/rates";
-
 export type SoundRole = "ambience" | "spot";
 
 export interface SoundCue {
@@ -29,6 +27,7 @@ export interface JobSound extends SoundAsk {
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;
+  model?: string;
   attempts: number;
   dropped?: boolean;
   error?: string;
@@ -46,7 +45,6 @@ export type AudioLayer =
 
 export interface SoundSource<Id extends string = string> {
   id: Id;
-  usdPerSec: number;
   asks: (cues: readonly SoundCue[]) => SoundAsk[];
   layers: (cues: readonly SoundCue[], sounds: readonly JobSound[]) => AudioLayer[];
 }
@@ -60,7 +58,6 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const generatedEffects: SoundSource<"generated-effects"> = {
   id: "generated-effects",
-  usdPerSec: SOUND_EFFECT_USD_PER_SEC,
   asks: (cues) =>
     cues.map((c) => ({
       id: c.id,
@@ -153,9 +150,6 @@ export function soundCues(
   }
   return cues;
 }
-
-export const asksUsd = (source: SoundSource, asks: readonly Pick<SoundAsk, "seconds">[]) =>
-  asks.reduce((n, a) => n + a.seconds * source.usdPerSec, 0);
 
 export function withAsks(
   sounds: readonly JobSound[] | undefined,

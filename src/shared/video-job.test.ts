@@ -46,7 +46,7 @@ describe("a new job", () => {
       title: "T",
       lines: [line("a", "Một"), line(null, "Không ai"), line("b", " "), line("b", "Hai ")],
       useEnvironment: true,
-      models: { image: "gpt-image", video: "wan-3" },
+      models: { image: "gpt-image", speech: "wan-3", motion: "wan-3", sound: "sound-effects-v3" },
       now: NOW,
     });
     expect(j.lines.map((l) => [l.characterId, l.text])).toEqual([
@@ -145,7 +145,7 @@ describe("next actions and resume", () => {
         title: "T",
         lines: [line("a", "Một")],
         useEnvironment: true,
-        models: { image: "gpt-image", video: "wan-3" },
+        models: { image: "gpt-image", speech: "wan-3", motion: "wan-3", sound: "sound-effects-v3" },
         now: NOW,
       }),
       status: "running",
@@ -221,14 +221,14 @@ describe("jobs saved before there was one way of making videos", () => {
     const fast = migrateJob(savedV2(paid, { voiceMode: "native", level: "fast", model: "x" }));
     expect(fast).toMatchObject({
       version: JOB_VERSION,
-      models: { image: "gpt-image", video: "minimax-h3-max" },
+      models: { image: "gpt-image", speech: "minimax-h3-max", motion: "minimax-h3-max" },
       modelsKept: true,
     });
     expect(fast).not.toHaveProperty("voiceMode");
     expect(fast).not.toHaveProperty("level");
     expect(jobPhase(fast)).toBe("shots");
     const high = migrateJob(savedV2(paid, { voiceMode: "native", level: "high" }));
-    expect(high.models?.video).toBe("wan-3");
+    expect(high.models?.speech).toBe("wan-3");
     const waiting = migrateJob(savedV2(plannedJob(), { voiceMode: "native", level: "balanced" }));
     expect(waiting.modelsKept).toBeUndefined();
     expect(waiting.plan).toBeDefined();

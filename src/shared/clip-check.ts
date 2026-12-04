@@ -1,6 +1,6 @@
 import { withMishaps } from "./mishaps";
 import { type JobSegment, wantedSec } from "./speech";
-import { type JobShot, shotModel, type VideoJob, videoModelOf } from "./video-job";
+import { type JobShot, shotMakerId, speechChoice, type VideoJob } from "./video-job";
 import { speechModelToTry } from "./video-models";
 
 export const MAX_AUTO_REDOS_PER_SHOT = 2;
@@ -49,7 +49,7 @@ export function rejectClip(
   if (sent?.state !== "rendering" || sent.resultUrl !== resultUrl) return job;
   const redo = mayRedoAutomatically(job, sent);
   const discarded: JobShot = {
-    ...withMishaps(sent, ["lettering"], at, shotModel(job)),
+    ...withMishaps(sent, ["lettering"], at, shotMakerId(job, sent)),
     requestId: undefined,
     submittedAt: undefined,
     sending: undefined,
@@ -94,7 +94,7 @@ export function rejectSegmentClip(
     rejectedModels,
   };
   const modelLeft =
-    speechModelToTry(videoModelOf(job).id, rejectedModels, wantedSec(judged)) !== null;
+    speechModelToTry(speechChoice(job, judged), rejectedModels, wantedSec(judged)) !== null;
   const redo = mayRedoSegment(job, sent) && modelLeft;
   const discarded: JobSegment = {
     ...judged,

@@ -139,6 +139,7 @@ export function reconcileJob(job: VideoJob, open: readonly RequestRecord[]): Rec
       requestId: record.requestId,
       submittedAt: record.at,
       ...(planned ? { endpoint: record.endpoint } : {}),
+      ...(record.model ? { model: record.model } : {}),
     };
   });
 
@@ -158,6 +159,7 @@ export function reconcileJob(job: VideoJob, open: readonly RequestRecord[]): Rec
       requestId: record.requestId,
       submittedAt: record.at,
       endpoint: record.endpoint,
+      ...(record.model ? { model: record.model } : {}),
     };
   });
 
@@ -171,7 +173,12 @@ export function reconcileJob(job: VideoJob, open: readonly RequestRecord[]): Rec
     );
     if (!record?.endpoint) return rest;
     attached.push(`sound ${s.id} ← ${record.requestId}`);
-    return { ...rest, requestId: record.requestId, submittedAt: record.at };
+    return {
+      ...rest,
+      requestId: record.requestId,
+      submittedAt: record.at,
+      ...(record.model ? { model: record.model } : {}),
+    };
   });
 
   const segments = job.segments?.map((s): JobSegment => {

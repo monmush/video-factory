@@ -8,7 +8,7 @@ type Outcome = "made" | "making" | "failed";
 const REDRAWN_KINDS: readonly MishapKind[] = ["lettering", "packaging", "people", "gaze"];
 const NOTHING_REDONE_KINDS: readonly MishapKind[] = ["still-instead", "simpler", "cut-kept"];
 
-const MODEL_KIND: Record<Made, ModelKind> = { still: "image", clip: "video" };
+const MODEL_KIND: Record<Made, ModelKind> = { still: "image", clip: "motion" };
 
 function who(made: Made, model: string | undefined): string {
   const name = model ? modelName(MODEL_KIND[made], model) : undefined;
@@ -35,6 +35,10 @@ function cause(kind: MishapKind, made: Made, model: string | undefined): string 
       return `${by} không nói lời thoại`;
     case "too-long":
       return `Câu thoại dài hơn mức ${by} nói được`;
+    case "long-prompt":
+      return `Mô tả cảnh dài hơn mức ${by} nhận được`;
+    case "voice-short":
+      return `Mẫu giọng ngắn hơn mức ${by} nhận được`;
     case "refused":
       return `${by} từ chối tạo ${thing} này`;
     case "error":

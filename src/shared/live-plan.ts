@@ -342,11 +342,14 @@ function textsIn(value: unknown): string[] {
 
 export const DURATION_FIELDS = ["duration", "duration_seconds", "seconds", "num_seconds"];
 
+export const secondsIn = (value: unknown): number =>
+  typeof value === "string" ? Number.parseFloat(value) : Number(value);
+
 function requestedSeconds(schema: ModelSchema, input: Input): number | undefined {
   for (const name of DURATION_FIELDS) {
     const param = schema.params.find((p) => p.name === name);
     if (!param) continue;
-    const value = Number(input[name] ?? param.default);
+    const value = secondsIn(input[name] ?? param.default);
     if (Number.isFinite(value) && value > 0) return value;
   }
   return undefined;
@@ -715,17 +718,17 @@ export function fitDuration(
 ): { input: Input; seconds: number | undefined } {
   const param = schema?.params.find((p) => DURATION_FIELDS.includes(p.name));
   if (!schema || !param) return { input, seconds: undefined };
-  const asked = Number(input[param.name] ?? param.default);
+  const asked = secondsIn(input[param.name] ?? param.default);
   if (param.enum?.length) {
     const values = param.enum
-      .map(Number)
+      .map(secondsIn)
       .filter(Number.isFinite)
       .sort((a, b) => a - b);
     const pick =
       values.find((v) => v + 1e-9 >= Math.max(seconds, Number.isFinite(asked) ? asked : 0)) ??
       values.at(-1);
     if (pick === undefined) return { input, seconds: undefined };
-    const raw = param.enum.find((v) => Number(v) === pick) as string | number;
+    const raw = param.enum.find((v) => secondsIn(v) === pick) as string | number;
     return { input: { ...input, [param.name]: raw }, seconds: pick };
   }
   const whole = /int/i.test(param.type);

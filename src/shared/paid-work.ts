@@ -1,9 +1,9 @@
-import { frameUsd, inFlightUsd, shotEstimateUsd } from "./cost/estimate";
+import { frameUsd, inFlightUsd, shotEstimateUsd, soundAskUsd } from "./cost/estimate";
 import { VOICE_SAMPLE_USD } from "./cost/rates";
 import { formatCost } from "./credits";
-import { asksUsd, soundInFlight } from "./sound";
+import { soundInFlight } from "./sound";
 import { segmentEstimateUsd } from "./speech";
-import { actionKey, type JobStep, jobSoundSource, type VideoJob, videoModelOf } from "./video-job";
+import { actionKey, type JobStep, speechChoice, type VideoJob } from "./video-job";
 import { voiceInFlight } from "./voice-step";
 
 export interface PaidWork {
@@ -39,7 +39,7 @@ export const sentRequests = (job: VideoJob): SentRequest[] => [
   ...sent(
     job.frames.filter((f) => !f.file),
     (f) => ({ frame: f.id }),
-    () => frameUsd(job),
+    (f) => frameUsd(job, f),
   ),
   ...sent(
     job.shots.filter((s) => s.state === "rendering"),
@@ -49,12 +49,12 @@ export const sentRequests = (job: VideoJob): SentRequest[] => [
   ...sent(
     (job.segments ?? []).filter((s) => s.state === "rendering"),
     (s) => ({ segment: s.id }),
-    (s) => segmentEstimateUsd(videoModelOf(job), s),
+    (s) => segmentEstimateUsd(speechChoice(job, s), s),
   ),
   ...sent(
     (job.sounds ?? []).filter(soundInFlight),
     (s) => ({ sound: s.id }),
-    (s) => asksUsd(jobSoundSource(job), [s]),
+    (s) => soundAskUsd(job, s),
   ),
   ...sent(
     (job.voices ?? []).filter(voiceInFlight),

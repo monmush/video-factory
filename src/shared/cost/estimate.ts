@@ -1,9 +1,11 @@
 import { imageModel } from "../image-models";
 import { ROUTE_LABEL, type Route } from "../live-plan";
 import { stagedWithoutPlace } from "../series-place";
-import { asksUsd, type JobSound, type SoundAsk, soundInFlight, soundToSend } from "../sound";
+import { type JobSound, type SoundAsk, soundInFlight, soundToSend } from "../sound";
+import { soundUsd } from "../sound-models";
 import {
   frameFor,
+  frameModelId,
   isGenerated,
   type JobFrame,
   type JobShot,
@@ -11,9 +13,9 @@ import {
   jobSoundSource,
   liveSeconds,
   madeByProvider,
-  modelsOf,
+  shotModelOf,
+  soundModelOf,
   type VideoJob,
-  videoModelOf,
 } from "../video-job";
 import { motionSec, motionUsd } from "../video-models";
 import { STEP } from "./charges";
@@ -22,11 +24,23 @@ import { COST_PARTS } from "./parts";
 import { CUTOUT_USD, VOICE_SAMPLE_USD } from "./rates";
 import { voiceFilesToMake, voicesToMakeUsd } from "./voice-cost";
 
-export const shotEstimateUsd = (job: Pick<VideoJob, "models" | "pace">, shot: JobShot): number =>
-  madeByProvider(shot) ? motionUsd(videoModelOf(job), liveSeconds(job, shot)) : 0;
+export function shotEstimateUsd(job: Pick<VideoJob, "models" | "pace">, shot: JobShot): number {
+  const model = madeByProvider(shot) ? shotModelOf(job, shot) : null;
+  return model ? motionUsd(model, liveSeconds(job, shot)) : 0;
+}
 
-export const frameUsd = (job: Pick<VideoJob, "models">): number =>
-  imageModel(modelsOf(job).image).fallbackUsd;
+export const frameUsd = (
+  job: Pick<VideoJob, "models">,
+  frame: Pick<JobFrame, "pick" | "model">,
+): number => imageModel(frameModelId(job, frame)).fallbackUsd;
+
+export const soundAskUsd = (
+  job: Pick<VideoJob, "models">,
+  sound: Pick<SoundAsk, "seconds"> & Pick<JobSound, "model">,
+) => soundUsd(soundModelOf(job, sound), sound.seconds);
+
+const soundsUsd = (job: VideoJob, sounds: readonly (SoundAsk | JobSound)[]) =>
+  sounds.reduce((n, s) => n + soundAskUsd(job, s), 0);
 
 export const takenFromMaterial = (frame: JobFrame) =>
   Boolean(frame.materialFile) && !frame.fresh && !frame.file;
@@ -53,26 +67,35 @@ const plannedOrMadeSounds = (job: VideoJob): (SoundAsk | JobSound)[] =>
 const isJobSound = (s: SoundAsk | JobSound): s is JobSound => "attempts" in s;
 
 const soundsToMakeUsd = (job: VideoJob) =>
-  asksUsd(
-    jobSoundSource(job),
+  soundsUsd(
+    job,
     plannedOrMadeSounds(job).filter((s) => !isJobSound(s) || soundToSend(s)),
   );
 
 const soundsInFlightUsd = (job: VideoJob) =>
-  asksUsd(
-    jobSoundSource(job),
+  soundsUsd(
+    job,
     (job.sounds ?? []).filter((s) => soundInFlight(s) && !s.resultUrl),
   );
 
+const framesUsd = (job: VideoJob, frames: readonly JobFrame[]) =>
+  frames.reduce((n, f) => n + frameUsd(job, f), 0);
+
 const stillsToMakeUsd = (job: VideoJob) =>
-  framesToMake(job).filter((f) => !f.requestId).length * frameUsd(job) + cutoutsToMakeUsd(job);
+  framesUsd(
+    job,
+    framesToMake(job).filter((f) => !f.requestId),
+  ) + cutoutsToMakeUsd(job);
 
 export function inFlightUsd(job: VideoJob): number {
   return (
     job.shots
       .filter((s) => s.state === "rendering" && !s.resultUrl)
       .reduce((n, s) => n + shotEstimateUsd(job, s), 0) +
-    framesToMake(job).filter((f) => f.requestId && !f.resultUrl).length * frameUsd(job) +
+    framesUsd(
+      job,
+      framesToMake(job).filter((f) => f.requestId && !f.resultUrl),
+    ) +
     soundsInFlightUsd(job) +
     COST_PARTS.reduce((n, p) => n + p.inFlightUsd(job), 0)
   );
@@ -156,7 +179,7 @@ function frameSteps(job: VideoJob): StepEstimate[] {
       group: label === "Ảnh sản phẩm" ? label : "Khung hình",
       label,
       quantity: generated ? "1 ảnh" : "",
-      usd: free ? 0 : frameUsd(job),
+      usd: free ? 0 : frameUsd(job, f),
     };
     const cutouts =
       f.kind === "product" && generated && (f.cutouts || f.cutoutCostUsd !== undefined);
@@ -174,8 +197,10 @@ function frameSteps(job: VideoJob): StepEstimate[] {
   });
 }
 
-const shotQuantity = (job: VideoJob, shot: JobShot): string =>
-  madeByProvider(shot) ? `${motionSec(videoModelOf(job), liveSeconds(job, shot))} giây` : "";
+function shotQuantity(job: VideoJob, shot: JobShot): string {
+  const model = madeByProvider(shot) ? shotModelOf(job, shot) : null;
+  return model ? `${motionSec(model, liveSeconds(job, shot))} giây` : "";
+}
 
 const ROUTE_GROUP: Record<Route, string> = { ...ROUTE_LABEL, "lip-sync": SPEAKING_SCENES };
 
@@ -194,7 +219,6 @@ function shotSteps(job: VideoJob): StepEstimate[] {
 }
 
 function soundSteps(job: VideoJob): StepEstimate[] {
-  const source = jobSoundSource(job);
   return plannedOrMadeSounds(job).flatMap((s): StepEstimate[] => {
     const made = isJobSound(s) ? s : null;
     if (made?.dropped && made.costUsd === undefined) return [];
@@ -205,7 +229,7 @@ function soundSteps(job: VideoJob): StepEstimate[] {
         group: ambience ? "Âm thanh nền" : "Tiếng động",
         label: ambience ? "Âm thanh nền" : `Cảnh ${(s.shot ?? 0) + 1} · Tiếng động`,
         quantity: `${round1(s.seconds)} giây`,
-        usd: madeWithoutCharge(Boolean(made?.file), made?.costUsd) ? 0 : asksUsd(source, [s]),
+        usd: madeWithoutCharge(Boolean(made?.file), made?.costUsd) ? 0 : soundAskUsd(job, s),
       },
     ];
   });

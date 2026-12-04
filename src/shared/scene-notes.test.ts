@@ -8,11 +8,11 @@ import {
   JOB_VERSION,
   type JobShot,
   migrateJob,
+  modelsOf,
   settle,
   stepReportedFailure,
   stillToDrawAgain,
   type VideoJob,
-  videoModelOf,
 } from "./video-job";
 
 const MOVING = 1;
@@ -52,7 +52,7 @@ describe("what the scene's picture says happened", () => {
 
   it("says a speech was cut short and made again longer, and asks to listen when the second was kept", () => {
     const keptAfterTwo = withSegment(made(), (s) => {
-      const once = segmentCutOff({ ...s, state: "rendering" }, videoModelOf(made()), NOW);
+      const once = segmentCutOff({ ...s, state: "rendering" }, modelsOf(made()).speech, NOW);
       const heard = { clip: "c.mp4", clipSec: 6, speech: { start: 0, end: 6 }, cutOff: true };
       return segmentKept({ ...once, model: "wan-3", state: "rendering" }, heard, NOW);
     });

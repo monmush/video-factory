@@ -1,7 +1,7 @@
 import { imageModel } from "./image-models";
 import type { ModelSchema, Rate } from "./live-plan";
 import type { JobModels } from "./models";
-import { videoModel } from "./video-models";
+import { allowedSecs, motionSide, shortestSec, type VideoModel, videoModel } from "./video-models";
 
 export interface RoleModel {
   endpoint: string;
@@ -27,7 +27,7 @@ const KEYFRAME_SLOT = "{{keyframe}}";
 function paramsOf(
   input: Record<string, unknown>,
   required: readonly string[],
-  limits: Record<string, { min: number; max: number }> = {},
+  limits: Record<string, Partial<ModelSchema["params"][number]>> = {},
 ): ModelSchema["params"] {
   return Object.entries(input).map(([name, value]) => ({
     name,
@@ -57,32 +57,45 @@ function stillsRole(models: JobModels): Recipe["stills"] {
   };
 }
 
+function durationParam(model: VideoModel): Partial<ModelSchema["params"][number]> {
+  const shortest = shortestSec(model);
+  const encoded = model.encodeSec(shortest);
+  if (typeof encoded === "number" && !("values" in model.lengths)) {
+    return { min: model.lengths.min, max: model.lengths.max };
+  }
+  return {
+    type: typeof encoded === "number" ? "integer" : "string",
+    enum: allowedSecs(model).map(model.encodeSec),
+  };
+}
+
 function motionRole(models: JobModels): RoleModel {
-  const model = videoModel(models.video);
-  const input = model.motion({
+  const model = videoModel(models.motion);
+  const side = motionSide(model);
+  const input = side.input({
     prompt: PROMPT_SLOT,
     imageUrl: KEYFRAME_SLOT,
-    seconds: model.minSec,
+    seconds: shortestSec(model),
   });
   return {
-    endpoint: model.motionEndpoint,
+    endpoint: side.endpoint,
     name: model.name,
     input,
-    rate: { usd: model.motionUsdPerSec, unit: "seconds", minSeconds: model.minSec },
+    rate: { usd: side.usdPerSec, unit: "seconds", minSeconds: shortestSec(model) },
     schema: {
-      endpoint: model.motionEndpoint,
+      endpoint: side.endpoint,
       name: model.name,
       category: "image-to-video",
-      params: paramsOf(input, [], { duration: { min: model.minSec, max: model.maxSec } }),
+      params: paramsOf(input, [], { duration: durationParam(model) }),
       outputs: ["video"],
     },
-    why: "The series' video model, for shots where nobody speaks.",
+    why: "The series' model for moving shots where nobody speaks.",
   };
 }
 
 export const builtinRecipe = (models: JobModels): Recipe => ({
   version: 1,
-  id: `builtin-${models.image}-${models.video}`,
+  id: `builtin-${models.image}-${models.motion}`,
   source: "builtin",
   stills: stillsRole(models),
   motion: motionRole(models),

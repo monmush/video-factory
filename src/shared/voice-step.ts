@@ -7,6 +7,7 @@ export interface JobVoice {
   file: string;
   ready: boolean;
   uploaded?: true;
+  model?: string;
   toMake?: true;
   requestId?: string;
   submittedAt?: string;
@@ -19,7 +20,10 @@ export interface JobVoice {
   error?: string;
 }
 
-export type VoiceChoice = Pick<JobVoice, "characterId" | "text" | "file" | "ready" | "uploaded"> & {
+export type VoiceChoice = Pick<
+  JobVoice,
+  "characterId" | "text" | "file" | "ready" | "uploaded" | "model"
+> & {
   character: VoiceTraits;
 };
 

@@ -20,7 +20,7 @@ import {
   trailingQuietSec,
   wantedSec,
 } from "./speech";
-import { SPEECH_MARGIN_SEC, videoModel } from "./video-models";
+import { SPEECH_MARGIN_SEC } from "./video-models";
 
 const shot = (
   index: number,
@@ -130,7 +130,7 @@ describe("how long a segment is asked for", () => {
       requestId: "r",
       costUsd: 0.6,
     };
-    const again = segmentCutOff(sent, videoModel("wan-3"));
+    const again = segmentCutOff(sent, "wan-3");
     expect(again).toMatchObject({ state: "queued", retried: true, atLeastSec: 6, cutOffs: 1 });
     expect(again.requestId).toBeUndefined();
     expect(cutOffAskedAgainLonger(sent, true)).toBe(true);

@@ -74,7 +74,14 @@ export async function voiceChoice(
   character: VoiceTraits,
 ): Promise<VoiceChoice> {
   const file = sampleFile(text, character);
-  return { characterId, text, character, file, ready: await sampleExists(file) };
+  return {
+    characterId,
+    text,
+    character,
+    file,
+    ready: await sampleExists(file),
+    model: DEFAULT_VOICE_MODEL,
+  };
 }
 
 let falPromise: Promise<Fal> | null = null;

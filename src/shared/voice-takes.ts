@@ -106,7 +106,7 @@ export function pinnedVoiceChoice(
   const base = { characterId: character.id, character: traits, file, ready: true };
   if (isUploadedSample(file)) return { ...base, text, uploaded: true };
   const take = character.voiceTakes?.find((t) => t.file === file);
-  return { ...base, text: take?.text || text };
+  return { ...base, text: take?.text || text, model: take?.model ?? DEFAULT_VOICE_MODEL };
 }
 
 const madeTheAutomaticWay = (take: VoiceTake) =>

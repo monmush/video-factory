@@ -34,6 +34,7 @@ export interface SpeechBounds {
 
 export interface JobSegment extends SpeechSegment {
   state: SegmentState;
+  pick?: string;
   model?: string;
   seconds?: number;
   atLeastSec?: number;
@@ -137,18 +138,18 @@ export const wantedSec = (seg: Pick<JobSegment, "text" | "hold" | "atLeastSec" |
 const sentOrMade = (seg: JobSegment) =>
   Boolean(seg.requestId || seg.state === "rendering" || seg.state === "done");
 
-export function segmentModel(chosen: VideoModel, seg: JobSegment): VideoModel | null {
+export function segmentModel(chosen: string, seg: JobSegment): VideoModel | null {
   if (seg.model && sentOrMade(seg)) return videoModel(seg.model);
-  return speechModelToTry(chosen.id, seg.rejectedModels ?? [], wantedSec(seg));
+  return speechModelToTry(chosen, seg.rejectedModels ?? [], wantedSec(seg));
 }
 
-export function segmentAskedSec(chosen: VideoModel, seg: JobSegment): number | null {
+export function segmentAskedSec(chosen: string, seg: JobSegment): number | null {
   if (seg.seconds && sentOrMade(seg)) return seg.seconds;
   const model = segmentModel(chosen, seg);
   return model ? askedSec(model, wantedSec(seg)) : null;
 }
 
-export function segmentEstimateUsd(chosen: VideoModel, seg: JobSegment): number | null {
+export function segmentEstimateUsd(chosen: string, seg: JobSegment): number | null {
   const model = segmentModel(chosen, seg);
   const asked = segmentAskedSec(chosen, seg);
   return model && asked ? speechUsd(model, asked) : null;
@@ -178,11 +179,12 @@ export const segmentWithdrawn = (seg: JobSegment, state: "queued" | "stopped"): 
 });
 
 export const segmentTriedAfresh = (seg: JobSegment): JobSegment => ({
-  ...seg,
+  ...clearedRequest(seg),
   state: "queued",
   retried: false,
   error: undefined,
   atLeastSec: undefined,
+  rejectedModels: undefined,
 });
 
 export const cutOffAskedAgainLonger = (seg: Pick<JobSegment, "retried">, cutOff: boolean) =>
@@ -205,16 +207,17 @@ export function segmentKept(
 
 export function segmentCutOff(
   seg: JobSegment,
-  chosen: VideoModel,
+  chosen: string,
   at = new Date().toISOString(),
 ): JobSegment {
   const asked = segmentAskedSec(chosen, seg) ?? wantedSec(seg);
+  const model = segmentModel(chosen, seg) ?? videoModel(chosen);
   return {
     ...withMishaps(segmentAttemptFailed(seg, SPEECH_CUT_OFF), ["cut"], at, seg.model),
     costUsd: undefined,
     costBilled: undefined,
     cutOffs: (seg.cutOffs ?? 0) + 1,
-    atLeastSec: longerSpeechSec(asked),
+    atLeastSec: longerSpeechSec(model, asked),
   };
 }
 

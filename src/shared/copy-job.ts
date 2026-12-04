@@ -1,9 +1,10 @@
 import { anchoredDirection, type DirectionEntry } from "./direction";
 import type { ScriptLine } from "./ipc";
-import type { SeriesModels } from "./models";
+import type { JobModels, SeriesModels } from "./models";
 import type { RestageBasis } from "./restage";
 import { wishesChanged } from "./staging-status";
 import type { VideoJob } from "./video-job";
+import { isRoleModelId, type VideoModelId } from "./video-models";
 
 export interface CopyCarries {
   direction: DirectionEntry[];
@@ -34,4 +35,10 @@ export function copyCarries(
     ...(own ? { ownModels: own } : {}),
     ...(restageFrom ? { restageFrom } : {}),
   };
+}
+
+export function anotherTakeModels(used: JobModels, speech: VideoModelId): JobModels {
+  const sameForBoth = used.motion === used.speech;
+  const motion = sameForBoth && isRoleModelId("motion", speech) ? speech : used.motion;
+  return { ...used, speech, motion };
 }

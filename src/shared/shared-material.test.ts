@@ -44,7 +44,7 @@ const video = (
   frame: Partial<JobFrame> = {},
   patch: Partial<VideoJob> = {},
 ): VideoJob => ({
-  version: 3,
+  version: 4,
   sessionId: "s",
   scriptId,
   seriesId: "series",

@@ -1,10 +1,19 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
-import { inFlightUsd, stillToPayUsd } from "@shared/cost/estimate";
+import { inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
 import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
 import { mediaUrl, type Script } from "@shared/ipc";
-import { type ModelKind, modelsLabel, resolvedModels, type SeriesModels } from "@shared/models";
+import {
+  MODEL_KIND_ORDER,
+  MODEL_KINDS,
+  type ModelKind,
+  modelName,
+  modelsLabel,
+  resolvedModels,
+  type SeriesModels,
+  unitPriceLabel,
+} from "@shared/models";
 import { isNetworkMessage, OFFLINE_MESSAGE } from "@shared/net-error";
 import { scriptSeconds } from "@shared/pace";
 import { stillOwedHint } from "@shared/paid-work";
@@ -14,6 +23,7 @@ import { subtitlesBeingMade, subtitlesWanted } from "@shared/recut";
 import { sceneNotes } from "@shared/scene-notes";
 import { OUTDATED_TEXT, readyToMake } from "@shared/staging-status";
 import { finishedLength, jobTempo } from "@shared/tempo";
+import { costWithModel, usedModels } from "@shared/used-models";
 import {
   canFix,
   canRestore,
@@ -21,12 +31,14 @@ import {
   fixPriceUsd,
   MADE_THE_OLD_WAY,
   previousIsNewer,
+  retryPriceUsd,
 } from "@shared/video-fix";
 import {
   doneShots,
   failedSegmentAt,
   followSeriesModels,
   frameFor,
+  frameModelId,
   isGenerated,
   type JobShot,
   jobPhase,
@@ -35,15 +47,18 @@ import {
   remainingSec,
   type StepAverages,
   segmentAnchor,
+  shotModelId,
+  speechChoice,
   stopsForPreview,
   type TimedPhase,
   type VideoJob,
 } from "@shared/video-job";
-import { VIDEO_MODELS } from "@shared/video-models";
+import { roleModels, type VideoModelId } from "@shared/video-models";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Check,
   Clock,
+  Copy,
   Ellipsis,
   History,
   LoaderCircle,
@@ -71,12 +86,24 @@ import {
   useVideoJobsError,
 } from "@/lib/video-jobs";
 import { PLAYER_FRAME, playAtTempo } from "@/lib/video-playback";
-import { useSeriesTargetSec, useSessionBookends, useWorkspace } from "@/lib/workspace";
+import {
+  refreshWorkspace,
+  useSeriesTargetSec,
+  useSessionBookends,
+  useWorkspace,
+} from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
-import { MODELS_LABEL, ModelGroups } from "./models-chip";
+import {
+  MODELS_LABEL,
+  ModelsChip,
+  ModelsMenu,
+  PickerRow,
+  type PriceOf,
+  SUBMENU_POPUP,
+} from "./models-chip";
 import { Page } from "./page";
 import { stagingText, useMakeVideos } from "./ready-check";
 import { PlanningSteps } from "./shot-brief";
@@ -90,10 +117,16 @@ import {
   MenuGroupLabel,
   MenuItem,
   MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuSeparator,
+  MenuSub,
+  MenuSubTrigger,
   MenuTrigger,
 } from "./ui/menu";
+import { SettingChip } from "./ui/setting-chip";
 import { Switch } from "./ui/switch";
+import { Tabs, TabsList, TabsTab } from "./ui/tabs";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
 
@@ -151,6 +184,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     <Page className="pt-2">
       <SettingsStrip>
         <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
+        <SeriesModelsChip sessionId={sessionId} />
         {progress && <BatchProgress progress={progress} onShowFailed={showFailed} />}
       </SettingsStrip>
       <ul ref={list} className="flex flex-col gap-4">
@@ -169,6 +203,25 @@ export function VideosList({ sessionId }: { sessionId: string }) {
         ))}
       </ul>
     </Page>
+  );
+}
+
+function SeriesModelsChip({ sessionId }: { sessionId: string }) {
+  const { sessions, series } = useWorkspace();
+  const { error, run } = useAction();
+  const session = sessions.find((s) => s.id === sessionId);
+  const current = series.find((s) => s.id === session?.seriesId);
+  if (!current) return null;
+  const save = (models: SeriesModels) =>
+    run(async () => {
+      await api.invoke("series:update", { id: current.id, models });
+      await refreshWorkspace();
+    });
+  return (
+    <span className="flex items-center gap-2">
+      <ModelsChip value={current.models} onChange={save} />
+      {error && <span className="text-destructive-foreground">{error}</span>}
+    </span>
   );
 }
 
@@ -323,33 +376,48 @@ function ModelsRow({
 }) {
   const followed = resolvedModels(series);
   const label = modelsLabel(job ? modelsOf(job) : followed);
-  const kept = Boolean(job?.modelsKept) && modelsLabel(followed) !== label;
+  const staged = stagedToMake(job);
+  const priceOf: PriceOf = (kind, id) => {
+    const usd = staged && job ? costWithModel(job, kind, id) : null;
+    return usd === null ? unitPriceLabel(kind, id) : `~${formatCost(usd)}`;
+  };
   return (
     <span className="flex items-center gap-1.5">
       <span className="text-muted-foreground">{MODELS_LABEL}</span>
       {!job || modelsOpen(job) ? (
+        <ModelsMenu
+          trigger={<InlineMenuTrigger label={`${MODELS_LABEL}: ${label}`} value={label} />}
+          value={job?.ownModels}
+          onPick={onPick}
+          onClear={() => {
+            for (const kind of MODEL_KIND_ORDER) if (job?.ownModels?.[kind]) onPick(kind, null);
+          }}
+          followLabel="Theo series"
+          clearLabel="Theo series"
+          followed={followed}
+          priceOf={priceOf}
+        />
+      ) : (
         <Menu>
           <InlineMenuTrigger label={`${MODELS_LABEL}: ${label}`} value={label} />
           <MenuPopup align="start" className="min-w-56">
-            <ModelGroups
-              value={job?.ownModels}
-              onPick={onPick}
-              followLabel="Theo series"
-              followed={followed}
-            />
+            {usedModels(job).map((used) => (
+              <MenuGroup key={used.kind}>
+                <MenuGroupLabel>{used.label}</MenuGroupLabel>
+                {used.names.map((name) => (
+                  <div key={name} className="px-2.5 pb-1.5 text-sm">
+                    {name}
+                  </div>
+                ))}
+              </MenuGroup>
+            ))}
+            {job.modelsKept && (
+              <p className="max-w-64 border-t px-2.5 pt-1.5 pb-1 text-xs text-muted-foreground">
+                {MODELS_KEPT}
+              </p>
+            )}
           </MenuPopup>
         </Menu>
-      ) : kept ? (
-        <Tooltip>
-          <TooltipTrigger render={<span className="cursor-default font-medium text-foreground" />}>
-            {label}
-          </TooltipTrigger>
-          <TooltipPopup side="top" align="center" className="text-xs">
-            {MODELS_KEPT}
-          </TooltipPopup>
-        </Tooltip>
-      ) : (
-        <span className="font-medium text-foreground">{label}</span>
       )}
     </span>
   );
@@ -681,9 +749,9 @@ function VideoCard({
   const fixOrTalk = Boolean(job && !oldWay && job.status !== "idle" && job.status !== "waiting");
   const restorable = Boolean(job && canRestore(job));
   const anotherTake = Boolean(job && !oldWay && job.status !== "idle");
-  const usedVideo = job ? modelsOf(job).video : null;
-  const makeAnother = (video: (typeof VIDEO_MODELS)[number]["id"]) =>
-    run(async () => onAnother(await api.invoke("video:another", { ...ids, video })));
+  const usedSpeech = job ? modelsOf(job).speech : null;
+  const makeAnother = (speech: VideoModelId) =>
+    run(async () => onAnother(await api.invoke("video:another", { ...ids, speech })));
   return (
     <li
       data-video-card={script.id}
@@ -749,19 +817,27 @@ function VideoCard({
             {anotherTake && (
               <>
                 <MenuSeparator />
-                <MenuGroup>
-                  <MenuGroupLabel>Tạo bản khác</MenuGroupLabel>
-                  {VIDEO_MODELS.map((model) => (
-                    <MenuItem key={model.id} onClick={() => makeAnother(model.id)}>
-                      {model.name}
-                      {model.id === usedVideo && (
-                        <span className="ml-auto pl-4 text-xs text-muted-foreground">
-                          đang dùng
-                        </span>
-                      )}
-                    </MenuItem>
-                  ))}
-                </MenuGroup>
+                <MenuSub>
+                  <MenuSubTrigger>
+                    <Copy aria-hidden />
+                    <span className="flex-1 pr-3">Tạo bản khác</span>
+                  </MenuSubTrigger>
+                  <MenuPopup side="inline-end" align="start" className={SUBMENU_POPUP}>
+                    {roleModels("speech").map((model) => (
+                      <MenuItem
+                        key={model.id}
+                        onClick={() => makeAnother(model.id as VideoModelId)}
+                      >
+                        {model.name}
+                        {model.id === usedSpeech && (
+                          <span className="ml-auto pl-4 text-xs text-muted-foreground">
+                            đang dùng
+                          </span>
+                        )}
+                      </MenuItem>
+                    ))}
+                  </MenuPopup>
+                </MenuSub>
               </>
             )}
           </MenuPopup>
@@ -866,17 +942,74 @@ function DialogueButton({ job }: { job: VideoJob }) {
   );
 }
 
-function redoChange(job: VideoJob, shot: JobShot, note = ""): FixChange {
+type RedoTarget = "clip" | "picture";
+
+const madeByAModel = (shot: JobShot) => madeByProvider(shot) || Boolean(shot.speech);
+
+function redoTargets(job: VideoJob, shot: JobShot): RedoTarget[] {
   const frame = frameFor(job, shot);
-  const noted = note.trim() ? { note: note.trim() } : {};
-  if (job.status === "review" && frame && madeByProvider(shot)) {
-    return { op: "redo_still", frame: frame.id, ...noted };
+  const picture = Boolean(frame?.file && isGenerated(job, frame));
+  const clip = job.status !== "review" && madeByAModel(shot);
+  if (picture && clip) return ["clip", "picture"];
+  return [clip ? "clip" : "picture"];
+}
+
+function redoKind(shot: JobShot, target: RedoTarget): ModelKind {
+  if (target === "picture") return "image";
+  return shot.speech ? "speech" : "motion";
+}
+
+const segmentOfShot = (job: VideoJob, shot: JobShot) =>
+  job.segments?.find((s) => s.id === shot.speech) ?? failedSegmentAt(job, shot.index);
+
+function madeWith(job: VideoJob, shot: JobShot, kind: ModelKind): string {
+  if (kind === "image") {
+    const frame = frameFor(job, shot);
+    return frame ? frameModelId(job, frame) : modelsOf(job).image;
   }
-  return { op: "redo_shot", shot: shot.index, ...noted };
+  if (kind === "speech") {
+    const segment = segmentOfShot(job, shot);
+    return segment ? (segment.model ?? speechChoice(job, segment)) : modelsOf(job).speech;
+  }
+  return shotModelId(job, shot);
+}
+
+function redoChange(
+  job: VideoJob,
+  shot: JobShot,
+  target: RedoTarget,
+  note = "",
+  model?: string,
+): FixChange {
+  const frame = frameFor(job, shot);
+  const extra = { ...(note.trim() ? { note: note.trim() } : {}), ...(model ? { model } : {}) };
+  if (target === "picture" && frame && madeByAModel(shot)) {
+    return { op: "redo_still", frame: frame.id, ...extra };
+  }
+  return { op: "redo_shot", shot: shot.index, ...extra };
 }
 
 const failedAt = (job: VideoJob, shot: JobShot) =>
   shot.state === "failed" || Boolean(failedSegmentAt(job, shot.index));
+
+const retriedByAModel = (job: VideoJob, shot: JobShot) =>
+  Boolean(failedSegmentAt(job, shot.index)) || madeByProvider(shot);
+
+function otherModelOf(job: VideoJob, shot: JobShot): string | null {
+  const models = modelsOf(job);
+  const segment = shot.speech ? segmentOfShot(job, shot) : undefined;
+  if (segment?.state === "done" && segment.model && segment.model !== models.speech) {
+    return modelName("speech", segment.model);
+  }
+  if (shot.state === "done" && madeByProvider(shot) && shot.model && shot.model !== models.motion) {
+    return modelName("motion", shot.model);
+  }
+  const frame = frameFor(job, shot);
+  if (frame?.file && frame.source === "generated" && frame.model && frame.model !== models.image) {
+    return modelName("image", frame.model);
+  }
+  return null;
+}
 
 function priceOf(job: VideoJob, change: FixChange): number | null {
   try {
@@ -901,7 +1034,9 @@ function JobBody({
   const [picked, setPicked] = useState<number | null>(null);
   const url = (file: string) => mediaUrl.video(job.sessionId, job.scriptId, file);
   const fixable = canFix(job);
-  const redoable = (shot: JobShot) => fixable && priceOf(job, redoChange(job, shot)) !== null;
+  const redoable = (shot: JobShot) =>
+    fixable &&
+    redoTargets(job, shot).some((target) => priceOf(job, redoChange(job, shot, target)) !== null);
   const pickable = (shot: JobShot) => failedAt(job, shot) || redoable(shot);
   const pickedShot = picked !== null ? job.shots[picked] : undefined;
   const selected = pickedShot && pickable(pickedShot) ? pickedShot : null;
@@ -911,6 +1046,7 @@ function JobBody({
   const viewerImages: ViewerImage[] = stills.map((still) => ({
     url: url(still.file),
     label: `Cảnh ${still.shots.map((i) => i + 1).join(", ")}`,
+    ...(still.model ? { note: still.model } : {}),
     origin: () => {
       const from = viewing && still.shots.includes(viewing.from) ? viewing.from : still.shots[0];
       return from === undefined ? null : (thumbs.current.get(from) ?? null);
@@ -1026,25 +1162,46 @@ function RedoBar({
   onClose: () => void;
 }) {
   const [note, setNote] = useState("");
+  const retry = failedAt(job, shot);
+  const targets = retry ? (["clip"] as RedoTarget[]) : redoTargets(job, shot);
+  const [target, setTarget] = useState<RedoTarget>(targets[0] ?? "clip");
+  const kind = retry && failedSegmentAt(job, shot.index) ? "speech" : redoKind(shot, target);
+  const choosesModel = !retry || retriedByAModel(job, shot);
+  const [model, setModel] = useState<string>(() => madeWith(job, shot, kind));
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => field.current?.focus(), []);
   const ids = { sessionId: job.sessionId, scriptId: job.scriptId };
-  const retry = failedAt(job, shot);
-  const price = retry ? null : priceOf(job, redoChange(job, shot));
   const typed = note.trim();
+  const priceWith = (id: string) =>
+    retry
+      ? retriedByAModel(job, shot)
+        ? retryPriceUsd(job, shot.index, id)
+        : null
+      : priceOf(job, redoChange(job, shot, target, typed, id));
+  const price = choosesModel ? priceWith(model) : null;
+  const pickTarget = (next: RedoTarget) => {
+    setTarget(next);
+    setModel(madeWith(job, shot, redoKind(shot, next)));
+  };
   const send = () =>
     run(async () => {
+      const chosen = choosesModel ? { model } : {};
       if (retry) {
         await api.invoke("video:retry-shot", {
           ...ids,
           shot: shot.index,
           ...(typed ? { note: typed } : {}),
+          ...chosen,
         });
       } else {
-        await api.invoke("video:fix", { ...ids, changes: [redoChange(job, shot, typed)] });
+        await api.invoke("video:fix", {
+          ...ids,
+          changes: [redoChange(job, shot, target, typed, model)],
+        });
       }
       onClose();
     });
+  const choices = MODEL_KINDS.find((k) => k.kind === kind)?.models ?? [];
   return (
     <fieldset
       aria-label={`Video #${number} · Cảnh ${shot.index + 1}`}
@@ -1066,6 +1223,45 @@ function RedoBar({
         placeholder="Muốn đổi gì? (không bắt buộc)"
         aria-label={`Cảnh ${shot.index + 1}: muốn đổi gì`}
       />
+      {(targets.length > 1 || choosesModel) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {targets.length > 1 && (
+            <Tabs
+              value={target}
+              onValueChange={(next) => {
+                if (next === "clip" || next === "picture") pickTarget(next);
+              }}
+            >
+              <TabsList aria-label="Làm lại phần nào">
+                <TabsTab value="clip">Video</TabsTab>
+                <TabsTab value="picture">Hình ảnh</TabsTab>
+              </TabsList>
+            </Tabs>
+          )}
+          {choosesModel && (
+            <Menu>
+              <MenuTrigger
+                render={<SettingChip label={MODELS_LABEL} value={modelName(kind, model)} />}
+              />
+              <MenuPopup align="start" className={SUBMENU_POPUP}>
+                <MenuRadioGroup value={model} onValueChange={(id) => setModel(String(id))}>
+                  {choices.map((choice) => {
+                    const usd = priceWith(choice.id);
+                    return (
+                      <MenuRadioItem key={choice.id} value={choice.id}>
+                        <PickerRow
+                          name={choice.name}
+                          price={usd === null ? undefined : `~${formatCost(usd)}`}
+                        />
+                      </MenuRadioItem>
+                    );
+                  })}
+                </MenuRadioGroup>
+              </MenuPopup>
+            </Menu>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 pl-1">
         <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
           Video #{number} · Cảnh {shot.index + 1}
@@ -1093,14 +1289,26 @@ function RedoBar({
   );
 }
 
-function stillsOf(job: VideoJob): { file: string; shots: number[] }[] {
-  const stills: { file: string; shots: number[] }[] = [];
+interface Still {
+  file: string;
+  shots: number[];
+  model?: string;
+}
+
+function stillsOf(job: VideoJob): Still[] {
+  const stills: Still[] = [];
   for (const shot of job.shots) {
-    const file = frameFor(job, shot)?.file;
-    if (!file) continue;
+    const frame = frameFor(job, shot);
+    const file = frame?.file;
+    if (!frame || !file) continue;
     const still = stills.find((s) => s.file === file);
-    if (still) still.shots.push(shot.index);
-    else stills.push({ file, shots: [shot.index] });
+    if (still) {
+      still.shots.push(shot.index);
+      continue;
+    }
+    const model =
+      frame.source === "generated" ? modelName("image", frameModelId(job, frame)) : undefined;
+    stills.push({ file, shots: [shot.index], ...(model ? { model } : {}) });
   }
   return stills;
 }
@@ -1183,6 +1391,18 @@ function ShotTile({
     </span>
   );
   const notes = sceneNotes(job, shot);
+  const other = otherModelOf(job, shot);
+  const otherMark = other && (
+    <span
+      title={other}
+      className={cn(
+        "absolute top-5 left-1 max-w-[calc(100%-0.5rem)] truncate rounded-full bg-black/60 px-1.5 py-0.5 text-2xs leading-none text-white",
+        image && "group-focus-within/view:opacity-0 group-hover/view:opacity-0",
+      )}
+    >
+      {other}
+    </span>
+  );
   const notesMark = notes.length > 0 && <NotesMark notes={notes} />;
   const caption = (
     <span
@@ -1260,6 +1480,7 @@ function ShotTile({
           className="size-full object-cover"
         />
         {number}
+        {otherMark}
         {reusedMark}
         {redoMark}
         {caption}
@@ -1330,6 +1551,7 @@ function ShotTile({
           <span className="absolute inset-0 animate-[shimmer_1.6s_linear_infinite] bg-[length:250%_100%] bg-[linear-gradient(100deg,transparent_30%,rgb(255_255_255/0.45)_50%,transparent_70%)]" />
         )}
         {number}
+        {otherMark}
         {reusedMark}
         {caption}
         {(shot.state === "failed" || speechFailed) && onPick && (

@@ -33,7 +33,7 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [NANO_BANANA_EDIT]: 0.15,
   [WAN]: 0.05,
   [WAN_WITH_REFERENCES]: 0.05,
-  [MINIMAX_H3]: 0.0375,
+  [MINIMAX_H3]: 0.05,
   [MINIMAX_H3_WITH_REFERENCES]: 0.05,
   [SOUND_EFFECTS]: 0.002,
   [BACKGROUND_REMOVAL]: 0.03,
@@ -58,15 +58,40 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [FLUX_3_EDIT]: 0.048,
 };
 
+export const UNVERIFIED_UNIT_PRICE_ENDPOINTS: ReadonlySet<string> = new Set([
+  "alibaba/wan-3.0-prime/reference-to-video",
+  "alibaba/wan-3.0-prime/image-to-video",
+  "minimax/h3-max-turbo/reference-to-video",
+  "minimax/h3-max-turbo/image-to-video",
+  "bytedance/seedance-2.5/us/reference-to-video",
+  "bytedance/seedance-2.5/us/image-to-video",
+  "bytedance/seedance-2.5/flash/reference-to-video",
+  "bytedance/seedance-2.5/flash/image-to-video",
+  "fal-ai/vidu/q4/reference-to-video",
+  "fal-ai/vidu/q4/image-to-video",
+  "kling/v4/image-to-video",
+  "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+  "fal-ai/veo3.1/image-to-video",
+  "fal-ai/veo3.1/fast/image-to-video",
+  "google/gemini-omni-flash/v1.2/image-to-video",
+  "blackforestlabs/flux-3-max/image-to-video",
+  "fal-ai/pixverse/v6/image-to-video",
+  "xai/grok-imagine-video/v1.5/image-to-video",
+  "fal-ai/stable-audio-25/text-to-audio",
+]);
+
+export const billedUnitsTrusted = (endpoint: string) =>
+  !UNVERIFIED_UNIT_PRICE_ENDPOINTS.has(endpoint);
+
 export const listUnitPriceUsd = (endpoint: string): number | null =>
   LIST_UNIT_PRICE_USD[endpoint] ?? null;
 
 const unitPrice = (endpoint: string) => LIST_UNIT_PRICE_USD[endpoint] as number;
 
 const WAN_REFERENCES_720P_WITH_AUDIO_BILLED_UNITS_PER_SEC_UNMEASURED = 2;
-const WAN_720P_SILENT_BILLED_UNITS_PER_SEC_UNMEASURED = 1;
-const MINIMAX_H3_REFERENCES_BILLED_UNITS_PER_SEC_UNMEASURED = 1;
-const MINIMAX_H3_BILLED_UNITS_PER_SEC_UNMEASURED = 1;
+const WAN_720P_SILENT_BILLED_UNITS_PER_SEC_UNMEASURED = 2;
+const MINIMAX_H3_768P_REFERENCES_BILLED_UNITS_PER_SEC_UNMEASURED = 1.6;
+const MINIMAX_H3_768P_BILLED_UNITS_PER_SEC_UNMEASURED = 1.6;
 const SPEECH_BILLED_UNITS_PER_SPOKEN_CHAR = 1 / 1000;
 const GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_ROUNDED_UP = 0.07;
 const NANO_BANANA_BILLED_UNITS_PER_STILL_UNMEASURED = 1;
@@ -144,8 +169,9 @@ export const VIDEO_USD_PER_SEC = {
   },
   minimaxH3: {
     speech:
-      MINIMAX_H3_REFERENCES_BILLED_UNITS_PER_SEC_UNMEASURED * unitPrice(MINIMAX_H3_WITH_REFERENCES),
-    motion: MINIMAX_H3_BILLED_UNITS_PER_SEC_UNMEASURED * unitPrice(MINIMAX_H3),
+      MINIMAX_H3_768P_REFERENCES_BILLED_UNITS_PER_SEC_UNMEASURED *
+      unitPrice(MINIMAX_H3_WITH_REFERENCES),
+    motion: MINIMAX_H3_768P_BILLED_UNITS_PER_SEC_UNMEASURED * unitPrice(MINIMAX_H3),
   },
 } as const;
 

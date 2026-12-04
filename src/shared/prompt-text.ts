@@ -71,10 +71,17 @@ const SPEECH_SOUND =
   "The only sound is their voice and the natural quiet sound of the room; no music.";
 const SAYS_ONLY_THAT =
   "They say exactly these words once, in this order, with no other word and no repetition. After that they close the mouth and stay silent, holding their expression, until the clip ends.";
-const OPENS_ON_IMAGE_1 =
-  "The scene, the people, their clothes, the light and the framing are exactly those of Image 1, and the clip opens on that picture.";
-const VOICE_OF_AUDIO_1 =
-  "The speaker's voice is the voice heard in Audio 1, with the same timbre, pitch, age and accent. Audio 1 is only a sample of that voice: never repeat its words.";
+const opensOnImage = (image: string) =>
+  `The scene, the people, their clothes, the light and the framing are exactly those of ${image}, and the clip opens on that picture.`;
+const voiceOfAudio = (audio: string) =>
+  `The speaker's voice is the voice heard in ${audio}, with the same timbre, pitch, age and accent. ${audio} is only a sample of that voice: never repeat its words.`;
+
+export interface SpeechInputNames {
+  image: string;
+  audio: string;
+}
+
+const NUMBERED_INPUTS: SpeechInputNames = { image: "Image 1", audio: "Audio 1" };
 
 const voiceDescribed = (voice: string) =>
   voice.trim() ? `That voice is described as: "${voice.replace(/"/g, "'").trim()}".` : "";
@@ -87,6 +94,7 @@ export interface SpeechPromptInput {
   motion?: string;
   ambient?: string;
   pace?: number;
+  names?: SpeechInputNames;
 }
 
 const BRISK_DELIVERY =
@@ -105,14 +113,15 @@ const asSentence = (text: string) => {
 export function speechPrompt(input: SpeechPromptInput): string {
   const after = input.cue ? AFTER_SPEAKING[input.cue] : undefined;
   const said = `They say: "${input.words}"${after ? `, ${after}.` : ""}`;
+  const names = input.names ?? NUMBERED_INPUTS;
   return [
     input.people > 1 ? SPEAKS_AMONG_OTHERS : SPEAKS_ALONE,
-    OPENS_ON_IMAGE_1,
+    opensOnImage(names.image),
     asSentence(input.motion ?? ""),
     said,
     SAYS_ONLY_THAT,
     delivery(input.pace),
-    VOICE_OF_AUDIO_1,
+    voiceOfAudio(names.audio),
     voiceDescribed(input.voice),
     background(input.ambient),
     SPEECH_SOUND,

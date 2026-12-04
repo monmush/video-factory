@@ -105,9 +105,10 @@ describe("whether a staging still fits its script", () => {
   it("stays current when the series' models change", () => {
     const other = followSeriesModels(staged(), {
       image: "nano-banana-pro",
-      video: "minimax-h3-max",
+      speech: "minimax-h3-max",
+      motion: "minimax-h3-max",
     });
-    expect(other.models?.video).toBe("minimax-h3-max");
+    expect(other.models?.speech).toBe("minimax-h3-max");
     expect(outdatedReasons(other, script())).toEqual([]);
     expect(readyToMake(other, script())).toBe(true);
   });

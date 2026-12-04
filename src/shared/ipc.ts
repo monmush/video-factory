@@ -725,7 +725,9 @@ export interface IpcContract {
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
   "video:stop-all": { args: [input: { sessionId: string }]; result: null };
   "video:retry-shot": {
-    args: [input: { sessionId: string; scriptId: string; shot: number; note?: string }];
+    args: [
+      input: { sessionId: string; scriptId: string; shot: number; note?: string; model?: string },
+    ];
     result: null;
   };
   "video:fix": {
@@ -761,7 +763,7 @@ export interface IpcContract {
     result: null;
   };
   "video:another": {
-    args: [input: { sessionId: string; scriptId: string; video: VideoModelId }];
+    args: [input: { sessionId: string; scriptId: string; speech: VideoModelId }];
     result: string;
   };
   "video:save": { args: [input: { sessionId: string; scriptId: string }]; result: string | null };

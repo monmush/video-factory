@@ -844,3 +844,35 @@ export async function fixtureSpeechClip(input: {
     input.out,
   ]);
 }
+
+export async function audioPart(source: string, seconds: number, out: string): Promise<void> {
+  await ffmpeg([
+    "-i",
+    source,
+    "-t",
+    seconds.toFixed(3),
+    "-vn",
+    "-c:a",
+    "libmp3lame",
+    "-b:a",
+    "192k",
+    out,
+  ]);
+}
+
+export async function asMp3(source: string, out: string): Promise<void> {
+  await ffmpeg([
+    "-i",
+    source,
+    "-vn",
+    "-ac",
+    "2",
+    "-ar",
+    String(OUTPUT.sampleRate),
+    "-c:a",
+    "libmp3lame",
+    "-b:a",
+    "192k",
+    out,
+  ]);
+}

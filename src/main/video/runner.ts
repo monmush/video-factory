@@ -12,7 +12,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { BrowserWindow, dialog } from "electron";
 import { jobEvents, jobRemoved } from "../../shared/activity";
 import { dueForPacking } from "../../shared/archive";
@@ -33,7 +33,13 @@ import {
   withCharge,
   withRecordedCharges,
 } from "../../shared/cost/charges";
-import { frameUsd, shotEstimateUsd, stagedToMake, withFirstPass } from "../../shared/cost/estimate";
+import {
+  frameUsd,
+  shotEstimateUsd,
+  soundAskUsd,
+  stagedToMake,
+  withFirstPass,
+} from "../../shared/cost/estimate";
 import { type ResultCost, VOICE_SAMPLE_USD } from "../../shared/cost/rates";
 import { segmentStep } from "../../shared/cost/speech-cost";
 import { voiceStep } from "../../shared/cost/voice-cost";
@@ -59,9 +65,17 @@ import {
   mishapOfError,
   NO_SPEECH_HEARD,
   TOO_LONG_TO_SAY,
+  voiceTooShort,
 } from "../../shared/mishaps";
 import {
+  motionAttempt,
+  segmentPrompt,
+  speechAttempt,
+  withLongPrompts,
+} from "../../shared/model-requests";
+import {
   isModel,
+  isModelKind,
   type JobModels,
   type ModelKind,
   ownOrSeriesModels,
@@ -123,17 +137,16 @@ import {
   shotTimes,
   withHolds,
 } from "../../shared/shot-plan";
-import { asksUsd, type JobSound, placeLayers, soundToSend } from "../../shared/sound";
+import { type JobSound, placeLayers, soundToSend } from "../../shared/sound";
 import type { JobSegment } from "../../shared/speech";
 import {
   cutFrom,
   cutOffAskedAgainLonger,
   type SpeechTimeline,
-  segmentAskedSec,
   segmentEstimateUsd,
-  segmentModel,
   speechCutOff,
   speechTimeline,
+  wantedSec,
 } from "../../shared/speech";
 import {
   freeSettle,
@@ -172,6 +185,7 @@ import {
   backOnline,
   followSeriesModels,
   frameFor,
+  frameModelId,
   holdsSec,
   isGenerated,
   type JobAction,
@@ -203,13 +217,14 @@ import {
   segmentAnchor,
   segmentHeard,
   settle,
+  shotModelOf,
+  speechChoice,
   spokenLines,
   stepReportedFailure,
   stepThrew,
   stillToDrawAgain,
   stopJob,
   type VideoJob,
-  videoModelOf,
   waitingForNetwork,
   wentOffline,
   withJobSounds,
@@ -217,7 +232,7 @@ import {
   withShotTimes,
   withSpeech,
 } from "../../shared/video-job";
-import { motionSec } from "../../shared/video-models";
+import { askedSec, motionSec, speechSide, type VideoModel } from "../../shared/video-models";
 import {
   PROVIDER_REQUESTS_AT_ONCE,
   pollEveryMs,
@@ -283,6 +298,7 @@ import {
   assembleOverDialogue,
   assertFfmpegBeforeAnyPaidStep,
   audible,
+  audioPart,
   exactClip,
   frameCount,
   insertSilence,
@@ -313,14 +329,7 @@ import {
   productStillOn,
 } from "./product-shot";
 import { soundMaker } from "./sounds";
-import {
-  cancelSegment,
-  downloadSegment,
-  heardSpeech,
-  pollSegment,
-  segmentPrompt,
-  submitSegment,
-} from "./speech";
+import { cancelSegment, downloadSegment, heardSpeech, pollSegment, submitSegment } from "./speech";
 import { StagingStopped } from "./staging";
 import {
   cancelFrame,
@@ -992,7 +1001,7 @@ export async function pickModel(
   kind: ModelKind,
   id: string | null,
 ): Promise<null> {
-  if (kind !== "image" && kind !== "video") throw new Error("Unknown model kind");
+  if (!isModelKind(kind)) throw new Error("Unknown model kind");
   if (id !== null && !isModel(kind, id)) throw new Error("Không tìm thấy mô hình này");
   await ensureLoaded();
   const key = keyOf(sessionId, scriptId);
@@ -1481,7 +1490,7 @@ function cancelSent(job: VideoJob, step: JobStep, cancel: Canceller): Promise<Ca
     return voice ? cancelVoice(voice, cancel) : nothingSent;
   }
   const sound = job.sounds?.find((s) => s.id === step.sound);
-  return sound ? soundMaker(job).cancel(sound, cancel) : nothingSent;
+  return sound ? soundMaker(job).cancel(job, sound, cancel) : nothingSent;
 }
 
 interface Withdrawal {
@@ -1533,12 +1542,16 @@ export async function retryShot(
   scriptId: string,
   shot: number,
   note?: string,
+  model?: string,
 ): Promise<null> {
   await ensureLoaded();
   await committedOrThrow(sessionId, scriptId);
   const current = jobs.get(keyOf(sessionId, scriptId));
+  if (current) retryShotState(current, shot, nowIso(), note, model);
   if (!current || !makingVideo(current)) await assertRoomFor(1);
-  await update(keyOf(sessionId, scriptId), (job) => retryShotState(job, shot, nowIso(), note));
+  await update(keyOf(sessionId, scriptId), (job) =>
+    retryShotState(job, shot, nowIso(), note, model),
+  );
   return null;
 }
 
@@ -2110,8 +2123,9 @@ async function sendMarked(key: string, frameId: string, inputs: FrameInputs) {
   const job = await markSending(key, { frame: frameId });
   const marked = job?.frames.find((f) => f.id === frameId);
   if (!job || !marked) return;
+  const model = frameModelId(job, marked);
   const sent = await sendFrame(job, marked, inputs);
-  await patchFrameOf(key, frameId)({ ...sent, submittedAt: nowIso(), sending: undefined });
+  await patchFrameOf(key, frameId)({ ...sent, model, submittedAt: nowIso(), sending: undefined });
 }
 
 const frameFile = (job: VideoJob, frame: JobFrame) =>
@@ -2395,7 +2409,7 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
           j,
           "still",
           STEP.frame(frameId),
-          frameUsd(j),
+          frameUsd(j, frame),
           frame.requestId,
         ),
       );
@@ -2433,7 +2447,7 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
       await update(key, (j) => ({
         ...j,
         frames: j.frames.map((f) =>
-          f.id === frameId ? stillToDrawAgain(f, rejected, modelsOf(j).image) : f,
+          f.id === frameId ? stillToDrawAgain(f, rejected, frameModelId(j, f)) : f,
         ),
       }));
       return;
@@ -2545,7 +2559,9 @@ async function runSubmitShot(key: string, job: VideoJob, index: number) {
     const sending = await markSending(key, { shot: index });
     const marked = sending?.shots[index];
     if (!sending || !marked) return;
-    const sent = await submitMotion(sending, marked, join(dir, frame.file));
+    const model = await motionModelFor(key, sending, marked);
+    if (!model) return;
+    const sent = await submitMotion(sending, marked, model, join(dir, frame.file));
     await update(key, (j) => ({
       ...j,
       shots: j.shots.map((s) =>
@@ -2614,8 +2630,9 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
   const clip = revFile(job, `shot-${String(index + 1).padStart(2, "0")}`, "mp4");
   let clipSec: number;
   try {
+    const model = shotModelOf(job, shot);
     await download(url, join(dir, clip), {
-      seconds: motionSec(videoModelOf(job), liveSeconds(job, shot)),
+      seconds: model ? motionSec(model, liveSeconds(job, shot)) : liveSeconds(job, shot),
     });
     await online(key);
     clipSec = await probeSeconds(join(dir, clip));
@@ -2666,6 +2683,53 @@ async function clipRejected(
   return true;
 }
 
+function withSegmentLongPrompts(job: VideoJob, id: string, longPrompt: readonly string[]) {
+  return {
+    ...job,
+    segments: job.segments?.map((s) =>
+      s.id === id ? withLongPrompts(s, longPrompt, nowIso()) : s,
+    ),
+  };
+}
+
+const NO_MODEL_TAKES_IT = "Không mô hình nào nhận được cảnh này";
+
+async function motionModelFor(
+  key: string,
+  job: VideoJob,
+  shot: JobShot,
+): Promise<VideoModel | null> {
+  const { model, longPrompt } = motionAttempt(job, shot);
+  if (longPrompt.length) {
+    await update(key, (j) => ({
+      ...j,
+      shots: j.shots.map((s) =>
+        s.index === shot.index ? withLongPrompts(s, longPrompt, nowIso()) : s,
+      ),
+    }));
+  }
+  if (model) return model;
+  await update(key, (j) => stepReportedFailure(j, { shot: shot.index }, NO_MODEL_TAKES_IT));
+  return null;
+}
+
+const voiceSampleCut = (job: VideoJob, file: string, seconds: number) =>
+  join(jobDir(job), `voice-${basename(file, extname(file))}-${seconds}s.mp3`);
+
+async function voiceSampleFor(
+  job: VideoJob,
+  model: VideoModel,
+  sample: string,
+): Promise<string | null> {
+  const { min, max } = speechSide(model).voiceSec;
+  const seconds = await probeSeconds(sample);
+  if (seconds + 1e-3 < min) return null;
+  if (seconds <= max) return sample;
+  const cut = voiceSampleCut(job, sample, max);
+  if (!(await fileExists(cut))) await audioPart(sample, max, cut);
+  return cut;
+}
+
 const patchSegmentOf = (key: string, id: string) => (patch: Partial<JobSegment>) =>
   update(key, (j) => ({
     ...j,
@@ -2681,15 +2745,26 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
   if (jobs.get(key)?.status !== "running") return;
   try {
     await assertFfmpegBeforeAnyPaidStep();
-    const model = segmentModel(videoModelOf(job), segment);
-    const seconds = segmentAskedSec(videoModelOf(job), segment);
+    const voice = voiceOf(job, segment.characterId);
+    if (!voice?.ready) return;
+    const { model, longPrompt } = speechAttempt(job, segment);
+    if (longPrompt.length) {
+      await update(key, (j) => withSegmentLongPrompts(j, id, longPrompt));
+      return;
+    }
+    const seconds = model ? askedSec(model, wantedSec(segment)) : null;
     if (!model || !seconds) {
       await update(key, (j) => stepReportedFailure(j, { segment: id }, TOO_LONG_TO_SAY));
       return;
     }
-    const voice = voiceOf(job, segment.characterId);
-    if (!voice?.ready) return;
-    const prompt = segmentPrompt(job, segment);
+    const voicePath = await voiceSampleFor(job, model, samplePath(voice.file));
+    if (!voicePath) {
+      await update(key, (j) =>
+        stepReportedFailure(j, { segment: id }, voiceTooShort(model.name), "voice-short"),
+      );
+      return;
+    }
+    const prompt = segmentPrompt(job, segment, model);
     const marked = (await markSending(key, { segment: id }))?.segments?.find((s) => s.id === id);
     if (!marked) return;
     const requestId = await submitSegment({
@@ -2698,7 +2773,7 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
       model,
       seconds,
       stillPath: join(jobDir(job), frame.file),
-      voicePath: samplePath(voice.file),
+      voicePath,
       prompt,
     });
     await patchSegmentOf(
@@ -2743,7 +2818,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
             j,
             "speech",
             segmentStep(id),
-            segmentEstimateUsd(videoModelOf(j), segment),
+            segmentEstimateUsd(speechChoice(j, segment), segment),
             segment.requestId,
           ),
           { segment: id },
@@ -2993,8 +3068,8 @@ async function runSubmitSound(key: string, job: VideoJob, id: string) {
   const marked = (await markSending(key, { sound: id }))?.sounds?.find((s) => s.id === id);
   if (!marked) return;
   try {
-    const { requestId } = await soundMaker(job).submit(job, marked);
-    await patchSoundOf(key, id)({ requestId, submittedAt: nowIso(), sending: undefined });
+    const { requestId, model } = await soundMaker(job).submit(job, marked);
+    await patchSoundOf(key, id)({ requestId, model, submittedAt: nowIso(), sending: undefined });
   } catch (error) {
     await soundFailed(key, id, (error as Error).message || String(error));
   }
@@ -3015,7 +3090,7 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
       return;
     }
     if (gaveNoAnswerInTime("sound", sound.submittedAt, Date.now(), result.state)) {
-      const outcome = await maker.cancel(sound);
+      const outcome = await maker.cancel(job, sound);
       if (finishedBeforeTheCancel(outcome)) return;
       await update(key, (j) =>
         chargedIfStillBilled(
@@ -3023,7 +3098,7 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
           j,
           "sound",
           STEP.sound(id),
-          asksUsd(jobSoundSource(j), [sound]),
+          soundAskUsd(j, sound),
           sound.requestId,
         ),
       );
@@ -3046,7 +3121,7 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
   }
   const file = revFile(job, `sound-${id.replace(/[^a-z0-9-]+/gi, "-")}`, "mp3");
   try {
-    await maker.download(url, sound, join(jobDir(job), file));
+    await maker.download(job, url, sound, join(jobDir(job), file));
     const fileSec = await probeSeconds(join(jobDir(job), file));
     await patchSoundOf(key, id)({ file, fileSec, error: undefined });
   } catch (error) {

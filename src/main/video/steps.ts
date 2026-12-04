@@ -7,13 +7,9 @@ import { calculated, type ResultCost } from "../../shared/cost/rates";
 import { imageModel } from "../../shared/image-models";
 import type { Asset } from "../../shared/ipc";
 import { placeholderOf, placeholdersIn, readMediaUrl } from "../../shared/live-plan";
+import { motionBody } from "../../shared/model-requests";
 import { OUTPUT_SIZE } from "../../shared/output-size";
-import {
-  correctionLine,
-  MOTION_OF_A_STILL_MOMENT,
-  withCleanFrame,
-  withCorrection,
-} from "../../shared/prompt-text";
+import { correctionLine } from "../../shared/prompt-text";
 import {
   type Gaze,
   productFreeProps,
@@ -21,14 +17,14 @@ import {
   withoutProducts,
 } from "../../shared/shot-plan";
 import {
+  frameModelId,
   type JobFrame,
   type JobShot,
   liveSeconds,
-  modelsOf,
+  shotModelId,
   type VideoJob,
-  videoModelOf,
 } from "../../shared/video-job";
-import { motionSec } from "../../shared/video-models";
+import { motionSec, motionSide, type VideoModel, videoModel } from "../../shared/video-models";
 import {
   type Canceller,
   type CancelOutcome,
@@ -218,13 +214,14 @@ export async function submitFrame(
   prompt.push(correctionLine(frame.note));
   const client = await fal();
   const urls = await uploadImages(client, paths);
-  const model = stillModel(job);
+  const model = stillModel(job, frame);
   return falSubmit(
     client,
     model.endpoint,
     model.input(prompt.filter(Boolean).join(" "), urls, "9:16"),
     {
       purpose: "video-frame",
+      model: frameModelId(job, frame),
       sessionId: job.sessionId,
       scriptId: job.scriptId,
       frame: frame.id,
@@ -233,7 +230,7 @@ export async function submitFrame(
   );
 }
 
-const stillModel = (job: VideoJob) => imageModel(modelsOf(job).image);
+const stillModel = (job: VideoJob, frame: JobFrame) => imageModel(frameModelId(job, frame));
 
 export type StepPoll =
   | { state: "pending" }
@@ -248,16 +245,16 @@ export async function pollFrame(job: VideoJob, frame: JobFrame): Promise<StepPol
     const elapsed = Date.now() - Date.parse(frame.submittedAt ?? new Date().toISOString());
     return elapsed < FIXTURE_FRAME_MS
       ? { state: "pending" }
-      : { state: "done", url: "fixture:cover", cost: calculated(frameUsd(job)) };
+      : { state: "done", url: "fixture:cover", cost: calculated(frameUsd(job, frame)) };
   }
   const client = await fal();
   const result = await falPoll<{ images?: { url: string }[] }>(
     client,
-    frame.endpoint ?? stillModel(job).endpoint,
+    frame.endpoint ?? stillModel(job, frame).endpoint,
     frame.requestId as string,
     {
       purpose: "video-frame",
-      cost: () => frameUsd(job),
+      cost: () => frameUsd(job, frame),
       sessionId: job.sessionId,
       scriptId: job.scriptId,
     },
@@ -282,7 +279,7 @@ export async function cancelFrame(
   cancel: Canceller = falCancel,
 ): Promise<CancelOutcome> {
   if (isFixture() || !frame.requestId) return NOTHING_BILLABLE_WAS_SENT;
-  return cancel(frame.endpoint ?? stillModel(job).endpoint, frame.requestId);
+  return cancel(frame.endpoint ?? stillModel(job, frame).endpoint, frame.requestId);
 }
 
 export async function cancelShot(
@@ -291,7 +288,10 @@ export async function cancelShot(
   cancel: Canceller = falCancel,
 ): Promise<CancelOutcome> {
   if (isFixture() || !shot.requestId) return NOTHING_BILLABLE_WAS_SENT;
-  return cancel(shot.endpoint ?? videoModelOf(job).motionEndpoint, shot.requestId);
+  return cancel(
+    shot.endpoint ?? motionSide(videoModel(shotModelId(job, shot))).endpoint,
+    shot.requestId,
+  );
 }
 
 export async function download(
@@ -379,8 +379,12 @@ function withCorrections(input: Record<string, unknown>, frame: JobFrame): Recor
   return { ...input, prompt: `${input.prompt} ${extra.join(" ")}` };
 }
 
-function stillRequest(job: VideoJob, keyframe: { input: Record<string, unknown> }) {
-  const model = stillModel(job);
+function stillRequest(
+  job: VideoJob,
+  frame: JobFrame,
+  keyframe: { input: Record<string, unknown> },
+) {
+  const model = stillModel(job, frame);
   const prompt = typeof keyframe.input.prompt === "string" ? keyframe.input.prompt : "";
   const references = placeholdersIn(keyframe.input).map((name) => `{{${name}}}`);
   return { endpoint: model.endpoint, input: model.input(prompt, references, "9:16") };
@@ -393,7 +397,7 @@ export async function submitLiveFrame(
 ): Promise<{ requestId: string; endpoint: string }> {
   const keyframe = job.live?.plan.keyframes.find((k) => k.id === frame.keyframe);
   if (!keyframe) throw new Error("Không tìm thấy khung hình trong kế hoạch");
-  const { endpoint, input: body } = stillRequest(job, keyframe);
+  const { endpoint, input: body } = stillRequest(job, frame, keyframe);
   const paths = new Map(
     placeholdersIn(body).map((name) => [name, { path: placeholderPath(job, name, files) }]),
   );
@@ -405,6 +409,7 @@ export async function submitLiveFrame(
   const input = await resolveInput(client, withCorrections(body, frame), paths);
   const requestId = await falSubmit(client, endpoint, input, {
     purpose: "video-frame",
+    model: frameModelId(job, frame),
     sessionId: job.sessionId,
     scriptId: job.scriptId,
     frame: frame.id,
@@ -414,7 +419,7 @@ export async function submitLiveFrame(
 }
 
 export async function pollLiveFrame(job: VideoJob, frame: JobFrame): Promise<StepPoll> {
-  const unit = frameUsd(job);
+  const unit = frameUsd(job, frame);
   if (isFixture()) {
     fixtureNetwork();
     const elapsed = Date.now() - Date.parse(frame.submittedAt ?? new Date().toISOString());
@@ -441,32 +446,21 @@ export async function pollLiveFrame(job: VideoJob, frame: JobFrame): Promise<Ste
   return { state: "done", url, cost: result.cost };
 }
 
-function motionPrompt(job: VideoJob, shot: JobShot): string {
-  const planned = job.live?.plan.routes[shot.index]?.input?.prompt;
-  const prompt = typeof planned === "string" && planned.trim() ? planned : MOTION_OF_A_STILL_MOMENT;
-  return withCorrection(prompt, shot.note);
-}
-
 export async function submitMotion(
   job: VideoJob,
   shot: JobShot,
+  model: VideoModel,
   framePath: string,
-): Promise<{ requestId: string; endpoint: string }> {
-  const model = videoModelOf(job);
-  const body = withCleanFrame(
-    model.motion({
-      prompt: motionPrompt(job, shot),
-      imageUrl: "{{keyframe}}",
-      seconds: motionSec(model, liveSeconds(job, shot)),
-    }),
-  );
+): Promise<{ requestId: string; endpoint: string; model: string }> {
+  const { endpoint } = motionSide(model);
+  const body = motionBody(job, shot, model);
   if (isFixture()) {
     fixtureNetwork();
-    return { requestId: `fixture-${randomUUID()}`, endpoint: model.motionEndpoint };
+    return { requestId: `fixture-${randomUUID()}`, endpoint, model: model.id };
   }
   const client = await fal();
   const input = await resolveInput(client, body, new Map([["keyframe", { path: framePath }]]));
-  const requestId = await falSubmit(client, model.motionEndpoint, input, {
+  const requestId = await falSubmit(client, endpoint, input, {
     purpose: "video-shot",
     model: model.id,
     seconds: motionSec(model, liveSeconds(job, shot)),
@@ -475,7 +469,7 @@ export async function submitMotion(
     shot: shot.index,
     attempt: shot.sending,
   });
-  return { requestId, endpoint: model.motionEndpoint };
+  return { requestId, endpoint, model: model.id };
 }
 
 export async function pollMotion(job: VideoJob, shot: JobShot): Promise<StepPoll> {
@@ -495,7 +489,7 @@ export async function pollMotion(job: VideoJob, shot: JobShot): Promise<StepPoll
     };
   }
   const client = await fal();
-  const endpoint = shot.endpoint ?? videoModelOf(job).motionEndpoint;
+  const endpoint = shot.endpoint ?? motionSide(videoModel(shot.model)).endpoint;
   const result = await falPoll<unknown>(client, endpoint, shot.requestId as string, {
     purpose: "video-shot",
     cost: () => usd,

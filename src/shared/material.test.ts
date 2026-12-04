@@ -51,7 +51,7 @@ const shot = (index: number, keyframe: string, patch: Partial<JobShot> = {}): Jo
 const live = { plan: { routes: [] } } as unknown as LiveDirection;
 
 const finished = (patch: Partial<VideoJob> = {}): VideoJob => ({
-  version: 3,
+  version: 4,
   sessionId: "s",
   scriptId: "1",
   seriesId: "x",

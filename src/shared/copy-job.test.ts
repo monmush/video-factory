@@ -14,11 +14,11 @@ describe("a copy of a script carries the free part of its video", () => {
       ...plannedJob(),
       direction: [WISH],
       stagedDirection: [WISH],
-      ownModels: { video: "minimax-h3-max" as const },
+      ownModels: { speech: "minimax-h3-max" as const, motion: "minimax-h3-max" as const },
     };
     expect(copyCarries(source, LINES, basis)).toEqual({
       direction: [WISH],
-      ownModels: { video: "minimax-h3-max" },
+      ownModels: { speech: "minimax-h3-max", motion: "minimax-h3-max" },
       restageFrom: basis,
     });
   });
@@ -35,7 +35,11 @@ describe("a copy of a script carries the free part of its video", () => {
   });
 
   it("gives another take its own models even without staging, and nothing from an old video", () => {
-    const models = { image: "gpt-image" as const, video: "wan-3" as const };
+    const models = {
+      image: "gpt-image" as const,
+      speech: "wan-3" as const,
+      motion: "wan-3" as const,
+    };
     expect(copyCarries(undefined, LINES, undefined, models)).toEqual({
       direction: [],
       ownModels: models,
