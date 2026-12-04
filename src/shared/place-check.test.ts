@@ -15,10 +15,15 @@ import {
   withoutOutdatedChecks,
 } from "./place-check";
 
-const found = (people: boolean, packaging: string | null = null): PlaceFinding => ({
+const underOldRule = (people: boolean, packaging: string | null = null): PlaceFinding => ({
   people,
   packaging,
   checkedAt: "2026-11-13T00:00:00.000Z",
+});
+
+const found = (people: boolean, packaging: string | null = null): PlaceFinding => ({
+  ...underOldRule(people, packaging),
+  rule: PLACE_CHECK_RULE,
 });
 
 const photo = (id: string, placeCheck?: PlaceFinding): AssetImage => ({
@@ -39,13 +44,13 @@ const place = (id: string, images: AssetImage[], kind: Asset["kind"] = "environm
 });
 
 describe("findings from an earlier rule", () => {
-  const current = { ...found(false, "tea pouch"), rule: PLACE_CHECK_RULE };
+  const current = found(false, "tea pouch");
 
   it("are dropped so the photo is checked again, on the photo and on its original", () => {
     const saved = place("p", [
       {
-        ...photo("a", found(false, "wall sign")),
-        original: { file: "o.png", placeCheck: found(true) },
+        ...photo("a", underOldRule(false, "wall sign")),
+        original: { file: "o.png", placeCheck: underOldRule(true) },
       },
       photo("b", current),
     ]);
@@ -55,8 +60,16 @@ describe("findings from an earlier rule", () => {
     expect(b?.placeCheck).toEqual(current);
   });
 
+  it("are checked again once the user takes back the choice to keep the photo", () => {
+    const accepted = { ...underOldRule(false, "wall sign"), accepted: true };
+    const [undone] = setAccepted([photo("a", accepted)], ["a"], false);
+    expect(undone?.placeCheck).toBeUndefined();
+    const [stillFlagged] = setAccepted([photo("b", { ...current, accepted: true })], ["b"], false);
+    expect(stillFlagged?.placeCheck).toEqual(current);
+  });
+
   it("stay when the user already chose to keep the photo as it is", () => {
-    const accepted = { ...found(true), accepted: true };
+    const accepted = { ...underOldRule(true), accepted: true };
     expect(withoutOutdatedChecks(place("p", [photo("a", accepted)])).images[0]?.placeCheck).toEqual(
       accepted,
     );

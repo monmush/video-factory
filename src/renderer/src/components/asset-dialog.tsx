@@ -23,7 +23,13 @@ import {
   referenceAfterReplace,
 } from "@shared/picture-composer";
 import type { PictureKind } from "@shared/picture-prompt";
-import { findingLabel, findingReason, isAccepted, isFlagged } from "@shared/place-check";
+import {
+  findingLabel,
+  findingReason,
+  isAccepted,
+  isFlagged,
+  PLACE_CHECK_RULE,
+} from "@shared/place-check";
 import { type VoiceTakes, voiceTakesOf } from "@shared/voice-takes";
 import {
   characterVoiceTraits,
@@ -433,10 +439,13 @@ function AssetForm({
         imageIds: [image.ref.id],
         accepted,
       });
+      const checkAgain = !accepted && image.check.rule !== PLACE_CHECK_RULE;
+      if (checkAgain) placeChecksRequested.current.delete(image.key);
       setImages((current) =>
-        current.map((i) =>
-          i.key === image.key && i.check ? { ...i, check: { ...i.check, accepted } } : i,
-        ),
+        current.map((i) => {
+          if (i.key !== image.key || !i.check) return i;
+          return { ...i, check: checkAgain ? undefined : { ...i.check, accepted } };
+        }),
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -912,6 +921,7 @@ function AssetForm({
         <div className="grid">
           <div
             role="tabpanel"
+            aria-label="Hình ảnh"
             inert={tab !== "pictures"}
             className={cn("col-start-1 row-start-1 min-w-0", tab !== "pictures" && "invisible")}
           >
@@ -919,6 +929,7 @@ function AssetForm({
           </div>
           <div
             role="tabpanel"
+            aria-label="Giọng nói"
             inert={tab !== "voice"}
             className={cn("col-start-1 row-start-1 min-w-0", tab !== "voice" && "invisible")}
           >
@@ -1256,8 +1267,12 @@ function AssetForm({
         <DialogHeader className="flex-row items-center gap-3 pr-12">
           <DialogTitle>{title}</DialogTitle>
           <TabsList className="ml-auto">
-            <TabsTab value="pictures">Hình ảnh</TabsTab>
-            <TabsTab value="voice">Giọng nói</TabsTab>
+            <TabsTab value="pictures" disabled={makingVoice}>
+              Hình ảnh
+            </TabsTab>
+            <TabsTab value="voice" disabled={pictureWork.making}>
+              Giọng nói
+            </TabsTab>
           </TabsList>
         </DialogHeader>
         {composerBody}

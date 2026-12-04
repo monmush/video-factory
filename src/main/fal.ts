@@ -62,7 +62,7 @@ function errorMessage(body: unknown, status: number): string {
   return `Lỗi ${status}`;
 }
 
-class ResultRejected extends Error {
+export class ResultRejected extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -116,21 +116,35 @@ export function falCall<T>(
   endpoint: string,
   input: Record<string, unknown>,
   log: FalCallLog<T>,
+  onSubmitted?: (requestId: string) => void,
 ): Promise<FalCallResult<T>> {
-  return duringBlockingPaidCall(() => callAndWait(fal, endpoint, input, log));
+  return duringBlockingPaidCall(async () => {
+    const { cost: _, costIsEstimate: __, purpose, ...extra } = log;
+    const { request_id: requestId } = await fal.queue.submit(endpoint, { input });
+    onSubmitted?.(requestId);
+    void recordSubmitted({ provider: "fal", endpoint, purpose, requestId, ...extra }).catch(
+      (error) => console.error("[fal] could not record request", error),
+    );
+    return waitAndCollect(fal, endpoint, requestId, log);
+  });
 }
 
-async function callAndWait<T>(
+export function falCollect<T>(
   fal: Fal,
   endpoint: string,
-  input: Record<string, unknown>,
+  requestId: string,
+  log: FalCallLog<T>,
+): Promise<FalCallResult<T>> {
+  return duringBlockingPaidCall(() => waitAndCollect(fal, endpoint, requestId, log));
+}
+
+async function waitAndCollect<T>(
+  fal: Fal,
+  endpoint: string,
+  requestId: string,
   log: FalCallLog<T>,
 ): Promise<FalCallResult<T>> {
   const { cost, purpose, costIsEstimate, ...extra } = log;
-  const { request_id: requestId } = await fal.queue.submit(endpoint, { input });
-  void recordSubmitted({ provider: "fal", endpoint, purpose, requestId, ...extra }).catch((error) =>
-    console.error("[fal] could not record request", error),
-  );
   await fal.queue.subscribeToStatus(endpoint, { requestId });
   const result = await fetchResult(endpoint, requestId);
   const data = result.data as T;

@@ -27,7 +27,7 @@ import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record, recordDerived } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
-import { createAsset, createProductBatch, deleteAsset, refPaths, updateAsset } from "./assets";
+import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./assets";
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
 import { pickBookend, saveSeriesBookends } from "./bookends";
@@ -384,7 +384,7 @@ export function registerIpc() {
   });
   const askedText = (value: unknown) => (typeof value === "string" ? value : "");
   handle("assets:describe", async ({ kind, name, text, images }) =>
-    describeAsset(kind, name, askedText(text), refPaths(await getWorkspace(), images)),
+    describeAsset(kind, name, askedText(text), await Promise.all(images.map(pictureRefPath))),
   );
 
   handle("voices:suggest", suggestVoices);

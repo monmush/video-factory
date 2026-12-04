@@ -77,7 +77,10 @@ export function setAccepted(
   return images.map((image) => {
     if (!imageIds.includes(image.id) || !foundSomething(image.placeCheck)) return image;
     const { accepted: _, ...finding } = image.placeCheck;
-    return { ...image, placeCheck: accepted ? { ...finding, accepted } : finding };
+    if (accepted) return { ...image, placeCheck: { ...finding, accepted } };
+    if (finding.rule === PLACE_CHECK_RULE) return { ...image, placeCheck: finding };
+    const { placeCheck: __, ...unchecked } = image;
+    return unchecked;
   });
 }
 

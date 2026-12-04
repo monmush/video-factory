@@ -19,7 +19,7 @@ function TabsTab({ className, ...props }: TabsPrimitive.Tab.Props) {
   return (
     <TabsPrimitive.Tab
       className={cn(
-        "inline-flex h-6 cursor-pointer items-center justify-center whitespace-nowrap rounded-[calc(var(--control-radius)-2px)] px-2.5 font-medium text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-popover data-active:text-foreground data-active:shadow-xs dark:data-active:bg-input",
+        "inline-flex h-6 cursor-pointer items-center justify-center whitespace-nowrap rounded-[calc(var(--control-radius)-2px)] px-2.5 font-medium text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-disabled:cursor-default data-disabled:opacity-50 data-active:bg-popover data-active:text-foreground data-active:shadow-xs dark:data-active:bg-input",
         className,
       )}
       {...props}

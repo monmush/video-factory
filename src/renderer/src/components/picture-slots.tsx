@@ -167,6 +167,7 @@ export function PictureSlots<T extends SlotPicture>({
         <button
           key={key}
           type="button"
+          aria-label="Tải ảnh lên"
           disabled={!canAdd}
           onClick={onAdd}
           className={cn(

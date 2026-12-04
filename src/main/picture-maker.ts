@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nativeImage } from "electron";
 import { calculated, type PixelSize, type ResultCost } from "../shared/cost/rates";
@@ -19,13 +19,15 @@ import {
   picturePrompt,
 } from "../shared/picture-prompt";
 import { stageFromUrl } from "./angles";
-import { falCall } from "./fal";
+import { falCall, falCollect, ResultRejected } from "./fal";
 import { uploadImages } from "./fal-upload";
 import { stagingDir } from "./media";
+import { duringBlockingPaidCall } from "./paid-calls";
 import { falClient, providerMode } from "./providers";
 
 const PURPOSE = "asset-picture";
 const DOWNLOAD_ATTEMPTS = 3;
+const RETRIES_OF_ONE_PAID_REQUEST = 3;
 const FIXTURE_PICTURE_MS = 4000;
 const FIXTURE_DARKEST_GREY = 0x60;
 const FIXTURE_GREY_RANGE = 0x80;
@@ -74,19 +76,35 @@ interface PaidPicture {
   cost: ResultCost;
 }
 
-const paidNotDelivered = new Map<string, PaidPicture>();
+interface Undelivered {
+  endpoint: string;
+  requestId: string;
+  retries: number;
+  paid?: PaidPicture;
+}
 
-const orderKey = (order: PictureOrder, model: PictureModelId, prompt: string) =>
-  JSON.stringify([order.kind, model, order.shape, order.referencePath, prompt]);
+type Delivered = { file: string; cost: ResultCost };
 
-async function deliver(
-  key: string,
-  paid: PaidPicture,
-): Promise<{ file: string; cost: ResultCost }> {
-  paidNotDelivered.set(key, paid);
-  const file = await stagePaidPicture(paid.url);
-  paidNotDelivered.delete(key);
-  return { file, cost: paid.cost };
+const undelivered = new Map<string, Undelivered>();
+const delivering = new Map<string, Promise<Delivered>>();
+
+async function orderKey(order: PictureOrder, model: PictureModelId, prompt: string) {
+  const reference = order.referencePath
+    ? createHash("sha256")
+        .update(await readFile(order.referencePath))
+        .digest("hex")
+    : null;
+  return JSON.stringify([order.kind, model, order.shape, reference, prompt]);
+}
+
+function countRetry(key: string, error: unknown) {
+  const known = undelivered.get(key);
+  if (!known) return;
+  if (error instanceof ResultRejected || known.retries + 1 >= RETRIES_OF_ONE_PAID_REQUEST) {
+    undelivered.delete(key);
+    return;
+  }
+  undelivered.set(key, { ...known, retries: known.retries + 1 });
 }
 
 async function stagePaidPicture(url: string): Promise<string> {
@@ -101,38 +119,82 @@ async function stagePaidPicture(url: string): Promise<string> {
   throw failure;
 }
 
+async function paidPicture(
+  key: string,
+  order: PictureOrder,
+  model: PictureModelId,
+  prompt: string,
+  usd: number,
+): Promise<PaidPicture> {
+  const known = undelivered.get(key);
+  if (known?.paid) return known.paid;
+  const fal = await falClient();
+  const log = {
+    purpose: PURPOSE,
+    assetKind: order.kind,
+    pictureModel: model,
+    shape: order.shape,
+    fromReference: order.referencePath !== null,
+    change: order.change,
+    cost: () => usd,
+    costIsEstimate: true,
+  };
+  type Answer = { images?: { url: string }[] };
+  const collectKnown = (request: Undelivered) =>
+    falCollect<Answer>(fal, request.endpoint, request.requestId, log);
+  const orderNew = async () => {
+    const [referenceUrl] = order.referencePath
+      ? await uploadImages(fal, [order.referencePath], REFERENCE_MAX_SIDE)
+      : [];
+    const request = pictureRequest(model, order.shape, prompt, referenceUrl);
+    return falCall<Answer>(fal, request.endpoint, request.input, log, (requestId) =>
+      undelivered.set(key, { endpoint: request.endpoint, requestId, retries: 0 }),
+    );
+  };
+  const { data, cost } = await (known ? collectKnown(known) : orderNew());
+  const url = data.images?.[0]?.url;
+  const request = undelivered.get(key);
+  if (!url || !request) {
+    undelivered.delete(key);
+    throw new Error("Mô hình không trả về ảnh");
+  }
+  const paid = { url, cost };
+  undelivered.set(key, { ...request, paid });
+  return paid;
+}
+
+async function payAndDeliver(
+  key: string,
+  order: PictureOrder,
+  model: PictureModelId,
+  prompt: string,
+  usd: number,
+): Promise<Delivered> {
+  try {
+    const paid = await paidPicture(key, order, model, prompt, usd);
+    const file = await stagePaidPicture(paid.url);
+    undelivered.delete(key);
+    return { file, cost: paid.cost };
+  } catch (error) {
+    countRetry(key, error);
+    throw error;
+  }
+}
+
 async function makeWithFal(
   order: PictureOrder,
   model: PictureModelId,
   prompt: string,
   usd: number,
-): Promise<{ file: string; cost: ResultCost }> {
-  const key = orderKey(order, model, prompt);
-  const paid = paidNotDelivered.get(key);
-  if (paid) return deliver(key, paid);
-  const fal = await falClient();
-  const [referenceUrl] = order.referencePath
-    ? await uploadImages(fal, [order.referencePath], REFERENCE_MAX_SIDE)
-    : [];
-  const request = pictureRequest(model, order.shape, prompt, referenceUrl);
-  const { data, cost } = await falCall<{ images?: { url: string }[] }>(
-    fal,
-    request.endpoint,
-    request.input,
-    {
-      purpose: PURPOSE,
-      assetKind: order.kind,
-      pictureModel: model,
-      shape: order.shape,
-      fromReference: Boolean(referenceUrl),
-      change: order.change,
-      cost: () => usd,
-      costIsEstimate: true,
-    },
+): Promise<Delivered> {
+  const key = await orderKey(order, model, prompt);
+  const running = delivering.get(key);
+  if (running) return running;
+  const work = duringBlockingPaidCall(() => payAndDeliver(key, order, model, prompt, usd)).finally(
+    () => delivering.delete(key),
   );
-  const imageUrl = data.images?.[0]?.url;
-  if (!imageUrl) throw new Error("Mô hình không trả về ảnh");
-  return deliver(key, { url: imageUrl, cost });
+  delivering.set(key, work);
+  return work;
 }
 
 export async function makePicture(order: PictureOrder): Promise<MadePicture> {

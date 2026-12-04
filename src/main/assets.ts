@@ -92,8 +92,6 @@ async function voiceTakesToSave(
   return kept;
 }
 
-const imageFiles = (asset?: Asset) => new Map(asset?.images.map((i) => [i.id, i.file]));
-
 const filesOf = (image: AssetImage) => [
   image.file,
   ...(image.cutout ? [image.cutout.file] : []),
@@ -310,13 +308,4 @@ export function deleteAsset(id: string): Promise<null> {
     await rm(dir, { recursive: true, force: true });
     return null;
   });
-}
-
-export function refPaths(ws: Workspace, refs: ImageRef[]): string[] {
-  return refs.map((ref) =>
-    imageRefPath(
-      ref,
-      ref.source === "asset" ? imageFiles(ws.assets.find((a) => a.id === ref.assetId)) : undefined,
-    ),
-  );
 }

@@ -51,6 +51,25 @@ describe("withMadePictures", () => {
     ]);
   });
 
+  it("keeps the model and cost of a made picture that sits under a cleaned one", () => {
+    const loaded = withMadePictures(
+      place({
+        images: [{ id: "1", file: "cleaned.png", origin: "ai", original: { file: file("a") } }],
+        imageTakes: [
+          { file: file("a"), model: "flux-3", shape: "9:16", costUsd: 0.07, costBilled: true, at },
+        ],
+      }),
+    );
+    expect(loaded.images[0]?.made).toBeUndefined();
+    expect(loaded.images[0]?.original?.made).toEqual({
+      model: "flux-3",
+      shape: "9:16",
+      costUsd: 0.07,
+      costBilled: true,
+      at,
+    });
+  });
+
   it("loads old versions it cannot read, and pictures without any, without failing", () => {
     const loaded = withMadePictures(
       place({ images: [{ id: "1", file: file("a") }], imageTakes: "nonsense" }),

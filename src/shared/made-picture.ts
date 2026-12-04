@@ -25,13 +25,25 @@ const takeFor = (takes: unknown, file: string): unknown =>
     ? takes.find((t) => t && typeof t === "object" && (t as { file?: unknown }).file === file)
     : undefined;
 
+function withMadeOriginal(
+  { made, ...original }: NonNullable<AssetImage["original"]>,
+  takes: unknown,
+): NonNullable<AssetImage["original"]> {
+  const kept = cleanMade(made ?? takeFor(takes, original.file));
+  return kept ? { ...original, made: kept } : original;
+}
+
 export function withMadePictures(saved: SavedPictures): Asset {
   const { imageTakes, images, ...rest } = saved;
   return {
     ...rest,
-    images: images.map(({ made, ...image }) => {
+    images: images.map(({ made, original, ...image }) => {
       const kept = cleanMade(made ?? takeFor(imageTakes, image.file));
-      return kept ? { ...image, made: kept } : image;
+      return {
+        ...image,
+        ...(kept ? { made: kept } : {}),
+        ...(original ? { original: withMadeOriginal(original, imageTakes) } : {}),
+      };
     }),
   };
 }
