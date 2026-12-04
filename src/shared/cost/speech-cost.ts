@@ -1,5 +1,6 @@
-import { type JobSegment, segmentAskedSec, segmentEstimateUsd } from "../speech";
-import { type JobCut, speechChoice, type VideoJob } from "../video-job";
+import { segmentAskedSec, segmentEstimateUsd } from "../model-requests";
+import type { JobSegment } from "../speech";
+import type { JobCut, VideoJob } from "../video-job";
 import type { PaidItem } from "./charges";
 import type { StepEstimate } from "./estimate";
 import { SPEAKING_SCENES } from "./group-names";
@@ -11,8 +12,7 @@ export const segmentStep = (id: string) => `${SEGMENT_STEP}${id}`;
 
 const SPEECH = "Nói";
 
-const segmentUsd = (job: VideoJob, s: JobSegment) =>
-  segmentEstimateUsd(speechChoice(job, s), s) ?? 0;
+const segmentUsd = (job: VideoJob, s: JobSegment) => segmentEstimateUsd(job, s) ?? 0;
 
 const reusedOrFree = (s: JobSegment) => s.state === "done" && s.costUsd === undefined;
 
@@ -34,13 +34,13 @@ function inUse(cut: JobCut): PaidItem[] {
 
 function steps(job: VideoJob): StepEstimate[] {
   return (job.segments ?? []).map((s, k) => {
-    const asked = segmentAskedSec(speechChoice(job, s), s);
+    const asked = segmentAskedSec(job, s);
     return {
       key: segmentStep(s.id),
       group: SPEAKING_SCENES,
       label: `Đoạn ${k + 1} · ${SPEECH}`,
       quantity: asked ? `${asked} giây` : "",
-      usd: reusedOrFree(s) ? 0 : segmentEstimateUsd(speechChoice(job, s), s),
+      usd: reusedOrFree(s) ? 0 : segmentEstimateUsd(job, s),
     };
   });
 }

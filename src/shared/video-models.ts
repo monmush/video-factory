@@ -331,6 +331,13 @@ export const VIDEO_MODELS = [
     motion: { endpoint: "fal-ai/veo3.1/fast/image-to-video", usdPerSec: 0.1, input: veoMotion },
   },
   {
+    id: "veo-3-1-lite",
+    name: "Veo 3.1 Lite",
+    lengths: { values: [4, 6, 8] },
+    encodeSec: withS,
+    motion: { endpoint: "fal-ai/veo3.1/lite/image-to-video", usdPerSec: 0.05, input: veoMotion },
+  },
+  {
     id: "gemini-omni-flash",
     name: "Gemini Omni Flash 1.2",
     lengths: { min: 3, max: 15 },
@@ -485,9 +492,6 @@ export function modelToTry(
 
 export const speechModelToTry = (chosen: string, rejected: readonly string[], wantedSec: number) =>
   modelToTry("speech", chosen, rejected, (m) => askedSec(m, wantedSec) !== null);
-
-export const motionModelToTry = (chosen: string, rejected: readonly string[]) =>
-  modelToTry("motion", chosen, rejected);
 
 export const speechUsd = (model: VideoModel, asked: number) => asked * speechSide(model).usdPerSec;
 

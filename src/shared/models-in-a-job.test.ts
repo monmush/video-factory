@@ -2,20 +2,20 @@ import { describe, expect, it } from "vitest";
 import { withInUsePaid } from "./cost/charges.fixture";
 import { shotEstimateUsd } from "./cost/estimate";
 import { finished, NOW, plannedJob, running, withStills } from "./job.fixture";
-import { motionAttempt, segmentPrompt, speechAttempt } from "./model-requests";
+import {
+  motionAttempt,
+  segmentPrompt,
+  shotAskedSec,
+  shotModelId,
+  speechAttempt,
+  withModelsPassedOver,
+} from "./model-requests";
 import { AUTO_MODELS } from "./models";
 import { sharedPicture } from "./shared-material";
 import { usedModels } from "./used-models";
-import { applyFix, FixError, fixPriceUsd } from "./video-fix";
-import {
-  frameModelId,
-  migrateJob,
-  retryShot,
-  shotModelId,
-  speechChoice,
-  type VideoJob,
-} from "./video-job";
-import { motionUsd, videoModel } from "./video-models";
+import { applyFix, FixError, fixPriceUsd, retryPriceUsd } from "./video-fix";
+import { frameModelId, migrateJob, retryShot, speechChoice, type VideoJob } from "./video-job";
+import { motionSide, motionUsd, videoModel } from "./video-models";
 
 const MOVING = 1;
 
@@ -68,6 +68,13 @@ describe("a speaking line that the chosen model refused", () => {
     expect(speechAttempt(job, once).model?.id).toBe("wan-3");
     const all = { ...segment, rejectedModels: ["seedance-2-5", "wan-3", "minimax-h3-max"] };
     expect(speechAttempt(job, all).model).toBeNull();
+  });
+
+  it("a voice sample too short for the model sends the line to the next one and says why", () => {
+    const job = { ...plannedJob(), models: { ...AUTO_MODELS, speech: "vidu-q4" as const } };
+    const passed = withModelsPassedOver(firstSegment(job), ["vidu-q4"], "voice-short", NOW);
+    expect(speechAttempt(job, passed).model?.id).toBe("wan-3");
+    expect(passed.mishaps?.at(-1)).toMatchObject({ kind: "voice-short", model: "vidu-q4" });
   });
 
   it("Thử lại starts the line again with a clean slate", () => {
@@ -151,6 +158,48 @@ describe("redoing one scene on another model", () => {
   it("refuses a model that cannot make that kind of scene", () => {
     const wrong = [{ op: "redo_shot" as const, shot: MOVING, model: "gpt-image" }];
     expect(() => applyFix(done(), wrong, NOW)).toThrow(FixError);
+  });
+});
+
+const lasting = (job: VideoJob, seconds: number): VideoJob => ({
+  ...job,
+  shots: job.shots.map((s) => (s.index === MOVING ? { ...s, start: 0, end: seconds } : s)),
+});
+
+const movingShot = (job: VideoJob) => job.shots[MOVING] as VideoJob["shots"][number];
+
+describe("the model priced for a scene is the model that makes it", () => {
+  it("a redo whose prompt is too long for the chosen model is priced on the model that will make it", () => {
+    const job = done();
+    const long = "x".repeat(3000);
+    const redo = { op: "redo_shot" as const, shot: MOVING, note: long, model: "kling-2-5-turbo" };
+    const fixed = applyFix(job, [redo], NOW);
+    expect(motionAttempt(fixed, movingShot(fixed)).model?.id).toBe("wan-3");
+    expect(fixPriceUsd(job, [redo], NOW)).toBeCloseTo(motionUsd(videoModel("wan-3"), 1));
+    const failed = {
+      ...job,
+      shots: job.shots.map((s) =>
+        s.index === MOVING ? { ...s, state: "failed" as const, error: "x" } : s,
+      ),
+    };
+    expect(retryPriceUsd(failed, MOVING, long, "kling-2-5-turbo")).toBeCloseTo(
+      motionUsd(videoModel("wan-3"), 1),
+    );
+  });
+
+  it("a 9-second moving scene chosen on Veo 3.1 is made and priced on Wan 3.0 at 9 seconds", () => {
+    const job = lasting({ ...done(), models: { ...AUTO_MODELS, motion: "veo-3-1" as const } }, 9);
+    const shot = movingShot(job);
+    expect(shotModelId(job, shot)).toBe("wan-3");
+    expect(shotAskedSec(job, shot)).toBe(9);
+    expect(shotEstimateUsd(job, shot)).toBeCloseTo(9 * motionSide(videoModel("wan-3")).usdPerSec);
+  });
+
+  it("a scene longer than any model in turn makes asks the first model for its longest length", () => {
+    const job = lasting({ ...done(), models: { ...AUTO_MODELS, motion: "veo-3-1" as const } }, 40);
+    const shot = movingShot(job);
+    expect(shotModelId(job, shot)).toBe("veo-3-1");
+    expect(shotAskedSec(job, shot)).toBe(8);
   });
 });
 

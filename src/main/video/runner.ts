@@ -63,15 +63,17 @@ import { finishedVideo, plannedMotion } from "../../shared/material";
 import {
   type MishapKind,
   mishapOfError,
+  NO_MODEL_TAKES_IT,
   NO_SPEECH_HEARD,
   TOO_LONG_TO_SAY,
-  voiceTooShort,
 } from "../../shared/mishaps";
 import {
   motionAttempt,
+  segmentEstimateUsd,
   segmentPrompt,
+  shotAskedSec,
   speechAttempt,
-  withLongPrompts,
+  withModelsPassedOver,
 } from "../../shared/model-requests";
 import {
   isModel,
@@ -129,22 +131,12 @@ import {
   sharedVoice,
 } from "../../shared/shared-material";
 import type { ShotList } from "../../shared/shot-list";
-import {
-  castOf,
-  heldSpans,
-  holdInserts,
-  lineOffsets,
-  shotTimes,
-  withHolds,
-} from "../../shared/shot-plan";
+import { castOf, heldSpans, holdInserts, lineOffsets } from "../../shared/shot-plan";
 import { type JobSound, placeLayers, soundToSend } from "../../shared/sound";
 import type { JobSegment } from "../../shared/speech";
 import {
-  cutFrom,
   cutOffAskedAgainLonger,
   dialogueCuts,
-  type SpeechTimeline,
-  segmentEstimateUsd,
   speechCutOff,
   speechTimeline,
   wantedSec,
@@ -204,6 +196,7 @@ import {
   newJob,
   nextActions,
   nextAverage,
+  placedOnTimeline,
   plannedFrame,
   repaced,
   requestWithdrawn,
@@ -213,12 +206,10 @@ import {
   retryShot as retryShotState,
   revFile,
   runThrough,
-  type ShotInput,
   type StepAverages,
   segmentAnchor,
   segmentHeard,
   settle,
-  shotModelOf,
   speechChoice,
   spokenLines,
   stepReportedFailure,
@@ -228,12 +219,11 @@ import {
   type VideoJob,
   waitingForNetwork,
   wentOffline,
-  withJobSounds,
+  withDialogue,
   withOwnModel,
-  withShotTimes,
   withSpeech,
 } from "../../shared/video-job";
-import { askedSec, motionSec, speechSide, type VideoModel } from "../../shared/video-models";
+import { askedSec, speechModelToTry, speechSide, type VideoModel } from "../../shared/video-models";
 import {
   PROVIDER_REQUESTS_AT_ONCE,
   pollEveryMs,
@@ -2011,23 +2001,6 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
   }
 }
 
-async function placeShots(key: string, current: VideoJob, speech: SpeechTimeline) {
-  const total = current.dialogueSec ?? 0;
-  const planned = current.shots.map((s) => ({ line: s.lineIndex, text: s.text, hold: s.hold }));
-  const spoken = shotTimes(planned, current.lineSpans ?? [], total, speech.timing);
-  const { times } = withHolds(spoken, planned);
-  const inputs: ShotInput[] = current.shots.map((shot, i) => {
-    const time = times[i] as { start: number; end: number };
-    const piece = shot.speech && speech.pieces.find((p) => p.segment === shot.speech);
-    const words = spoken[i] as { start: number; end: number };
-    return piece ? { ...time, cutFrom: cutFrom(piece, words.start) } : time;
-  });
-  await update(key, (j) => ({
-    ...withJobSounds(withShotTimes(j, inputs)),
-    phaseStartedAt: nowIso(),
-  }));
-}
-
 async function runSpeechTimeline(key: string, job: VideoJob) {
   const dir = jobDir(job);
   try {
@@ -2040,30 +2013,23 @@ async function runSpeechTimeline(key: string, job: VideoJob) {
     );
     if (!segments.length || heard.length !== segments.length) throw new Error("Thiếu lời nói");
     const timeline = speechTimeline(heard, job.lines.length);
-    let current = job;
-    if (!current.dialogue) {
-      const dialogue = revFile(current, "dialogue", "mp3");
+    if (!job.dialogue) {
+      const dialogue = revFile(job, "dialogue", "mp3");
       const work = join(dir, "speech-work");
       await rm(work, { recursive: true, force: true });
       await mkdir(work, { recursive: true });
       const clipOf = (id: string) => segments.find((s) => s.id === id)?.clip;
-      const cuts = dialogueCuts(timeline.pieces, clipOf, current.spokenBefore);
+      const cuts = dialogueCuts(timeline.pieces, clipOf, job.spokenBefore);
       await joinSpeech(
         cuts.map((c) => ({ clip: join(dir, c.file), from: c.from, to: c.to })),
         work,
         join(dir, dialogue),
       );
       await rm(work, { recursive: true, force: true }).catch(() => undefined);
-      const saved = await update(key, ({ spokenBefore: _, ...j }) => ({
-        ...j,
-        dialogue,
-        dialogueSec: timeline.dialogueSec,
-        lineSpans: timeline.lineSpans,
-      }));
-      if (!saved) return;
-      current = saved;
+      await update(key, (j) => withDialogue(j, dialogue, timeline, nowIso()));
+      return;
     }
-    await placeShots(key, current, timeline);
+    await update(key, (j) => placedOnTimeline(j, timeline, nowIso()));
   } catch (error) {
     await fail(key, error);
   }
@@ -2628,9 +2594,8 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
   const clip = revFile(job, `shot-${String(index + 1).padStart(2, "0")}`, "mp4");
   let clipSec: number;
   try {
-    const model = shotModelOf(job, shot);
     await download(url, join(dir, clip), {
-      seconds: model ? motionSec(model, liveSeconds(job, shot)) : liveSeconds(job, shot),
+      seconds: shotAskedSec(job, shot) ?? liveSeconds(job, shot),
     });
     await online(key);
     clipSec = await probeSeconds(join(dir, clip));
@@ -2681,16 +2646,19 @@ async function clipRejected(
   return true;
 }
 
-function withSegmentLongPrompts(job: VideoJob, id: string, longPrompt: readonly string[]) {
+function withSegmentModelsPassedOver(
+  job: VideoJob,
+  id: string,
+  models: readonly string[],
+  why: MishapKind,
+) {
   return {
     ...job,
     segments: job.segments?.map((s) =>
-      s.id === id ? withLongPrompts(s, longPrompt, nowIso()) : s,
+      s.id === id ? withModelsPassedOver(s, models, why, nowIso()) : s,
     ),
   };
 }
-
-const NO_MODEL_TAKES_IT = "Không mô hình nào nhận được cảnh này";
 
 async function motionModelFor(
   key: string,
@@ -2702,13 +2670,24 @@ async function motionModelFor(
     await update(key, (j) => ({
       ...j,
       shots: j.shots.map((s) =>
-        s.index === shot.index ? withLongPrompts(s, longPrompt, nowIso()) : s,
+        s.index === shot.index ? withModelsPassedOver(s, longPrompt, "long-prompt", nowIso()) : s,
       ),
     }));
   }
   if (model) return model;
   await update(key, (j) => stepReportedFailure(j, { shot: shot.index }, NO_MODEL_TAKES_IT));
   return null;
+}
+
+async function writtenWhole(file: string, write: (partial: string) => Promise<unknown>) {
+  const partial = join(dirname(file), `.${randomUUID()}-${basename(file)}`);
+  try {
+    await write(partial);
+    await rename(partial, file);
+  } catch (error) {
+    await rm(partial, { force: true });
+    throw error;
+  }
 }
 
 const voiceSampleCut = (job: VideoJob, file: string, seconds: number) =>
@@ -2724,7 +2703,8 @@ async function voiceSampleFor(
   if (seconds + 1e-3 < min) return null;
   if (seconds <= max) return sample;
   const cut = voiceSampleCut(job, sample, max);
-  if (!(await fileExists(cut))) await audioPart(sample, max, cut);
+  if (!(await fileExists(cut)))
+    await writtenWhole(cut, (partial) => audioPart(sample, max, partial));
   return cut;
 }
 
@@ -2747,24 +2727,30 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
     if (!voice?.ready) return;
     const { model, longPrompt } = speechAttempt(job, segment);
     if (longPrompt.length) {
-      await update(key, (j) => withSegmentLongPrompts(j, id, longPrompt));
+      await update(key, (j) => withSegmentModelsPassedOver(j, id, longPrompt, "long-prompt"));
       return;
     }
     const seconds = model ? askedSec(model, wantedSec(segment)) : null;
     if (!model || !seconds) {
-      await update(key, (j) => stepReportedFailure(j, { segment: id }, TOO_LONG_TO_SAY));
+      const tooLong = speechModelToTry(speechChoice(job, segment), [], wantedSec(segment)) === null;
+      await update(key, (j) =>
+        stepReportedFailure(j, { segment: id }, tooLong ? TOO_LONG_TO_SAY : NO_MODEL_TAKES_IT),
+      );
       return;
     }
     const voicePath = await voiceSampleFor(job, model, samplePath(voice.file));
     if (!voicePath) {
-      await update(key, (j) =>
-        stepReportedFailure(j, { segment: id }, voiceTooShort(model.name), "voice-short"),
-      );
+      await update(key, (j) => withSegmentModelsPassedOver(j, id, [model.id], "voice-short"));
       return;
     }
     const prompt = segmentPrompt(job, segment, model);
-    const marked = (await markSending(key, { segment: id }))?.segments?.find((s) => s.id === id);
-    if (!marked) return;
+    const sending = await markSending(key, { segment: id });
+    const marked = sending?.segments?.find((s) => s.id === id);
+    if (!sending || !marked) return;
+    if (sending.status !== "running" || marked.state !== "queued") {
+      await patchSegmentOf(key, id)({ sending: undefined });
+      return;
+    }
     const requestId = await submitSegment({
       job,
       segment: marked,
@@ -2816,7 +2802,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
             j,
             "speech",
             segmentStep(id),
-            segmentEstimateUsd(speechChoice(j, segment), segment),
+            segmentEstimateUsd(j, segment),
             segment.requestId,
           ),
           { segment: id },

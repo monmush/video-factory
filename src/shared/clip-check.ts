@@ -1,7 +1,7 @@
 import { withMishaps } from "./mishaps";
-import { type JobSegment, wantedSec } from "./speech";
-import { type JobShot, shotMakerId, speechChoice, type VideoJob } from "./video-job";
-import { speechModelToTry } from "./video-models";
+import { speechAttempt } from "./model-requests";
+import type { JobSegment } from "./speech";
+import { type JobShot, shotMakerId, type VideoJob } from "./video-job";
 
 export const MAX_AUTO_REDOS_PER_SHOT = 2;
 export const MAX_AUTO_REDOS_PER_VIDEO = 4;
@@ -93,9 +93,6 @@ export function rejectSegmentClip(
     ...withMishaps(sent, ["lettering"], at, sent.model),
     rejectedModels,
   };
-  const modelLeft =
-    speechModelToTry(speechChoice(job, judged), rejectedModels, wantedSec(judged)) !== null;
-  const redo = mayRedoSegment(job, sent) && modelLeft;
   const discarded: JobSegment = {
     ...judged,
     requestId: undefined,
@@ -109,6 +106,8 @@ export function rejectSegmentClip(
     costBilled: undefined,
     rejectedClips: (sent.rejectedClips ?? 0) + 1,
   };
+  const modelLeft = speechAttempt(job, { ...discarded, state: "queued" }).model !== null;
+  const redo = mayRedoSegment(job, sent) && modelLeft;
   const next: JobSegment = redo
     ? {
         ...discarded,

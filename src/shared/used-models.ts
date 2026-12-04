@@ -1,13 +1,7 @@
 import { stillToPayUsd } from "./cost/estimate";
+import { shotModelId } from "./model-requests";
 import { KIND_LABEL, type ModelKind, modelName } from "./models";
-import {
-  frameModelId,
-  type JobFrame,
-  madeByProvider,
-  modelsOf,
-  shotModelId,
-  type VideoJob,
-} from "./video-job";
+import { frameModelId, type JobFrame, madeByProvider, modelsOf, type VideoJob } from "./video-job";
 import { isVoiceModelId, voiceModel } from "./voice-models";
 
 export type UsedKind = ModelKind | "voice";

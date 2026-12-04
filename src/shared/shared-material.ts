@@ -1,11 +1,11 @@
 import { plannedMotion } from "./material";
+import { shotModelId } from "./model-requests";
 import {
   frameFor,
   frameModelId,
   type JobFrame,
   type JobShot,
   plannedFrame,
-  shotModelId,
   type VideoJob,
 } from "./video-job";
 import { queuedBefore } from "./video-queue";

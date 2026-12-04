@@ -44,7 +44,9 @@ The operator never classifies the problem. The chat does, and code computes the 
 
 ### Not possible yet (the chat says so)
 
-Anything that changes what is said once speech exists: a speaking shot, its still, a line (refused with "Chưa sửa được phần lời nói của video"; since 25 November 2026 every video speaks through its video model). Moving, wide, detail and product shots can still be made again.
+Changing the words of a line once speech exists (refused with "Chưa sửa được phần lời nói của video"); the chat edits the script instead, which makes a new video.
+
+Since 4 December 2026 a speaking clip can be made again without changing its words (fixture mode only so far). Redoing a speaking shot remakes its line on the chosen speaking model; redoing a character's still remakes every line spoken on it. Only those clips are paid. The other lines are not asked again: their raw clips are gone from a finished video ([disk space](STORAGE_DECISIONS.md)), so the new dialogue file is joined from the previous dialogue file and the new clip (`dialogueBefore` and `withSpeechRemade` in `src/shared/video-fix.ts`, `dialogueCuts` in `src/shared/speech.ts`). Every later shot and subtitle moves for free, and "Bản trước" goes back. A video whose saved speech positions do not add up to its dialogue file is refused ("Lời nói của bản này dựng theo cách cũ nên chưa làm lại được").
 
 Characters walking or standing up; detail shots with real motion (they are a still with a slow push-in); two people speaking in one shot; correcting a subtitle on its own (subtitles are timed from the voice's own text); music.
 
@@ -85,7 +87,7 @@ Open:
 
 Asked after the test round of 28 November.
 
-- **A note on a redo.** Picking a scene opens the bar with a one-line field, "Muốn đổi gì? (không bắt buộc)", above "Giữ để làm lại". The note goes to what is made again: the picture when the redo draws it again, the clip (and its speech) when the video model makes it again, added to the prompt as a correction to follow exactly. It stays for later redos until a new note replaces it and never changes the price. Empty means a plain redo. A failed scene goes through the same bar ("Thử lại" selects it, then "Giữ để thử lại"). Known limit: on a finished video the redo remakes the clip from the same picture, so a wish about what the picture shows needs "Sửa video" in the chat.
+- **A note on a redo.** Picking a scene opens the bar with a one-line field, "Muốn đổi gì? (không bắt buộc)", above "Giữ để làm lại". The note goes to what is made again: the picture when the redo draws it again, the clip (and its speech) when the video model makes it again, added to the prompt as a correction to follow exactly. It stays for later redos until a new note replaces it and never changes the price. Empty means a plain redo. A failed scene goes through the same bar ("Thử lại" selects it, then "Giữ để thử lại"). Since 4 December 2026 the bar also chooses what is made again, "Video" (the clip, from the same picture) or "Hình ảnh" (the picture and everything made from it), and the model for it, each with its price ([AI models](MODEL_DECISIONS.md)); this replaces the earlier limit that a wish about the picture needed "Sửa video" in the chat.
 - **Subtitles per batch.** The Video page has a quiet strip of settings at the top; its one setting is "Phụ đề" (on by default, stored on the session). Switching it re-assembles every finished video of the batch on this Mac, free, while the old cut stays playable; videos still being made pick it up at assembly. It is not a fix: no "Bản trước", no cost, and a failed re-assembly leaves the old video intact. Videos made the old way are left as they are. Code: `src/shared/recut.ts`.
 
 ## Step 4 "Tải xuống": watch, select, save — built 3 December 2026

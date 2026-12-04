@@ -1,5 +1,6 @@
 import { imageModel } from "../image-models";
 import { ROUTE_LABEL, type Route } from "../live-plan";
+import { shotAskedSec, shotModelOf } from "../model-requests";
 import { stagedWithoutPlace } from "../series-place";
 import { type JobSound, type SoundAsk, soundInFlight, soundToSend } from "../sound";
 import { soundUsd } from "../sound-models";
@@ -11,22 +12,21 @@ import {
   type JobShot,
   jobSoundCues,
   jobSoundSource,
-  liveSeconds,
   madeByProvider,
-  shotModelOf,
   soundModelOf,
   type VideoJob,
 } from "../video-job";
-import { motionSec, motionUsd } from "../video-models";
+import { motionSide } from "../video-models";
 import { STEP } from "./charges";
 import { SPEAKING_SCENES } from "./group-names";
 import { COST_PARTS } from "./parts";
 import { CUTOUT_USD, VOICE_SAMPLE_USD } from "./rates";
 import { voiceFilesToMake, voicesToMakeUsd } from "./voice-cost";
 
-export function shotEstimateUsd(job: Pick<VideoJob, "models" | "pace">, shot: JobShot): number {
+export function shotEstimateUsd(job: VideoJob, shot: JobShot): number {
   const model = madeByProvider(shot) ? shotModelOf(job, shot) : null;
-  return model ? motionUsd(model, liveSeconds(job, shot)) : 0;
+  const asked = model && shotAskedSec(job, shot);
+  return model && asked ? asked * motionSide(model).usdPerSec : 0;
 }
 
 export const frameUsd = (
@@ -198,8 +198,8 @@ function frameSteps(job: VideoJob): StepEstimate[] {
 }
 
 function shotQuantity(job: VideoJob, shot: JobShot): string {
-  const model = madeByProvider(shot) ? shotModelOf(job, shot) : null;
-  return model ? `${motionSec(model, liveSeconds(job, shot))} giây` : "";
+  const asked = madeByProvider(shot) ? shotAskedSec(job, shot) : null;
+  return asked ? `${asked} giây` : "";
 }
 
 const ROUTE_GROUP: Record<Route, string> = { ...ROUTE_LABEL, "lip-sync": SPEAKING_SCENES };

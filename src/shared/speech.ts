@@ -3,15 +3,7 @@ import { type Mishap, SPEECH_CUT_OFF, withMishaps } from "./mishaps";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { type Alignment, estimatePartSec, type LineChars } from "./shot-plan";
 import type { JobShot } from "./video-job";
-import {
-  askedSec,
-  longerSpeechSec,
-  SPEECH_MARGIN_SEC,
-  speechModelToTry,
-  speechUsd,
-  type VideoModel,
-  videoModel,
-} from "./video-models";
+import { longerSpeechSec, SPEECH_MARGIN_SEC, videoModel } from "./video-models";
 
 export type SegmentState = "queued" | "rendering" | "done" | "failed" | "stopped";
 
@@ -135,25 +127,8 @@ export const speakingSec = (seg: Pick<SpeechSegment, "text" | "pace">) =>
 export const wantedSec = (seg: Pick<JobSegment, "text" | "hold" | "atLeastSec" | "pace">) =>
   Math.max(speakingSec(seg) + seg.hold + SPEECH_MARGIN_SEC, seg.atLeastSec ?? 0);
 
-const sentOrMade = (seg: JobSegment) =>
+export const segmentSentOrMade = (seg: JobSegment) =>
   Boolean(seg.requestId || seg.state === "rendering" || seg.state === "done");
-
-export function segmentModel(chosen: string, seg: JobSegment): VideoModel | null {
-  if (seg.model && sentOrMade(seg)) return videoModel(seg.model);
-  return speechModelToTry(chosen, seg.rejectedModels ?? [], wantedSec(seg));
-}
-
-export function segmentAskedSec(chosen: string, seg: JobSegment): number | null {
-  if (seg.seconds && sentOrMade(seg)) return seg.seconds;
-  const model = segmentModel(chosen, seg);
-  return model ? askedSec(model, wantedSec(seg)) : null;
-}
-
-export function segmentEstimateUsd(chosen: string, seg: JobSegment): number | null {
-  const model = segmentModel(chosen, seg);
-  const asked = segmentAskedSec(chosen, seg);
-  return model && asked ? speechUsd(model, asked) : null;
-}
 
 const clearedRequest = (seg: JobSegment): JobSegment => ({
   ...seg,
@@ -225,8 +200,8 @@ export function segmentCutOff(
   chosen: string,
   at = new Date().toISOString(),
 ): JobSegment {
-  const asked = segmentAskedSec(chosen, seg) ?? wantedSec(seg);
-  const model = segmentModel(chosen, seg) ?? videoModel(chosen);
+  const asked = seg.seconds ?? wantedSec(seg);
+  const model = videoModel(seg.model ?? chosen);
   return {
     ...withMishaps(segmentAttemptFailed(seg, SPEECH_CUT_OFF), ["cut"], at, seg.model),
     costUsd: undefined,

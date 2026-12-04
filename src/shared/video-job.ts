@@ -37,7 +37,7 @@ import { isNetworkError, MAX_BUSY_ANSWERS, providerBusy, retryDelayMs } from "./
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import type { RestageBasis } from "./restage";
 import type { Reworded, RewordedFrom } from "./reworded";
-import type { Framing, ShotKind, ShotPlan } from "./shot-plan";
+import { type Framing, type ShotKind, type ShotPlan, shotTimes, withHolds } from "./shot-plan";
 import {
   type CueShot,
   type JobSound,
@@ -53,14 +53,15 @@ import {
 } from "./sound";
 import { type SoundModel, soundModel } from "./sound-models";
 import {
+  cutFrom,
   cutOffAskedAgainLonger,
   type DialogueSource,
   type JobSegment,
   type SpeechBounds,
+  type SpeechTimeline,
   segmentAttemptFailed,
   segmentCutOff,
   segmentKept,
-  segmentModel,
   segmentOpen,
   segmentTriedAfresh,
   segmentWithdrawn,
@@ -68,7 +69,7 @@ import {
   withSegments,
 } from "./speech";
 import type { Tempo } from "./tempo";
-import { isRoleModelId, motionModelToTry, type VideoModel, videoModel } from "./video-models";
+import { isRoleModelId } from "./video-models";
 
 export const UNKNOWN_MODEL = "Không tìm thấy mô hình này";
 
@@ -446,24 +447,8 @@ export const frameModelId = (job: ModelsOfJob, frame: Pick<JobFrame, "pick" | "m
 export const motionChoice = (job: ModelsOfJob, shot: Pick<JobShot, "pick">) =>
   shot.pick ?? modelsOf(job).motion;
 
-export const shotModelOf = (
-  job: ModelsOfJob,
-  shot: Pick<JobShot, "pick" | "model" | "rejectedModels">,
-): VideoModel | null =>
-  shot.model
-    ? videoModel(shot.model)
-    : motionModelToTry(motionChoice(job, shot), shot.rejectedModels ?? []);
-
-export const shotModelId = (
-  job: ModelsOfJob,
-  shot: Pick<JobShot, "pick" | "model" | "rejectedModels">,
-): string => shotModelOf(job, shot)?.id ?? motionChoice(job, shot);
-
 export const speechChoice = (job: ModelsOfJob, seg: Pick<JobSegment, "pick">) =>
   seg.pick ?? modelsOf(job).speech;
-
-export const segmentModelOf = (job: ModelsOfJob, seg: JobSegment): VideoModel | null =>
-  segmentModel(speechChoice(job, seg), seg);
 
 export const soundModelOf = (job: ModelsOfJob, sound?: Pick<JobSound, "model">): SoundModel =>
   soundModel(sound?.model ?? modelsOf(job).sound);
@@ -800,7 +785,7 @@ function migratedVersion(saved: SavedJob): VideoJob {
 }
 
 export const shotMakerId = (job: Pick<VideoJob, "models" | "dubbed">, shot: JobShot) =>
-  job.dubbed ? undefined : shotModelId(job, shot);
+  job.dubbed ? undefined : (shot.model ?? motionChoice(job, shot));
 
 function withMishapsOfOldJobs(job: VideoJob): VideoJob {
   const at = job.updatedAt;
@@ -1004,6 +989,33 @@ export function withShotTimes(job: VideoJob, inputs: ShotInput[]): VideoJob {
       return { ...next, state: s.state === "planned" && hasInput(next) ? "queued" : s.state };
     }),
   };
+}
+
+export function placedOnTimeline(job: VideoJob, speech: SpeechTimeline, at: string): VideoJob {
+  const planned = job.shots.map((s) => ({ line: s.lineIndex, text: s.text, hold: s.hold }));
+  const spoken = shotTimes(planned, job.lineSpans ?? [], job.dialogueSec ?? 0, speech.timing);
+  const { times } = withHolds(spoken, planned);
+  const inputs: ShotInput[] = job.shots.map((shot, i) => {
+    const time = times[i] as { start: number; end: number };
+    const piece = shot.speech && speech.pieces.find((p) => p.segment === shot.speech);
+    const words = spoken[i] as { start: number; end: number };
+    return piece ? { ...time, cutFrom: cutFrom(piece, words.start) } : time;
+  });
+  return { ...withJobSounds(withShotTimes(job, inputs)), phaseStartedAt: at };
+}
+
+export function withDialogue(
+  job: VideoJob,
+  dialogue: string,
+  speech: SpeechTimeline,
+  at: string,
+): VideoJob {
+  const { spokenBefore: _, ...rest } = job;
+  return placedOnTimeline(
+    { ...rest, dialogue, dialogueSec: speech.dialogueSec, lineSpans: speech.lineSpans },
+    speech,
+    at,
+  );
 }
 
 export type JobAction =

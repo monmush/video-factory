@@ -73,6 +73,7 @@ export const UNVERIFIED_UNIT_PRICE_ENDPOINTS: ReadonlySet<string> = new Set([
   "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
   "fal-ai/veo3.1/image-to-video",
   "fal-ai/veo3.1/fast/image-to-video",
+  "fal-ai/veo3.1/lite/image-to-video",
   "google/gemini-omni-flash/v1.2/image-to-video",
   "blackforestlabs/flux-3-max/image-to-video",
   "fal-ai/pixverse/v6/image-to-video",

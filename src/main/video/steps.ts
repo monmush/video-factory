@@ -7,7 +7,7 @@ import { calculated, type ResultCost } from "../../shared/cost/rates";
 import { imageModel } from "../../shared/image-models";
 import type { Asset } from "../../shared/ipc";
 import { placeholderOf, placeholdersIn, readMediaUrl } from "../../shared/live-plan";
-import { motionBody } from "../../shared/model-requests";
+import { motionBody, shotModelId } from "../../shared/model-requests";
 import { OUTPUT_SIZE } from "../../shared/output-size";
 import { correctionLine } from "../../shared/prompt-text";
 import {
@@ -21,7 +21,6 @@ import {
   type JobFrame,
   type JobShot,
   liveSeconds,
-  shotModelId,
   type VideoJob,
 } from "../../shared/video-job";
 import { motionSec, motionSide, type VideoModel, videoModel } from "../../shared/video-models";

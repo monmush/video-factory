@@ -43,8 +43,7 @@ export function withMishaps<T extends WithMishaps>(
 export const NO_SPEECH_HEARD = "Không nghe thấy lời nói trong cảnh quay";
 export const SPEECH_CUT_OFF = "Lời nói bị cắt ở cuối";
 export const TOO_LONG_TO_SAY = "Câu thoại dài quá mức tạo được";
-const VOICE_TOO_SHORT = "Mẫu giọng ngắn hơn mức";
-export const voiceTooShort = (modelName: string) => `${VOICE_TOO_SHORT} ${modelName} nhận được`;
+export const NO_MODEL_TAKES_IT = "Không mô hình nào nhận được cảnh này";
 const TIMED_OUT = /phút không có kết quả/;
 const REFUSED =
   /content[ _-]?policy|moderat|nsfw|safety|flagged|inappropriate|not allowed|prohibited|violat|refus/i;
@@ -53,7 +52,6 @@ export function mishapOfMessage(message: string): MishapKind {
   if (message === SPEECH_CUT_OFF) return "cut";
   if (message === NO_SPEECH_HEARD) return "silent";
   if (message === TOO_LONG_TO_SAY) return "too-long";
-  if (message.startsWith(VOICE_TOO_SHORT)) return "voice-short";
   if (TIMED_OUT.test(message)) return "timeout";
   if (REFUSED.test(message)) return "refused";
   return "error";

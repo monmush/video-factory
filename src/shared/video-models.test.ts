@@ -5,7 +5,7 @@ import {
   askedSec,
   longerSpeechSec,
   modelsInTurn,
-  motionModelToTry,
+  modelToTry,
   motionSec,
   motionSide,
   promptFits,
@@ -80,8 +80,8 @@ describe("when the chosen model cannot make a clip", () => {
       "wan-3",
       "minimax-h3-max",
     ]);
-    expect(motionModelToTry("veo-3-1", ["veo-3-1", "wan-3"])?.id).toBe("minimax-h3-max");
-    expect(motionModelToTry("veo-3-1", ["veo-3-1", "wan-3", "minimax-h3-max"])).toBeNull();
+    expect(modelToTry("motion", "veo-3-1", ["veo-3-1", "wan-3"])?.id).toBe("minimax-h3-max");
+    expect(modelToTry("motion", "veo-3-1", ["veo-3-1", "wan-3", "minimax-h3-max"])).toBeNull();
   });
 
   it("skips a model that cannot make a line that long", () => {

@@ -4,6 +4,7 @@ import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
 import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
 import { mediaUrl, type Script } from "@shared/ipc";
+import { shotModelId } from "@shared/model-requests";
 import {
   MODEL_KIND_ORDER,
   MODEL_KINDS,
@@ -47,7 +48,6 @@ import {
   remainingSec,
   type StepAverages,
   segmentAnchor,
-  shotModelId,
   speechChoice,
   stopsForPreview,
   type TimedPhase,
@@ -1175,7 +1175,7 @@ function RedoBar({
   const priceWith = (id: string) =>
     retry
       ? retriedByAModel(job, shot)
-        ? retryPriceUsd(job, shot.index, id)
+        ? retryPriceUsd(job, shot.index, typed, id)
         : null
       : priceOf(job, redoChange(job, shot, target, typed, id));
   const price = choosesModel ? priceWith(model) : null;

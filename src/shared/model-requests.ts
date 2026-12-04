@@ -1,5 +1,5 @@
 import { splitTrailingCue } from "./cues";
-import { withMishaps } from "./mishaps";
+import { type MishapKind, withMishaps } from "./mishaps";
 import {
   MOTION_OF_A_STILL_MOMENT,
   plannedMotion,
@@ -7,7 +7,7 @@ import {
   withCleanFrame,
   withCorrection,
 } from "./prompt-text";
-import { type JobSegment, wantedSec } from "./speech";
+import { type JobSegment, segmentSentOrMade, wantedSec } from "./speech";
 import {
   type JobShot,
   liveSeconds,
@@ -23,6 +23,7 @@ import {
   motionSide,
   promptFits,
   speechSide,
+  speechUsd,
   type VideoModel,
   type VideoRole,
   videoModel,
@@ -95,13 +96,19 @@ function attempt(
 
 export function motionAttempt(job: VideoJob, shot: JobShot): Attempt {
   if (shot.model) return { model: videoModel(shot.model), longPrompt: [] };
-  return attempt(
+  const chosen = motionChoice(job, shot);
+  const rejected = shot.rejectedModels ?? [];
+  const promptOf = (model: VideoModel) => String(motionBody(job, shot, model).prompt ?? "");
+  const shotSec = liveSeconds(job, shot);
+  const covering = attempt(
     "motion",
-    motionChoice(job, shot),
-    shot.rejectedModels ?? [],
-    () => true,
-    (model) => String(motionBody(job, shot, model).prompt ?? ""),
+    chosen,
+    rejected,
+    (model) => askedSec(model, shotSec) !== null,
+    promptOf,
   );
+  if (covering.model) return covering;
+  return attempt("motion", chosen, rejected, () => true, promptOf);
 }
 
 export function speechAttempt(job: VideoJob, segment: JobSegment): Attempt {
@@ -115,12 +122,40 @@ export function speechAttempt(job: VideoJob, segment: JobSegment): Attempt {
   );
 }
 
-export function withLongPrompts<
+export const shotModelOf = (job: VideoJob, shot: JobShot): VideoModel | null =>
+  motionAttempt(job, shot).model;
+
+export const shotModelId = (job: VideoJob, shot: JobShot): string =>
+  shotModelOf(job, shot)?.id ?? motionChoice(job, shot);
+
+export function shotAskedSec(job: VideoJob, shot: JobShot): number | null {
+  const model = shotModelOf(job, shot);
+  return model ? motionSec(model, liveSeconds(job, shot)) : null;
+}
+
+export function segmentModelOf(job: VideoJob, segment: JobSegment): VideoModel | null {
+  if (segment.model && segmentSentOrMade(segment)) return videoModel(segment.model);
+  return speechAttempt(job, segment).model;
+}
+
+export function segmentAskedSec(job: VideoJob, segment: JobSegment): number | null {
+  if (segment.seconds && segmentSentOrMade(segment)) return segment.seconds;
+  const model = segmentModelOf(job, segment);
+  return model ? askedSec(model, wantedSec(segment)) : null;
+}
+
+export function segmentEstimateUsd(job: VideoJob, segment: JobSegment): number | null {
+  const model = segmentModelOf(job, segment);
+  const asked = segmentAskedSec(job, segment);
+  return model && asked ? speechUsd(model, asked) : null;
+}
+
+export function withModelsPassedOver<
   T extends { rejectedModels?: string[]; mishaps?: JobShot["mishaps"] },
->(item: T, longPrompt: readonly string[], at: string): T {
-  return longPrompt.reduce(
+>(item: T, models: readonly string[], why: MishapKind, at: string): T {
+  return models.reduce(
     (next, model) => ({
-      ...withMishaps(next, ["long-prompt"], at, model),
+      ...withMishaps(next, [why], at, model),
       rejectedModels: [...new Set([...(next.rejectedModels ?? []), model])],
     }),
     item,

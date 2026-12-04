@@ -1,13 +1,13 @@
 import { PACKED_NO_FIX } from "./archive";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import { withoutCutMarks } from "./download";
+import { segmentEstimateUsd } from "./model-requests";
 import { isModel, type ModelKind } from "./models";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
 import {
   type DialogueSource,
   heardOf,
   type JobSegment,
-  segmentEstimateUsd,
   segmentRemade,
   speechTimeline,
 } from "./speech";
@@ -23,7 +23,6 @@ import {
   type JobShot,
   madeByProvider,
   retryShot,
-  speechChoice,
   type VideoJob,
   withNote,
   withPick,
@@ -197,18 +196,39 @@ function withSpeechRemade(before: VideoJob, job: VideoJob): VideoJob {
     dialogue: undefined,
     dialogueSec: undefined,
     lineSpans: undefined,
-    shots: job.shots.map((s) => (recut(s) ? clearShot(s) : s)),
+    shots: job.shots.map((s) => (recut(s) || s.state === "queued" ? toPlaceAgain(s) : s)),
   };
 }
+
+const toPlaceAgain = (s: JobShot): JobShot => ({
+  ...clearShot(s),
+  state: "planned",
+  start: undefined,
+  end: undefined,
+  cutFrom: undefined,
+});
 
 const remakeSegmentsOf = (segments: JobSegment[] | undefined, frameId: string) =>
   segments?.map((g) => (g.frame === frameId && segmentDone(g) ? segmentRemade(g) : g));
 
-function remakeSpeech(job: VideoJob, shot: JobShot, note?: string, model?: string): VideoJob {
+const joinedWishes = (...wishes: (string | undefined)[]) =>
+  wishes
+    .map((w) => w?.trim())
+    .filter(Boolean)
+    .join(". ");
+
+function remakeSpeech(
+  job: VideoJob,
+  shot: JobShot,
+  visual?: string,
+  note?: string,
+  model?: string,
+): VideoJob {
   const pick = checkedModel("speech", model);
+  const wish = joinedWishes(visual, note);
   return {
     ...job,
-    shots: job.shots.map((s) => (s.index === shot.index ? withNote(s, note) : s)),
+    shots: job.shots.map((s) => (s.index === shot.index ? withNote(s, wish) : s)),
     segments: job.segments?.map((g) => (g.id === shot.speech ? segmentRemade(g, pick) : g)),
   };
 }
@@ -246,7 +266,7 @@ function redoShot(
 ): VideoJob {
   const shot = shotAt(job, index);
   const spoken = job.segments?.find((g) => g.id === shot.speech);
-  if (spoken && segmentDone(spoken)) return remakeSpeech(job, shot, note, model);
+  if (spoken && segmentDone(spoken)) return remakeSpeech(job, shot, visual, note, model);
   const withVisual = (s: JobShot) =>
     s.index === index && visual?.trim() ? { ...s, visual: visual.trim() } : s;
   if (madeByProvider(shot)) {
@@ -465,7 +485,8 @@ export function fixScope(job: VideoJob, changes: FixChange[], now: string) {
 
 export const settled = (job: VideoJob) =>
   !job.shots.some((s) => s.state === "rendering") &&
-  !job.frames.some((f) => !f.file && f.requestId);
+  !job.frames.some((f) => !f.file && f.requestId) &&
+  !(job.segments ?? []).some((s) => s.state === "rendering" || s.sending);
 
 export const previousIsNewer = (job: VideoJob) => (job.previous?.cutRev ?? 0) > (job.cutRev ?? 0);
 
@@ -490,11 +511,16 @@ export function restorePrevious(job: VideoJob, now: string): VideoJob {
   };
 }
 
-export function retryPriceUsd(job: VideoJob, index: number, model?: string): number | null {
-  const next = retryShot(job, index, new Date().toISOString(), undefined, model);
+export function retryPriceUsd(
+  job: VideoJob,
+  index: number,
+  note?: string,
+  model?: string,
+): number | null {
+  const next = retryShot(job, index, new Date().toISOString(), note, model);
   const segment = failedSegmentAt(job, index);
   const retried = segment && next.segments?.find((s) => s.id === segment.id);
-  if (retried) return segmentEstimateUsd(speechChoice(next, retried), retried);
+  if (retried) return segmentEstimateUsd(next, retried);
   const shot = next.shots[index];
   return shot && madeByProvider(shot) ? shotEstimateUsd(next, shot) : null;
 }

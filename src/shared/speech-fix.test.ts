@@ -3,16 +3,25 @@ import { withInUsePaid } from "./cost/charges.fixture";
 import { costToFinishUsd } from "./cost/estimate";
 import { STILL_USD } from "./cost/rates";
 import { finished, NOW } from "./job.fixture";
-import { segmentPrompt, speechAttempt } from "./model-requests";
+import { segmentEstimateUsd, segmentPrompt, speechAttempt } from "./model-requests";
+import { dialogueCuts, heardOf, type JobSegment, speechTimeline } from "./speech";
 import {
-  dialogueCuts,
-  heardOf,
-  type JobSegment,
-  segmentEstimateUsd,
-  speechTimeline,
-} from "./speech";
-import { applyFix, dialogueBefore, FixError, fixPriceUsd, restorePrevious } from "./video-fix";
-import { jobPhase, nextActions, speechChoice, type VideoJob } from "./video-job";
+  applyFix,
+  canRestore,
+  dialogueBefore,
+  FixError,
+  fixPriceUsd,
+  restorePrevious,
+} from "./video-fix";
+import {
+  jobPhase,
+  nextActions,
+  settle,
+  speechChoice,
+  stopJob,
+  type VideoJob,
+  withDialogue,
+} from "./video-job";
 import { speechSide, speechUsd, videoModel } from "./video-models";
 
 const LATER = "2026-11-25T11:00:00.000Z";
@@ -34,7 +43,7 @@ const done = (): VideoJob => withInUsePaid(joinedAsNow(finished()));
 const segmentOf = (job: VideoJob, shot: number) =>
   job.segments?.find((s) => s.speakerShot === shot) as JobSegment;
 
-function madeAgain(job: VideoJob, clipSec: number, rev: number): VideoJob {
+function heardAgain(job: VideoJob, clipSec: number, rev: number): VideoJob {
   const segments = job.segments?.map((s) =>
     s.state === "done"
       ? s
@@ -48,7 +57,11 @@ function madeAgain(job: VideoJob, clipSec: number, rev: number): VideoJob {
           speech: { start: 0.3, end: clipSec - 1 },
         },
   );
-  const spoken = { ...job, segments };
+  return { ...job, segments };
+}
+
+function madeAgain(job: VideoJob, clipSec: number, rev: number): VideoJob {
+  const spoken = heardAgain(job, clipSec, rev);
   return {
     ...spoken,
     spokenBefore: undefined,
@@ -73,7 +86,7 @@ describe("remaking the speech of one speaking scene of a finished video", () => 
     expect(remade).toMatchObject({ state: "queued", retried: false });
     expect(remade.clip).toBeUndefined();
     expect(fixed.segments?.filter((s) => s.state === "done")).toHaveLength(2);
-    expect(fixed.shots.map((s) => s.state)).toEqual(["done", "done", "done", "queued", "queued"]);
+    expect(fixed.shots.map((s) => s.state)).toEqual(["done", "done", "done", "planned", "planned"]);
     expect(fixed.shots[MOVING]?.clip).toBe(job.shots[MOVING]?.clip);
     expect(fixed.sounds).toEqual(job.sounds);
     expect(fixed.dialogue).toBeUndefined();
@@ -88,7 +101,7 @@ describe("remaking the speech of one speaking scene of a finished video", () => 
     const redo = { op: "redo_shot" as const, shot: SECOND_SPEAKER };
     const own = segmentOf(job, SECOND_SPEAKER);
     expect(fixPriceUsd(job, [redo], NOW)).toBeCloseTo(
-      segmentEstimateUsd(speechChoice(job, own), { ...own, state: "queued", seconds: undefined }) ??
+      segmentEstimateUsd(job, { ...own, state: "queued", seconds: undefined, model: undefined }) ??
         Number.NaN,
     );
     const onSeedance = fixPriceUsd(job, [{ ...redo, model: "seedance-2-5" }], NOW);
@@ -124,6 +137,16 @@ describe("remaking the speech of one speaking scene of a finished video", () => 
     expect(segmentPrompt(fixed, remade, videoModel("wan-3"))).toContain("Say it slower.");
     const refused = { ...remade, rejectedModels: ["wan-3"] };
     expect(speechAttempt(fixed, refused).model?.id).toBe("minimax-h3-max");
+  });
+
+  it("passes a wish about the picture to the speaking model with the correction", () => {
+    const fixed = applyFix(
+      done(),
+      [{ op: "redo_shot", shot: SECOND_SPEAKER, visual: " She smiles ", note: "Say it slower." }],
+      NOW,
+    );
+    const prompt = segmentPrompt(fixed, segmentOf(fixed, SECOND_SPEAKER), videoModel("wan-3"));
+    expect(prompt).toContain("She smiles. Say it slower.");
   });
 
   it("still refuses to change the words of a line", () => {
@@ -186,16 +209,86 @@ describe("redrawing the picture a speaking line starts from", () => {
     const redraw = [{ op: "redo_still" as const, frame: "kf:an" }];
     const fixed = applyFix(job, redraw, LATER);
     expect(fixed.segments?.map((s) => s.state)).toEqual(["queued", "done", "queued"]);
-    expect(fixed.shots.map((s) => s.state)).toEqual(["queued", "done", "done", "queued", "queued"]);
+    expect(fixed.shots.map((s) => s.state)).toEqual([
+      "planned",
+      "done",
+      "done",
+      "planned",
+      "planned",
+    ]);
     const lines = (fixed.segments ?? [])
       .filter((s) => s.state === "queued")
-      .reduce((n, s) => n + (segmentEstimateUsd(speechChoice(fixed, s), s) ?? 0), 0);
+      .reduce((n, s) => n + (segmentEstimateUsd(fixed, s) ?? 0), 0);
     expect(fixPriceUsd(job, redraw, NOW)).toBeCloseTo(STILL_USD + lines);
     expect(costToFinishUsd(fixed)).toBeCloseTo(STILL_USD + lines);
   });
 });
 
 function segmentEstimateSec(job: VideoJob, segment: JobSegment): number {
-  const usd = segmentEstimateUsd(speechChoice(job, segment), segment) ?? 0;
+  const usd = segmentEstimateUsd(job, segment) ?? 0;
   return usd / speechSide(videoModel(speechChoice(job, segment))).usdPerSec;
 }
+
+describe("the scenes around a remade line follow the new dialogue", () => {
+  it("wait for the new dialogue and are placed with it in one step", () => {
+    const job = done();
+    const fixed = applyFix(job, [{ op: "redo_shot", shot: THIRD_SPEAKER }], LATER);
+    expect(fixed.shots[THIRD_SPEAKER]).toMatchObject({ state: "planned", start: undefined });
+    expect(jobPhase(fixed)).toBe("speech");
+    const heard = heardAgain(fixed, 5, 1);
+    expect(jobPhase(heard)).toBe("voice");
+    expect(jobPhase({ ...heard, dialogue: "dialogue-r1.mp3" })).toBe("voice");
+    const timeline = timelineOf(heard);
+    const placed = withDialogue(heard, "dialogue-r1.mp3", timeline, LATER);
+    expect(jobPhase(placed)).toBe("shots");
+    expect(placed.spokenBefore).toBeUndefined();
+    const longer = timeline.dialogueSec - (job.dialogueSec ?? 0);
+    expect(longer).toBeGreaterThan(1);
+    const before = withDialogue(job, "dialogue.mp3", timelineOf(job), LATER);
+    expect(placed.shots[THIRD_SPEAKER]?.end).toBeCloseTo(
+      (before.shots[THIRD_SPEAKER]?.end ?? 0) + longer,
+    );
+    expect(placed.shots[THIRD_SPEAKER]?.state).toBe("queued");
+    expect(placed.shots[FIRST_SPEAKER]?.end).toBe(before.shots[FIRST_SPEAKER]?.end);
+  });
+
+  it("end the video as failed when the remade line cannot be made", () => {
+    const fixed = applyFix(done(), [{ op: "redo_shot", shot: THIRD_SPEAKER }], LATER);
+    const failed: VideoJob = {
+      ...fixed,
+      status: "running",
+      segments: fixed.segments?.map((s) =>
+        s.speakerShot === THIRD_SPEAKER ? { ...s, state: "failed" as const, error: "x" } : s,
+      ),
+    };
+    expect(settle(failed).status).toBe("failed");
+  });
+});
+
+describe("going back to the previous version while a line is being remade", () => {
+  const sendingLine = (patch: Partial<JobSegment>): VideoJob => {
+    const fixed = applyFix(done(), [{ op: "redo_shot", shot: SECOND_SPEAKER }], LATER);
+    return stopJob(
+      {
+        ...fixed,
+        status: "running",
+        segments: fixed.segments?.map((s) =>
+          s.speakerShot === SECOND_SPEAKER ? { ...s, ...patch } : s,
+        ),
+      },
+      LATER,
+    );
+  };
+
+  it("waits for a speaking clip that was sent or is being sent", () => {
+    for (const job of [
+      sendingLine({ state: "rendering", requestId: "r1", model: "wan-3", seconds: 6 }),
+      sendingLine({ sending: "a1" }),
+    ]) {
+      expect(job.status).toBe("stopped");
+      expect(canRestore(job)).toBe(false);
+      expect(() => restorePrevious(job, LATER)).toThrow(FixError);
+    }
+    expect(canRestore(sendingLine({}))).toBe(true);
+  });
+});

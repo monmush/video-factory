@@ -48,16 +48,16 @@ The first paid step of a planned video stops at a pause after the stills ("Xem c
 
 ## Video models
 
-`src/shared/video-models.ts`: each model makes speech (with sound, a reference-to-video endpoint) and motion (silent, image-to-video) from a still. Prices read on 25 November 2026, per billed unit.
+Since 4 December 2026 the full list (17 video models, 5 picture models, 2 sound models), their prices and the rule for moving to another model are in [AI models](MODEL_DECISIONS.md). `src/shared/video-models.ts`: a model has a speech side (with sound, a reference-to-video endpoint that takes the voice sample), a motion side (silent, image-to-video), or both; each side has its endpoint, price and request, and the model has its allowed clip lengths and prompt limit. The two models below are the ones that have run live and the only ones another model falls back to. Unit prices in this table were read on 25 November 2026; the per-second prices were corrected on 4 December (Wan 3.0 silent $0.10, MiniMax H3 Max $0.08 for both).
 
 | Model | Speech endpoint and request | Motion endpoint and request |
 | --- | --- | --- |
 | Wan 3.0 (Tự động) | `alibaba/wan-3.0/reference-to-video`, $0.05: `reference_image_urls: [still]`, `reference_audio_urls: [voice]`, 2–30 s, 720p, 9:16, `audio: true`; no start frame (2 units/s assumed, unmeasured) | `alibaba/wan-3.0/image-to-video`, $0.05: `start_image_url`, 720p, `audio: false` (1 unit/s assumed) |
 | MiniMax H3 Max | `minimax/h3-max/reference-to-video`, $0.05: `image_url: still` (first frame), `reference_image_urls: [still]`, `reference_audio_urls: [voice]`, 1–15 s, 768P, 9:16, no prompt expansion (1 unit/s assumed; output may run ~0.7 s long) | `minimax/h3-max/image-to-video`, $0.0375: `image_url`, 768P (1 unit/s assumed) |
 
-The voice sample is uploaded with the still for every speech request (never in fixture mode). A clip rejected for lettering is redone on the other model with the same voice sample.
+The voice sample is uploaded with the still for every speech request (never in fixture mode); a sample longer than the model accepts is cut to that length first, and a model that needs a longer sample than the character has is passed over. A speaking clip rejected for lettering is redone on the next model in turn (the chosen one, Wan 3.0, MiniMax H3 Max) with the same voice sample. The prompt names the picture and the voice the way each model reads them ("Image 1" and "Audio 1", "@Image1" and "@Audio1", or Vidu's bracket names).
 
-Picture models (`src/shared/image-models.ts`): GPT Image 2.6 (Tự động) and Nano Banana Pro, both `prompt` + `image_urls` at 9:16, at most 8 references each (not rechecked against the live schemas in this change). Place cleaning keeps its own model choice; library pictures of places and characters use their own six models ([series setup](SERIES_SETUP_DECISIONS.md)).
+Picture models (`src/shared/image-models.ts`): GPT Image 2.6 (Tự động), Nano Banana Pro, Nano Banana 2.1, Seedream 5.5 and FLUX 3, all `prompt` + `image_urls` at 9:16, at most 8 references each. Sound models (`src/shared/sound-models.ts`): Sound Effects v3 (Tự động) and Stable Audio 2.5, whose file is converted to MP3 after download. Place cleaning keeps its own model choice; library pictures of places and characters use their own six models ([series setup](SERIES_SETUP_DECISIONS.md)).
 
 ## Rules
 
