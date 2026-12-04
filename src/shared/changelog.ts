@@ -1,0 +1,28 @@
+export interface Release {
+  date: string;
+  changes: string[];
+}
+
+const RELEASES: Release[] = [
+  {
+    date: "2026-12-04",
+    changes: [
+      "Một phiên làm việc giờ làm nhiều video cùng lúc, tuy nhiên vẫn ưu tiên video đầu tiên xong trước.",
+      "Máy Mac không tự ngủ khi đang làm video, bạn cứ để máy chạy hết cả phiên làm việc.",
+      "Bước 4 mới “Tải xuống”: xem video đã xong, tích chọn và lưu về máy.",
+      "Chọn mô hình AI cho cả series, từng video hoặc từng cảnh.",
+      "Video làm xong rồi vẫn làm lại được từng câu thoại.",
+      "“Nhân bản” để sao chép kịch bản, “Tạo bản khác” để làm thêm một phiên bản của video.",
+      "Bật hoặc tắt “Phụ đề” cho video đã xong.",
+      "Nhân vật: chọn mô hình giọng đọc, sửa câu nghe thử và lưu nhiều phiên bản giọng.",
+      "Bối cảnh: dùng AI tạo ảnh từ mô tả hoặc ảnh mẫu.",
+      "Video làm xong tốn ít dung lượng hơn. Chọn “Lưu trữ” cho cả phiên làm việc để máy trống thêm.",
+    ],
+  },
+];
+
+export const releasesNewestFirst: Release[] = [...RELEASES].sort((a, b) =>
+  b.date.localeCompare(a.date),
+);
+
+export const newestReleaseDate: string | undefined = releasesNewestFirst[0]?.date;

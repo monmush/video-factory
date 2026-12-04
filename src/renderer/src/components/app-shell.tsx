@@ -5,6 +5,7 @@ import {
   House,
   LibraryBig,
   type LucideIcon,
+  Megaphone,
   PanelLeft,
   PanelRight,
   Settings,
@@ -22,6 +23,7 @@ import { OnboardingScreen } from "@/screens/onboarding";
 import { AgentCursors } from "./agent-cursors";
 import { AssetsSidebar } from "./assets-sidebar";
 import { Breadcrumb } from "./breadcrumb";
+import { ChangelogDialog, useUnseenChanges } from "./changelog-dialog";
 import { ActiveProfileLabel } from "./profile-label";
 import { SessionChat } from "./session-chat";
 import { Sidebar } from "./sidebar";
@@ -44,6 +46,12 @@ function Shell() {
   const hasSidebar = section !== "settings";
   const showSidebar = hasSidebar && sidebarOpen;
   const [usageOpen, setUsageOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [unseenChanges, markChangesSeen] = useUnseenChanges();
+  const openChangelog = () => {
+    setChangelogOpen(true);
+    markChangesSeen();
+  };
   const [sidebarWidth, setSidebarWidth, saveSidebarWidth] = usePersistentNumber(
     "sidebar-width",
     SIDEBAR_WIDTH.initial,
@@ -107,8 +115,14 @@ function Shell() {
         )}
       </header>
 
-      <NavRail active={section} onUsage={() => setUsageOpen(true)} />
+      <NavRail
+        active={section}
+        unseenChanges={unseenChanges}
+        onChangelog={openChangelog}
+        onUsage={() => setUsageOpen(true)}
+      />
       <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
+      <ChangelogDialog open={changelogOpen} onOpenChange={setChangelogOpen} />
       <AgentCursors />
 
       <aside
@@ -254,7 +268,17 @@ function BalanceChip({ onOpen }: { onOpen: () => void }) {
 const railItem =
   "app-no-drag grid size-9 cursor-pointer place-items-center rounded-[var(--control-radius)] text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-selected aria-[current=page]:text-sidebar-foreground aria-[current=page]:shadow-xs aria-[current=page]:ring-1 aria-[current=page]:ring-sidebar-border [&_svg]:size-[18px]";
 
-function NavRail({ active, onUsage }: { active: Section; onUsage: () => void }) {
+function NavRail({
+  active,
+  unseenChanges,
+  onChangelog,
+  onUsage,
+}: {
+  active: Section;
+  unseenChanges: boolean;
+  onChangelog: () => void;
+  onUsage: () => void;
+}) {
   const router = useRouter();
 
   return (
@@ -278,6 +302,18 @@ function NavRail({ active, onUsage }: { active: Section; onUsage: () => void }) 
         );
       })}
       <span className="flex-1" />
+      <button
+        type="button"
+        className={cn(railItem, "relative")}
+        aria-label={unseenChanges ? "Có gì mới (chưa xem)" : "Có gì mới"}
+        title="Có gì mới"
+        onClick={onChangelog}
+      >
+        <Megaphone />
+        {unseenChanges && (
+          <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" />
+        )}
+      </button>
       <button
         type="button"
         className={railItem}
