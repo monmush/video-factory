@@ -15,6 +15,7 @@ export const subtitlesBeingMade = (job: VideoJob, wanted: boolean) =>
 export const needsRecut = (job: VideoJob, wanted: boolean) =>
   !job.dubbed &&
   !job.recut &&
+  !job.packedAt &&
   job.status === "done" &&
   Boolean(job.final) &&
   hasSubtitles(job) !== wanted;

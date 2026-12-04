@@ -9,11 +9,13 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { BrowserWindow, dialog } from "electron";
 import { jobEvents, jobRemoved } from "../../shared/activity";
+import { dueForPacking } from "../../shared/archive";
 import {
   type BatchesSeen,
   type BatchOutcome,
@@ -50,7 +52,7 @@ import {
   unstarted,
   videoUntouched,
 } from "../../shared/edit-in-place";
-import type { Asset, Script, Series } from "../../shared/ipc";
+import type { Asset, Script, Series, Session, Workspace } from "../../shared/ipc";
 import { finishedVideo, plannedMotion } from "../../shared/material";
 import {
   type MishapKind,
@@ -224,6 +226,7 @@ import {
   videoToStart,
   withinBudget,
 } from "../../shared/video-queue";
+import { packable, SMALL_PICTURES, trimmable } from "../../shared/video-storage";
 import {
   type JobVoice,
   keptVoices,
@@ -244,9 +247,11 @@ import {
 } from "../../shared/voices";
 import { record, recordDerived } from "../activity";
 import { getBoard, onBoardChanged } from "../board";
+import { assertRoomFor } from "../disk-space";
 import { type Canceller, falCancel, falCancelUnlessStarted } from "../fal";
 import { type CancelOutcome, finishedBeforeTheCancel, mayStillBeBilled } from "../fal-queue";
 import {
+  dropUnkeptMaterial,
   fileVideosMade,
   fileWhenMade,
   markVideoKept,
@@ -258,7 +263,8 @@ import { assetDir } from "../media";
 import { bookendsDir, dataFile, mediaDir, removeStaleTmp, writeJsonAtomic } from "../paths";
 import { providerMode } from "../providers";
 import { saveFolderForBatch } from "../save-folder";
-import { getWorkspace } from "../store";
+import { shareFile } from "../share-file";
+import { afterPendingChanges, getWorkspace } from "../store";
 import { batchSettled, dockBadge, stayAwakeWhile, watchSleep } from "../unattended";
 import { logUsage, openFalRequests } from "../usage";
 import {
@@ -286,6 +292,7 @@ import {
   probeSeconds,
   productStill,
   renderDelivery,
+  smallPicture,
   speechShotClip,
   stillClip,
 } from "./ffmpeg";
@@ -330,6 +337,7 @@ import {
   submitLiveFrame,
   submitMotion,
 } from "./steps";
+import { removePackedEntries, trimVideoFolder } from "./trim";
 
 const JOB_FILE = "job.json";
 const AVERAGES_FILE = "video-averages.json";
@@ -436,11 +444,154 @@ async function update(key: string, change: (job: VideoJob) => VideoJob): Promise
   const next = clocked(current, settle({ ...change(current), updatedAt: nowIso() }), Date.now());
   jobs.set(key, next);
   fileWhenMade(current, next, jobDir(next));
+  if (trimmable(next) && !trimmable(current)) awaitingTrim.add(key);
   recordDerived(() => jobEvents(current, next));
   await save(key, next);
+  trimOnceSaved(key, next);
   emit(next);
   schedule();
   return next;
+}
+
+const awaitingTrim = new Set<string>();
+
+function trimOnceSaved(key: string, saved: VideoJob) {
+  const stillSaved = () => jobs.get(key) === saved;
+  if (!awaitingTrim.has(key) || !stillSaved() || !trimmable(saved)) return;
+  void trimVideoFolder(jobDir(saved), saved, stillSaved)
+    .then(() => {
+      if (stillSaved()) awaitingTrim.delete(key);
+    })
+    .catch((error) => console.error("[storage] could not trim a finished video", error));
+}
+
+export async function trimFinishedVideos(): Promise<{ videos: number; bytes: number }> {
+  await ensureLoaded();
+  let videos = 0;
+  let bytes = 0;
+  for (const [key, job] of [...jobs]) {
+    if (!trimmable(job)) continue;
+    const removed = await trimVideoFolder(jobDir(job), job, () => jobs.get(key) === job);
+    if (removed > 0) videos += 1;
+    bytes += removed;
+  }
+  return { videos, bytes };
+}
+
+const atWork = (key: string, job: VideoJob) =>
+  makingVideo(job) || Boolean(job.planning) || Boolean(job.recut) || stagings.has(key);
+
+export async function makingVideosIn(sessionId: string): Promise<boolean> {
+  await ensureLoaded();
+  return [...jobs].some(([key, job]) => job.sessionId === sessionId && atWork(key, job));
+}
+
+export const makingVideosInSeries = (seriesId: string) =>
+  [...jobs].some(([key, job]) => job.seriesId === seriesId && atWork(key, job));
+
+async function finalOnDisk(job: VideoJob): Promise<boolean> {
+  if (!job.final) return false;
+  const info = await stat(join(jobDir(job), job.final)).catch(() => null);
+  return Boolean(info?.isFile() && info.size > 0);
+}
+
+const fileExists = (path: string) =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
+
+async function madeSmallPictures(job: VideoJob): Promise<boolean> {
+  const dir = jobDir(job);
+  const files = [...new Set(job.frames.flatMap((f) => (f.file ? [f.file] : [])))];
+  try {
+    await mkdir(join(dir, SMALL_PICTURES), { recursive: true });
+    for (const file of files) {
+      if (!(await fileExists(join(dir, file)))) continue;
+      await smallPicture(join(dir, file), join(dir, SMALL_PICTURES, `${file}.jpg`));
+    }
+    return true;
+  } catch (error) {
+    console.error(`[storage] could not make small pictures for ${job.scriptId}`, error);
+    return false;
+  }
+}
+
+type ArchivedSession = Pick<Session, "id" | "seriesId" | "archivedAt">;
+
+const archivedSince = (ws: Workspace, session: ArchivedSession) =>
+  ws.sessions.some((s) => s.id === session.id && s.archivedAt === session.archivedAt);
+
+function recordPacked(
+  key: string,
+  job: VideoJob,
+  session: ArchivedSession,
+): Promise<VideoJob | null> {
+  return afterPendingChanges(async (ws) => {
+    if (!archivedSince(ws, session)) return null;
+    const after = await update(key, (j) =>
+      j === job && packable(j) ? { ...j, packedAt: nowIso(), previous: undefined } : j,
+    );
+    return after?.packedAt ? after : null;
+  });
+}
+
+const removePacked = (key: string, job: VideoJob) =>
+  removePackedEntries(jobDir(job), job, () => jobs.get(key) === job);
+
+async function packVideo(key: string, session: ArchivedSession): Promise<number | null> {
+  const job = jobs.get(key);
+  if (!job || !packable(job)) return null;
+  if (!(await finalOnDisk(job)) || !(await madeSmallPictures(job))) return null;
+  const packed = await recordPacked(key, job, session);
+  return packed ? removePacked(key, packed) : null;
+}
+
+async function packSession(session: ArchivedSession): Promise<{ videos: number; bytes: number }> {
+  let videos = 0;
+  let bytes = 0;
+  const keys = [...jobs].filter(([, job]) => job.sessionId === session.id).map(([key]) => key);
+  for (const key of keys) {
+    const removed = await packVideo(key, session);
+    if (removed === null) continue;
+    videos += 1;
+    bytes += removed;
+  }
+  return { videos, bytes };
+}
+
+async function removeLeftoversOfPackedVideos(): Promise<number> {
+  let bytes = 0;
+  for (const [key, job] of [...jobs]) if (job.packedAt) bytes += await removePacked(key, job);
+  return bytes;
+}
+
+const packedAndNeverSavedIn = (seriesId: string, sessionIds: ReadonlySet<string>) => () =>
+  makingVideosInSeries(seriesId)
+    ? []
+    : [...jobs.values()].filter((j) => sessionIds.has(j.sessionId) && j.packedAt && !j.savedAt);
+
+async function dropMaterialOfPackedVideos(due: readonly ArchivedSession[]): Promise<void> {
+  for (const seriesId of new Set(due.map((s) => s.seriesId))) {
+    const sessionIds = new Set(due.filter((s) => s.seriesId === seriesId).map((s) => s.id));
+    await dropUnkeptMaterial(seriesId, packedAndNeverSavedIn(seriesId, sessionIds));
+  }
+}
+
+export async function packArchivedVideos(
+  now = Date.now(),
+): Promise<{ videos: number; bytes: number }> {
+  await ensureLoaded();
+  let videos = 0;
+  let bytes = await removeLeftoversOfPackedVideos();
+  const due = (await getWorkspace()).sessions.filter((s) => dueForPacking(s, now));
+  for (const session of due) {
+    const result = await packSession(session);
+    videos += result.videos;
+    bytes += result.bytes;
+  }
+  await dropMaterialOfPackedVideos(due);
+  return { videos, bytes };
 }
 
 function save(key: string, job: VideoJob): Promise<unknown> {
@@ -779,6 +930,7 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
   const { find, series } = await boardNow(sessionId);
   const script = find(scriptId);
   assertStagedToMake(current, script);
+  if (current?.status !== "running" && current?.status !== "waiting") await assertRoomFor(1);
   const available = current ? await availabilityIn(current.seriesId) : (j: VideoJob) => j;
   const voiced = current ? await voiceChoicesOf(current, await assets()) : [];
   await update(key, (job) =>
@@ -1157,15 +1309,21 @@ export async function runAll(sessionId: string): Promise<null> {
   const { board, series, find } = await boardNow(sessionId);
   const available = await availabilityIn(session.seriesId);
   const all = await assets();
-  for (const scriptId of committedIds(session, board.scripts)) {
-    const key = keyOf(sessionId, scriptId);
+  const toMake = (scriptId: string, job: VideoJob | undefined) => {
     const script = find(scriptId);
-    const toMake = (job: VideoJob | undefined) => Boolean(script && readyToMake(job, script));
+    return Boolean(job && script && readyToMake(job, script));
+  };
+  const starting = committedIds(session, board.scripts).filter((scriptId) =>
+    toMake(scriptId, jobs.get(keyOf(sessionId, scriptId))),
+  );
+  if (starting.length) await assertRoomFor(starting.length);
+  for (const scriptId of starting) {
+    const key = keyOf(sessionId, scriptId);
     const current = jobs.get(key);
-    if (!current || !toMake(current)) continue;
+    if (!current || !toMake(scriptId, current)) continue;
     const voiced = await voiceChoicesOf(current, all);
     await update(key, (job) =>
-      toMake(job)
+      toMake(scriptId, job)
         ? runThrough(
             spendingStarts(withVoiceChoices(available(job), voiced), series, nowIso()),
             nowIso(),
@@ -1378,6 +1536,8 @@ export async function retryShot(
 ): Promise<null> {
   await ensureLoaded();
   await committedOrThrow(sessionId, scriptId);
+  const current = jobs.get(keyOf(sessionId, scriptId));
+  if (!current || !makingVideo(current)) await assertRoomFor(1);
   await update(keyOf(sessionId, scriptId), (job) => retryShotState(job, shot, nowIso(), note));
   return null;
 }
@@ -1481,12 +1641,7 @@ export async function saveFinal(sessionId: string, scriptId: string): Promise<st
       rename(rendered, destination),
     );
   await markSaved(job);
-  try {
-    const inputs = await frameInputs(job);
-    await saveLook(job, jobDir(job), await assets(), inputs?.place);
-  } catch (error) {
-    console.error("[video] could not save the series look", error);
-  }
+  await keepLook(job);
   await keepMaterial(job);
   return result.filePath;
 }
@@ -1567,6 +1722,7 @@ const keepMaterial = (job: VideoJob) =>
   markVideoKept(job).catch((error) => console.error("[material] could not mark kept", error));
 
 async function keepLook(job: VideoJob): Promise<void> {
+  if (job.packedAt) return;
   try {
     const inputs = await frameInputs(job);
     await saveLook(job, jobDir(job), await assets(), inputs?.place);
@@ -2013,7 +2169,7 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
     const kept = frame.kind === "character" && inputs.lookPaths?.get(frame.characterId ?? "");
     if (kept && !frame.note && !planned(job, frame)) {
       const file = frameFile(job, frame);
-      await copyFile(kept, join(dir, file));
+      await shareFile(kept, join(dir, file));
       await patchFrame({ file, source: "look" });
       return;
     }

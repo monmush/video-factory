@@ -174,6 +174,10 @@ export async function frameAt(video: string, seconds: number, out: string): Prom
   await ffmpeg(["-ss", seconds.toFixed(3), "-i", video, "-frames:v", "1", "-q:v", "2", out]);
 }
 
+export async function smallPicture(picture: string, out: string): Promise<void> {
+  await ffmpeg(["-i", picture, "-frames:v", "1", "-q:v", "4", out]);
+}
+
 export async function productStill(photo: string, out: string, size: Size): Promise<void> {
   const w = size.width * 2;
   const h = size.height * 2;

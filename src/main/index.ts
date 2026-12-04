@@ -8,9 +8,22 @@ import { clearStaging, handleMediaProtocol, registerMediaSchemeBeforeAppReady } 
 import { chooseDataFolder, superviseDevelopmentRestarts } from "./profiles";
 import { confirmBeforeClosing, confirmBeforeQuitting, quitWithoutAskingOnSignals } from "./quit";
 import { readSettings } from "./settings";
+import { tidyStorage } from "./storage";
 import { getWorkspace } from "./store";
 import { onNoticeOpened } from "./unattended";
 import { startRunner } from "./video/runner";
+
+const TIDY_AFTER_START_MS = 15_000;
+const TIDY_EVERY_MS = 6 * 60 * 60 * 1000;
+
+function tidyStorageNow() {
+  void tidyStorage().catch((error) => console.error("[storage] could not tidy", error));
+}
+
+function tidyStorageSoon() {
+  setTimeout(tidyStorageNow, TIDY_AFTER_START_MS).unref();
+  setInterval(tidyStorageNow, TIDY_EVERY_MS).unref();
+}
 
 function showAppIconInDevelopmentDock() {
   if (app.isPackaged) return;
@@ -129,7 +142,9 @@ function startApp() {
     onNoticeOpened((sessionId) => {
       void showVideos(sessionId).catch((error) => console.error("[notice] open:", error));
     });
-    void startRunner().catch((error) => console.error("[video] could not start", error));
+    void startRunner()
+      .then(tidyStorageSoon)
+      .catch((error) => console.error("[video] could not start", error));
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

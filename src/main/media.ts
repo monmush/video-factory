@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { net, protocol } from "electron";
 import { type ImageRef, mediaUrl, type StagedImage } from "../shared/ipc";
+import { SMALL_PICTURES } from "../shared/video-storage";
 import { findSession } from "./board";
 import { bookendsDir, dataDir, materialDir, mediaDir, voicesDir } from "./paths";
 import { childPath, childPathOrNull } from "./safe-path";
@@ -67,9 +68,22 @@ async function mediaFile(url: URL): Promise<string | null> {
   }
   if (url.hostname === "video" && parts.length === 3) {
     const dir = await sessionDir(first);
-    return dir && childPathOrNull(dir, "videos", second as string, third as string);
+    return dir && videoFile(join(dir, "videos"), second as string, third as string);
   }
   return null;
+}
+
+const isFile = (path: string) =>
+  stat(path).then(
+    (info) => info.isFile(),
+    () => false,
+  );
+
+async function videoFile(videos: string, scriptId: string, file: string): Promise<string | null> {
+  const full = childPathOrNull(videos, scriptId, file);
+  if (!full || (await isFile(full))) return full;
+  const small = childPathOrNull(videos, scriptId, SMALL_PICTURES, `${file}.jpg`);
+  return small && (await isFile(small)) ? small : full;
 }
 
 const MEDIA_TYPES: Record<string, string> = {

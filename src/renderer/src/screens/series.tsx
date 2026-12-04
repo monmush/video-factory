@@ -1,3 +1,4 @@
+import { daysUntilPacked } from "@shared/archive";
 import { boardOrder } from "@shared/board";
 import type { Asset, Series, Session } from "@shared/ipc";
 import type { SeriesModels } from "@shared/models";
@@ -14,6 +15,7 @@ import {
 import { Link, useParams } from "@tanstack/react-router";
 import { Ellipsis, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { ArchivedGroup } from "@/components/archived-group";
 import {
   AssetThumb,
   SeriesAssetFields,
@@ -185,7 +187,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
           <SeriesTabs seriesId={series.id} tab={tab} onTab={setTab} />
           <div role="tabpanel" id={`${seriesId}-${tab}`} aria-labelledby={`${seriesId}-${tab}-tab`}>
             {tab === "recent" ? (
-              <RecentSessions sessions={sessions} />
+              <RecentSessions seriesId={series.id} sessions={sessions} />
             ) : (
               <SeriesMaterial series={series} items={material} />
             )}
@@ -196,7 +198,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
       {!hasMaterial && sessions.length > 0 && (
         <section className="mt-8">
           <h2 className="mb-1 px-3 font-semibold">Gần đây</h2>
-          <RecentSessions sessions={sessions} />
+          <RecentSessions seriesId={series.id} sessions={sessions} />
         </section>
       )}
 
@@ -270,8 +272,10 @@ function SeriesTabs({
   );
 }
 
-function RecentSessions({ sessions }: { sessions: Session[] }) {
+function RecentSessions({ seriesId, sessions: all }: { seriesId: string; sessions: Session[] }) {
   const [showAll, setShowAll] = useState(false);
+  const sessions = all.filter((s) => !s.archivedAt);
+  const archived = all.filter((s) => s.archivedAt);
   const visible = showAll ? sessions : sessions.slice(0, VISIBLE_SESSIONS);
   return (
     <>
@@ -290,6 +294,20 @@ function RecentSessions({ sessions }: { sessions: Session[] }) {
         >
           {showAll ? "Thu gọn" : "Xem thêm"}
         </button>
+      )}
+      {archived.length > 0 && (
+        <ArchivedGroup
+          storageKey={`archived-open:${seriesId}`}
+          className="px-3 py-2.5 text-muted-foreground hover:text-foreground"
+        >
+          {archived.map((session, i) => (
+            <SessionRow
+              key={session.id}
+              session={session}
+              showDate={dayLabel(archived[i - 1]?.createdAt) !== dayLabel(session.createdAt)}
+            />
+          ))}
+        </ArchivedGroup>
       )}
     </>
   );
@@ -351,10 +369,12 @@ function SessionRow({ session, showDate }: { session: Session; showDate: boolean
   const writing = scripts.some((s) => s.status === "writing");
   const failed = scripts.filter((s) => s.status === "failed").length;
   const ready = scripts.length - failed;
-  const needsYou = !session.approvedAt && !writing && ready > 0;
+  const needsYou = !session.archivedAt && !session.approvedAt && !writing && ready > 0;
+  const daysLeft = daysUntilPacked(session, Date.now());
 
   let state: ReactNode = null;
-  if (writing)
+  if (daysLeft) state = `còn ${daysLeft} ngày`;
+  else if (writing)
     state = (
       <>
         <LoaderCircle className="size-3.5 animate-spin" />

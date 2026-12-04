@@ -1,5 +1,6 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { z } from "zod";
+import { PACKED_NO_FIX } from "../../shared/archive";
 import { clampTarget } from "../../shared/board";
 import { spentUsd } from "../../shared/cost/charges";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
@@ -979,6 +980,7 @@ export const TOOLS = [
       host.label(`Tính cách sửa video #${number}`);
       const job = await video.jobFor(host.sessionId, script.id);
       if (!job) return `#${number} chưa có video nên chưa có gì để sửa.`;
+      if (job.packedAt) return `${PACKED_NO_FIX}.`;
       if (!canFix(job)) return `Video #${number} ${STATUS[job.status]}.`;
       const fixes = toChanges(changes, job, (await getWorkspace()).assets, script);
       const price = await video.priceFix(host.sessionId, script.id, fixes);

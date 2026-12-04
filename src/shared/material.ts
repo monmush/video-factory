@@ -305,3 +305,19 @@ export function shortestClipFrom(
     )
     .sort((a, b) => (a.seconds ?? 0) - (b.seconds ?? 0))[0];
 }
+
+type VideoRef = Pick<VideoJob, "sessionId" | "scriptId">;
+
+const fromOneOf = (item: MaterialItem, videos: readonly VideoRef[]) =>
+  videos.some((v) => v.sessionId === item.source.sessionId && v.scriptId === item.source.scriptId);
+
+export function unkeptItemsOf(
+  items: readonly MaterialItem[],
+  videos: readonly VideoRef[],
+): MaterialItem[] {
+  const unwanted = items.filter((i) => fromOneOf(i, videos) && !i.kept && i.uses.length === 0);
+  const unwantedIds = new Set(unwanted.map((i) => i.id));
+  const clipStays = (picture: MaterialItem) =>
+    items.some((i) => i.pictureId === picture.id && !unwantedIds.has(i.id));
+  return unwanted.filter((i) => i.kind !== "picture" || !clipStays(i));
+}

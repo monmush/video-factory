@@ -108,6 +108,16 @@ describe("redoing one shot", () => {
   });
 });
 
+describe("a video packed after its batch was archived", () => {
+  it("cannot be fixed scene by scene, because its scene files are gone", () => {
+    const packed: VideoJob = { ...done(), packedAt: LATER };
+    expect(canFix(packed)).toBe(false);
+    expect(() => applyFix(packed, [{ op: "redo_shot", shot: MOVING }], LATER)).toThrow(
+      "lưu trữ quá 14 ngày",
+    );
+  });
+});
+
 describe("what to change, said with the redo", () => {
   it("a moving shot keeps the note for its clip; the price does not change", () => {
     const job = done();

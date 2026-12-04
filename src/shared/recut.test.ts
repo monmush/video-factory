@@ -41,6 +41,12 @@ describe("which videos are cut again for the subtitles setting", () => {
     expect(followingSubtitles(finished(), false, false).recut).toBeUndefined();
   });
 
+  it("does not cut a video that was packed after its batch was archived", () => {
+    const packed = { ...finished(), packedAt: LATER };
+    expect(needsRecut(packed, false)).toBe(false);
+    expect(followingSubtitles(packed, false, true).recut).toBeUndefined();
+  });
+
   it("a video waiting to be cut again stays done and is cut by the runner", () => {
     const job = recutting(finished(), false);
     expect(job).toMatchObject({ status: "done", recut: true, final: "final.mp4" });

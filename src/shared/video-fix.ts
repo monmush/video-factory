@@ -1,3 +1,4 @@
+import { PACKED_NO_FIX } from "./archive";
 import { costToFinishUsd } from "./cost/estimate";
 import { withoutCutMarks } from "./download";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
@@ -22,7 +23,9 @@ export type FixChange =
   | { op: "replace_line"; line: number; shots: PlannedShot[] };
 
 export const canFix = (job: VideoJob) =>
-  !job.dubbed && ((job.status === "done" && Boolean(job.final)) || job.status === "review");
+  !job.dubbed &&
+  !job.packedAt &&
+  ((job.status === "done" && Boolean(job.final)) || job.status === "review");
 
 const sameLayout = (a: JobShot[], b: JobShot[]) =>
   a.length === b.length &&
@@ -102,6 +105,7 @@ export class FixError extends Error {}
 
 export function applyFix(job: VideoJob, changes: FixChange[], now: string): VideoJob {
   if (job.dubbed) throw new FixError(MADE_THE_OLD_WAY);
+  if (job.packedAt) throw new FixError(PACKED_NO_FIX);
   if (!canFix(job)) throw new FixError("Video này đang được tạo, chưa sửa được");
   if (!changes.length) throw new FixError("Không có gì để sửa");
   if (changes.some((c) => !FIX_OPS.includes(c.op))) throw new FixError(SPEECH_FIXED);

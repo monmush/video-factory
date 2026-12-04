@@ -19,6 +19,7 @@ These documents are the lasting product reference and are tracked in git. Privat
 | [Reviewing and fixing videos](VIDEO_REVIEW_DECISIONS.md) | Fixes in place, the pause, series look, learned preferences ("Ghi nhớ"), videos made the old way, step 4 "Tải xuống" (watch, select, save) | Built, fixture mode only |
 | [Series material](SERIES_MATERIAL_DECISIONS.md) | What a series keeps from its videos ("Tư liệu"), the shared scene, when a later video reuses a picture or a moving clip, the operator's controls | Built 25 November; fixture mode and one real staging |
 | [Voices](VOICE_DECISIONS.md) | A character's voice as text, default and suggestions, the voice sample by content, the voices step, unverified points | Built 25 Nov; fixture mode only |
+| [Disk space](STORAGE_DECISIONS.md) | What the app keeps on the Mac and what it deletes: shared copies, what a finished video gives up, the pass every six hours, room before paid work, "Dung lượng" in Cài đặt, archiving a batch (pictures and clips deleted 14 days later) | Built 4 December, fixture mode on a copy of real data, reviewed once; not yet run on the data folder in use |
 | [Design lessons](DESIGN_LESSONS.md) | What repeated feedback teaches: no dead ends, primary colour, prices, holds | Current rules |
 
 ## Reading rules

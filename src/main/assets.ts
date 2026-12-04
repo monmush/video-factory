@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { HANDLE_PATTERN } from "../shared/handle";
 import {
@@ -18,6 +18,7 @@ import { cleanVoiceText, defaultVoiceFor } from "../shared/voices";
 import { assetDir, imageRefPath } from "./media";
 import { carryOverCheck } from "./place-check";
 import { checkSets } from "./product-sets";
+import { shareFile } from "./share-file";
 import { mutate } from "./store";
 import { isUsableCutout } from "./video/product-shot";
 import { sampleExists } from "./voice-maker";
@@ -105,7 +106,7 @@ async function applyImages(assetId: string, refs: ImageRef[], previous: AssetIma
   const copyIn = async (stagedId: string) => {
     const file = `${randomUUID()}${extname(stagedId)}`;
     const from = imageRefPath({ source: "staged", id: stagedId });
-    await copyFile(from, join(dir, file));
+    await shareFile(from, join(dir, file));
     return { file, placeCheck: carryOverCheck(from, join(dir, file)) };
   };
   const images: AssetImage[] = [];

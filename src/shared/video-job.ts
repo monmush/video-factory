@@ -219,6 +219,7 @@ export interface VideoJob {
   subtitles?: false;
   recut?: true;
   recutError?: string;
+  packedAt?: string;
   tempo?: Tempo;
   picked?: true;
   savedAt?: string;

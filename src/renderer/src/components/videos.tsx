@@ -1219,7 +1219,21 @@ function ShotTile({
     selected && "ring-2 ring-ring ring-offset-1 ring-offset-card",
   );
 
-  if (shot.state === "done" && shot.clip) {
+  if (job.packedAt && image) {
+    return (
+      <Viewable onView={onView}>
+        <div className={base}>
+          <img ref={thumbRef} src={image} alt="" className="size-full object-cover" />
+          {number}
+          {reusedMark}
+          {caption}
+        </div>
+        {notesMark}
+      </Viewable>
+    );
+  }
+
+  if (shot.state === "done" && shot.clip && !job.packedAt) {
     const play = () => void video.current?.play().catch(() => undefined);
     const pause = () => video.current?.pause();
     const main = (

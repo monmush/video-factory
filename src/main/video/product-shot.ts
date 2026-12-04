@@ -1,4 +1,4 @@
-import { access, copyFile, rename, writeFile } from "node:fs/promises";
+import { access, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CUTOUT_USD } from "../../shared/cost/rates";
 import type { Asset } from "../../shared/ipc";
@@ -19,6 +19,7 @@ import { finishedBeforeTheCancel, mayStillBeBilled } from "../fal-queue";
 import { uploadImages } from "../fal-upload";
 import { assetDir } from "../media";
 import { falClient, providerMode } from "../providers";
+import { shareFile } from "../share-file";
 import { mutate } from "../store";
 import { openFalRequests } from "../usage";
 import { fixtureCutout, productShot, readRgba, type Size } from "./ffmpeg";
@@ -226,7 +227,7 @@ async function makeCutout(
       if (!made.usable) continue;
       inUse = made.paid;
     }
-    await copyFile(
+    await shareFile(
       join(assetDir(product.id), saved?.file ?? cutoutFile(photo.id)),
       join(dir, file),
     );

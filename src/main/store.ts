@@ -78,6 +78,12 @@ export function mutate<T>(change: (ws: Workspace) => T | Promise<T>): Promise<T>
   return run;
 }
 
+export function afterPendingChanges<T>(work: (ws: Workspace) => T | Promise<T>): Promise<T> {
+  const run = writesInOrder.then(async () => work(structuredClone(await load())));
+  writesInOrder = run.catch(() => undefined);
+  return run;
+}
+
 const now = () => new Date().toISOString();
 
 export async function getWorkspace(): Promise<Workspace> {
@@ -225,6 +231,7 @@ export function updateSession(input: {
   id: string;
   name?: string;
   pinned?: boolean;
+  archived?: boolean;
   settings?: {
     productMix?: ProductMix | null;
     subtitles?: false | null;
@@ -235,6 +242,7 @@ export function updateSession(input: {
     if (!session) throw new Error(`Session not found: ${input.id}`);
     if (input.name !== undefined) session.name = input.name.trim() || session.name;
     if (input.pinned !== undefined) setPinned(session, input.pinned);
+    if (input.archived !== undefined) setArchived(session, input.archived);
     if (input.settings) {
       const next: SessionSettings = { ...session.settings };
       const mix = input.settings.productMix;
@@ -259,6 +267,24 @@ export function updateSession(input: {
     }
     session.updatedAt = now();
     return session;
+  });
+}
+
+function setArchived(session: Session, archived: boolean) {
+  if (!archived) {
+    delete session.archivedAt;
+    return;
+  }
+  session.archivedAt = now();
+  delete session.pinnedAt;
+}
+
+export async function restoreArchivedSession(id: string): Promise<void> {
+  const archived = (ws: Workspace) => ws.sessions.find((s) => s.id === id && s.archivedAt);
+  if (!archived(await getWorkspace())) return;
+  await mutate((ws) => {
+    const session = archived(ws);
+    if (session) delete session.archivedAt;
   });
 }
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { CUTOUT_USD } from "../shared/cost/rates";
 import type { ImageRef, StagedImage } from "../shared/ipc";
@@ -7,6 +7,7 @@ import { mediaUrl } from "../shared/ipc";
 import { assetDir, stagingDir } from "./media";
 import { pictureRefPath } from "./picture-path";
 import { falClient, providerMode } from "./providers";
+import { shareFile } from "./share-file";
 import { getWorkspace } from "./store";
 import { fixtureCutout } from "./video/ffmpeg";
 import { isUsableCutout, removeBackground } from "./video/product-shot";
@@ -33,7 +34,7 @@ export async function cutOutProductPhoto(ref: ImageRef): Promise<{
 
   const kept = await keptCutout(ref);
   if (kept) {
-    await copyFile(kept, out);
+    await shareFile(kept, out);
     return { image: staged, usable: await isUsableCutout(out), source: "kept", cost: 0 };
   }
 

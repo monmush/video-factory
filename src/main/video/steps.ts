@@ -40,6 +40,7 @@ import {
 import { uploadImages } from "../fal-upload";
 import { assetDir } from "../media";
 import { falClient, providerMode } from "../providers";
+import { shareFile } from "../share-file";
 import { fixtureClip } from "./ffmpeg";
 import { fixtureNetwork, fixtureTimesForShot } from "./fixture-net";
 
@@ -62,7 +63,7 @@ export async function coverFrame(character: Asset, dir: string): Promise<string>
   const cover = character.images[0];
   if (!cover) throw new Error(`${character.name} chưa có ảnh`);
   const file = `frame-${character.id}${extname(cover.file) || ".png"}`;
-  await copyFile(join(assetDir(character.id), cover.file), join(dir, file));
+  await shareFile(join(assetDir(character.id), cover.file), join(dir, file));
   return file;
 }
 

@@ -7,6 +7,7 @@ import {
   materialState,
   sceneIdOfVideo,
   supersededItems,
+  unkeptItemsOf,
 } from "./material";
 import type { Picture } from "./shot-list";
 import type { ShotPlan } from "./shot-plan";
@@ -227,5 +228,23 @@ describe("sceneIdOfVideo", () => {
     expect(sceneIdOfVideo(withMaster({ source: "material", material: "earlier" }), [])).toBe(
       "earlier",
     );
+  });
+});
+
+describe("unkeptItemsOf", () => {
+  const packed = [{ sessionId: "s", scriptId: "1" }];
+  const use = { sessionId: "s", scriptId: "2", at: NOW };
+
+  it("gives up what nobody kept or reused and keeps a picture whose clip was reused", () => {
+    const items = [
+      item({ id: "kept", kept: true }),
+      item({ id: "used", uses: [use] }),
+      item({ id: "picture" }),
+      item({ id: "clip", kind: "clip", pictureId: "picture", uses: [use] }),
+      item({ id: "lonely" }),
+      item({ id: "lonely-clip", kind: "clip", pictureId: "lonely" }),
+      item({ id: "other", source: { ...item().source, scriptId: "9" } }),
+    ];
+    expect(unkeptItemsOf(items, packed).map((i) => i.id)).toEqual(["lonely", "lonely-clip"]);
   });
 });

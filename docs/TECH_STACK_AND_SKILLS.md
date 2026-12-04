@@ -45,7 +45,7 @@ src/shared/     IPC contract and domain types shared by both sides
 src/renderer/   React app: router.tsx, components/ (shell + ui primitives), screens/, lib/
 ```
 
-Data folder (`~/Library/Application Support/M5 Studio/`, moved there on first launch from the former `Hy An Video Factory/`; `pnpm dev` uses `M5 Studio (dev)/`, and `HYAN_DATA_DIR` overrides both): `workspace.json`, `settings.json`, `secrets.json`, `usage.jsonl`, `requests.jsonl`, `assets/<assetId>/` (library), `staging/` (unsaved picks), `feedback.jsonl` (video-fix requests), `media/<seriesId>/<sessionId>/` (`board.json` with scripts and chat, attachments, `videos/<scriptId>/` per video), and `claude-chat/`, `claude-code/` (working folders for Claude, so transcripts stay out of the user's other projects). One running copy per data folder (single-instance lock).
+Data folder (`~/Library/Application Support/M5 Studio/`, moved there on first launch from the former `Hy An Video Factory/`; `pnpm dev` uses `M5 Studio (dev)/`, and `HYAN_DATA_DIR` overrides both): `workspace.json`, `settings.json`, `secrets.json`, `storage.json` (what the storage pass has done, see [disk space](STORAGE_DECISIONS.md)), `usage.jsonl`, `requests.jsonl`, `assets/<assetId>/` (library), `staging/` (unsaved picks), `feedback.jsonl` (video-fix requests), `media/<seriesId>/<sessionId>/` (`board.json` with scripts and chat, attachments, `videos/<scriptId>/` per video), and `claude-chat/`, `claude-code/` (working folders for Claude, so transcripts stay out of the user's other projects). One running copy per data folder (single-instance lock).
 
 ## Still open
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionEvent } from "./ipc-activity";
+import { actionEvent, sessionWorkedOn } from "./ipc-activity";
 
 describe("actionEvent", () => {
   it("keeps only the ids of the first argument, never keys or text", () => {
@@ -22,5 +22,29 @@ describe("actionEvent", () => {
       ms: 3,
       ok: true,
     });
+  });
+});
+
+describe("sessionWorkedOn", () => {
+  it("counts a fix and a chat message as work on the batch", () => {
+    expect(sessionWorkedOn("video:fix", [{ sessionId: "s", scriptId: "x", changes: [] }])).toBe(
+      "s",
+    );
+    expect(
+      sessionWorkedOn("chat:send", [{ sessionId: "s", text: "", refs: [], attachments: [] }]),
+    ).toBe("s");
+    expect(sessionWorkedOn("session:update", [{ id: "s", name: "Mới" }])).toBe("s");
+  });
+
+  it("does not count downloads, ticks, speed, reading jobs or archiving as work", () => {
+    expect(sessionWorkedOn("video:save", [{ sessionId: "s", scriptId: "x" }])).toBeNull();
+    expect(
+      sessionWorkedOn("video:pick", [{ sessionId: "s", scriptIds: [], picked: true }]),
+    ).toBeNull();
+    expect(
+      sessionWorkedOn("video:tempo", [{ sessionId: "s", scriptId: "x", tempo: 1.1 }]),
+    ).toBeNull();
+    expect(sessionWorkedOn("video:jobs", ["s"])).toBeNull();
+    expect(sessionWorkedOn("session:update", [{ id: "s", archived: false }])).toBeNull();
   });
 });

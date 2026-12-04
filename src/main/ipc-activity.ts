@@ -24,6 +24,45 @@ export const QUIET_CHANNELS: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
   "video:save-folder",
 ]);
 
+const NOT_WORK: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
+  "session:delete",
+  "video:save",
+  "video:save-many",
+  "video:pick",
+  "video:tempo",
+  "video:tempo-picked",
+  "video:save-folder",
+  "video:choose-save-folder",
+  "chat:stop",
+  "video:stop",
+  "video:stop-all",
+  "video:stage-stop",
+]);
+
+const SESSION_ID_FIRST: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
+  "session:approve",
+  "chat:pick-files",
+]);
+
+const stringField = (value: unknown, field: string): string | null => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const found = (value as Record<string, unknown>)[field];
+  return typeof found === "string" ? found : null;
+};
+
+const hasField = (value: unknown, field: string) =>
+  Boolean(value) && typeof value === "object" && field in (value as object);
+
+export function sessionWorkedOn(channel: IpcChannel, args: readonly unknown[]): string | null {
+  if (QUIET_CHANNELS.has(channel) || NOT_WORK.has(channel)) return null;
+  const [first] = args;
+  if (channel === "session:update") {
+    return hasField(first, "archived") ? null : stringField(first, "id");
+  }
+  if (SESSION_ID_FIRST.has(channel)) return typeof first === "string" ? first : null;
+  return stringField(first, "sessionId");
+}
+
 const ID_FIELDS = ["sessionId", "scriptId", "seriesId"] as const;
 
 function idsOf(first: unknown): Partial<Record<(typeof ID_FIELDS)[number], string>> {

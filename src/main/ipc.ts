@@ -38,7 +38,7 @@ import { claudeCodeStatus, findClaude, installClaude } from "./claude-code";
 import { advanceFakeClaude, fakeClaudeActive } from "./claude-fake";
 import { describeAsset } from "./describe";
 import { devFeatures } from "./dev";
-import { actionEvent, QUIET_CHANNELS } from "./ipc-activity";
+import { actionEvent, QUIET_CHANNELS, sessionWorkedOn } from "./ipc-activity";
 import { editLine, removeLine } from "./line-edit";
 import {
   addMaterialToCharacter,
@@ -68,6 +68,7 @@ import { chooseSaveFolder, rememberedSaveFolder } from "./save-folder";
 import { draftGuide } from "./series-guide";
 import { readSettings, writeSettings } from "./settings";
 import { exportSetup, importSetup, SETUP_EXTENSION } from "./setup-file";
+import { storageUsage } from "./storage";
 import {
   answerSeriesQuestion,
   approveSession,
@@ -78,6 +79,7 @@ import {
   getWorkspace,
   mutate,
   removeNote,
+  restoreArchivedSession,
   updateNote,
   updateSeries,
   updateSession,
@@ -99,6 +101,8 @@ function handle<C extends IpcChannel>(channel: C, handler: Handler<C>) {
   ipcMain.handle(channel, async (_event, ...args) => {
     const started = Date.now();
     try {
+      const workedOn = sessionWorkedOn(channel, args);
+      if (workedOn) await restoreArchivedSession(workedOn);
       const result = await handler(...(args as IpcContract[C]["args"]));
       record(actionEvent(channel, args, Date.now() - started, null));
       return result;
@@ -135,6 +139,7 @@ export function registerIpc() {
     await shell.openPath(dataDir());
     return null;
   });
+  handle("storage:usage", () => storageUsage());
   handle("app:problem-report", async () => {
     const file = await writeProblemReport({
       dataDir: dataDir(),
@@ -241,6 +246,9 @@ export function registerIpc() {
     return session;
   });
   handle("session:update", async (input) => {
+    if (input.archived === true && (await video.makingVideosIn(input.id))) {
+      throw new Error("Đang tạo video, chưa lưu trữ được.");
+    }
     const session = await updateSession(input);
     if (input.settings && "subtitles" in input.settings) {
       await video.followSubtitles(session.id);

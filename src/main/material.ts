@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { BrowserWindow } from "electron";
 import { type Asset, MAX_CHARACTER_IMAGES, type Workspace } from "../shared/ipc";
@@ -15,6 +14,7 @@ import {
   type SeriesMaterial,
   sceneIdOfVideo,
   supersededItems,
+  unkeptItemsOf,
   usedBy,
 } from "../shared/material";
 import type { Picture, ShotList } from "../shared/shot-list";
@@ -23,6 +23,7 @@ import { updateAsset } from "./assets";
 import { stageImages } from "./media";
 import { materialDir, writeJsonAtomic } from "./paths";
 import { childPath } from "./safe-path";
+import { shareFile } from "./share-file";
 import { getWorkspace } from "./store";
 
 const INDEX_FILE = "material.json";
@@ -99,8 +100,6 @@ function removeItems(edit: Edit, gone: readonly MaterialItem[]) {
   edit.dropFiles(removed);
 }
 
-const cloneFile = (from: string, to: string) => copyFile(from, to, constants.COPYFILE_FICLONE);
-
 const freeIdFor = (material: SeriesMaterial, draft: MaterialDraft) => {
   const key = draft.kind === "picture" ? draft.key : undefined;
   return key && !material.items.some((i) => i.id === key) ? key : randomUUID();
@@ -121,7 +120,7 @@ async function filed(
   const file = `${id}${extname(draft.source.file)}`;
   try {
     await mkdir(materialDir(seriesId), { recursive: true });
-    await cloneFile(childPath(folder, draft.source.file), childPath(materialDir(seriesId), file));
+    await shareFile(childPath(folder, draft.source.file), childPath(materialDir(seriesId), file));
   } catch (error) {
     console.error(`[material] could not file ${draft.source.file}`, error);
     return null;
@@ -201,7 +200,7 @@ function placeInScene(edit: Edit, job: VideoJob) {
 }
 
 export function syncVideoMaterial(job: VideoJob, folder: string): Promise<void> {
-  if (!finishedVideo(job) && !filedSignature(job)) return Promise.resolve();
+  if (job.packedAt || (!finishedVideo(job) && !filedSignature(job))) return Promise.resolve();
   return editMaterial(job.seriesId, async (edit) => {
     const ws = await getWorkspace();
     const drafts = materialOfVideo(
@@ -220,6 +219,7 @@ export function syncVideoMaterial(job: VideoJob, folder: string): Promise<void> 
 }
 
 export function fileWhenMade(before: VideoJob, after: VideoJob, folder: string) {
+  if (after.packedAt) return;
   const made = filedSignature(after);
   if (!made || made === filedSignature(before)) return;
   void syncVideoMaterial(after, folder).catch((error) =>
@@ -233,6 +233,15 @@ export async function fileVideosMade(videos: { job: VideoJob; folder: string }[]
       console.error(`[material] could not file ${job.scriptId}`, error),
     );
   }
+}
+
+export function dropUnkeptMaterial(
+  seriesId: string,
+  videosNow: () => readonly Pick<VideoJob, "sessionId" | "scriptId">[],
+): Promise<void> {
+  return editMaterial(seriesId, (edit) => {
+    removeItems(edit, unkeptItemsOf(edit.material.items, videosNow()));
+  });
 }
 
 export function markVideoKept(job: VideoJob): Promise<void> {
@@ -255,8 +264,7 @@ export function recordUse(
 }
 
 export async function placeMaterialFile(seriesId: string, item: MaterialItem, to: string) {
-  await rm(to, { force: true });
-  await cloneFile(itemPath(seriesId, item), to);
+  await shareFile(itemPath(seriesId, item), to);
 }
 
 export async function listMaterial(seriesId: string): Promise<MaterialItem[]> {

@@ -1,3 +1,4 @@
+import { formatBytes } from "@shared/disk-room";
 import type {
   AiStatus,
   AppInfo,
@@ -5,6 +6,7 @@ import type {
   DevProfile,
   DevProfiles,
   ProductKeyStatus,
+  StorageUsage,
   ThemePreference,
 } from "@shared/ipc";
 import { LoaderCircle, Trash2 } from "lucide-react";
@@ -98,6 +100,8 @@ export function SettingsPage() {
           <ProblemReportSection />
 
           <ActivityExportSection />
+
+          <StorageSection />
 
           {info && (
             <Section title="Dữ liệu">
@@ -227,6 +231,50 @@ function ProblemReportSection() {
       {saved && <p className="mt-2 text-xs text-muted-foreground">Đã lưu vào thư mục Tải về.</p>}
       {error && <p className="mt-2 text-xs text-destructive-foreground">{error}</p>}
     </Section>
+  );
+}
+
+function StorageSection() {
+  const [usage, setUsage] = useState<StorageUsage | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void api
+      .invoke("storage:usage")
+      .then((next) => live && setUsage(next))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  return (
+    <Section title="Dung lượng">
+      {usage && (
+        <dl className="text-sm">
+          <StorageRow label="Video" bytes={usage.videos} />
+          <StorageRow label="Tư liệu" bytes={usage.material} />
+          <StorageRow label="Thư viện" bytes={usage.library} />
+          {usage.free !== null && (
+            <StorageRow label="Còn trống trên máy" bytes={usage.free} apart />
+          )}
+        </dl>
+      )}
+    </Section>
+  );
+}
+
+function StorageRow({ label, bytes, apart }: { label: string; bytes: number; apart?: boolean }) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between py-1",
+        apart && "mt-2 border-t border-border pt-3",
+      )}
+    >
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="tabular-nums">{formatBytes(bytes)}</dd>
+    </div>
   );
 }
 

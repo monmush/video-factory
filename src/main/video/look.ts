@@ -1,9 +1,10 @@
-import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Asset } from "../../shared/ipc";
 import type { PlanSeat } from "../../shared/shot-plan";
 import type { VideoJob } from "../../shared/video-job";
 import { mediaDir, writeJsonAtomic } from "../paths";
+import { shareFile } from "../share-file";
 
 interface LookStill {
   characterId: string;
@@ -21,7 +22,7 @@ export interface SeriesLook {
   stills: LookStill[];
 }
 
-const lookDir = (seriesId: string) => join(mediaDir(seriesId), "_look");
+export const lookDir = (seriesId: string) => join(mediaDir(seriesId), "_look");
 const lookFile = (seriesId: string) => join(lookDir(seriesId), "look.json");
 
 export async function readLook(seriesId: string): Promise<SeriesLook | null> {
@@ -73,7 +74,7 @@ export async function saveLook(
     }
     if (frame.source !== "generated" || frame.check) continue;
     const file = `character-${character.id}-${Date.now()}.png`;
-    await copyFile(join(jobDir, frame.file), join(dir, file));
+    await shareFile(join(jobDir, frame.file), join(dir, file));
     stills.push({
       characterId: character.id,
       file,

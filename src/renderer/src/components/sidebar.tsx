@@ -1,7 +1,10 @@
+import { daysUntilPacked } from "@shared/archive";
 import type { Series, Session } from "@shared/ipc";
 import { directionText } from "@shared/series-guide";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
+  Archive,
+  ArchiveRestore,
   Ellipsis,
   Folder,
   FolderOpen,
@@ -21,6 +24,8 @@ import { useVideosBeingMade } from "@/lib/making-videos";
 import { requestSeriesFocus } from "@/lib/series-focus";
 import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
+import { ArchiveSessionDialog } from "./archive-session-dialog";
+import { ArchivedGroup } from "./archived-group";
 import { DeleteSeriesDialog } from "./delete-series-dialog";
 import { DeleteSessionDialog } from "./delete-session-dialog";
 import { Button } from "./ui/button";
@@ -58,13 +63,17 @@ export function Sidebar() {
       {workspace.series.length === 0 && (
         <p className="px-2.5 text-sidebar-muted-foreground">Chưa có series.</p>
       )}
-      {pinnedFirst(workspace.series).map((series) => (
-        <SeriesFolder
-          key={series.id}
-          series={series}
-          sessions={pinnedFirst(workspace.sessions.filter((s) => s.seriesId === series.id))}
-        />
-      ))}
+      {pinnedFirst(workspace.series).map((series) => {
+        const own = workspace.sessions.filter((s) => s.seriesId === series.id);
+        return (
+          <SeriesFolder
+            key={series.id}
+            series={series}
+            sessions={pinnedFirst(own.filter((s) => !s.archivedAt))}
+            archived={own.filter((s) => s.archivedAt)}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -96,7 +105,20 @@ async function setPinned(kind: "series" | "session", id: string, pinned: boolean
   await refreshWorkspace();
 }
 
-function SeriesFolder({ series, sessions }: { series: Series; sessions: Session[] }) {
+async function restoreSession(id: string) {
+  await api.invoke("session:update", { id, archived: false });
+  await refreshWorkspace();
+}
+
+function SeriesFolder({
+  series,
+  sessions,
+  archived,
+}: {
+  series: Series;
+  sessions: Session[];
+  archived: Session[];
+}) {
   const [open, setOpen] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -104,7 +126,9 @@ function SeriesFolder({ series, sessions }: { series: Series; sessions: Session[
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { seriesId?: string; sessionId?: string };
-  const current = params.seriesId === series.id || sessions.some((s) => s.id === params.sessionId);
+  const current =
+    params.seriesId === series.id ||
+    [...sessions, ...archived].some((s) => s.id === params.sessionId);
   const visible = showAll ? sessions : sessions.slice(0, VISIBLE_SESSIONS);
   const making = useVideosBeingMade();
   const shown = open ? visible : [];
@@ -159,7 +183,7 @@ function SeriesFolder({ series, sessions }: { series: Series; sessions: Session[
               </span>
               <span className="min-w-0 flex-1 truncate pr-14">{series.name}</span>
             </TooltipTrigger>
-            <SeriesCard series={series} sessionCount={sessions.length} />
+            <SeriesCard series={series} sessionCount={sessions.length + archived.length} />
           </Tooltip>
           {(pinned || makingOutOfSight) && (
             <span className="absolute right-2.5 flex items-center gap-1.5 group-focus-within:opacity-0 group-hover:opacity-0">
@@ -223,6 +247,16 @@ function SeriesFolder({ series, sessions }: { series: Series; sessions: Session[
               {showAll ? "Thu gọn" : "Xem thêm"}
             </button>
           )}
+          {archived.length > 0 && (
+            <ArchivedGroup
+              storageKey={`archived-open:${series.id}`}
+              className="px-2.5 py-2 text-sidebar-muted-foreground hover:text-sidebar-foreground"
+            >
+              {archived.map((session) => (
+                <SessionRow key={session.id} session={session} />
+              ))}
+            </ArchivedGroup>
+          )}
         </div>
       )}
     </div>
@@ -251,11 +285,25 @@ function SessionRow({ session }: { session: Session }) {
   const [renaming, setRenaming] = useState(false);
   const renameAfterMenu = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const pinned = Boolean(session.pinnedAt);
   const making = Boolean(useVideosBeingMade()[session.id]);
+  const daysLeft = daysUntilPacked(session, Date.now());
+  const remove: RowAction = {
+    label: "Xóa",
+    icon: Trash2,
+    destructive: true,
+    onClick: () => setDeleting(true),
+  };
 
-  const actions: RowAction[] = [
+  const archivedActions: RowAction[] = [
+    { label: "Khôi phục", icon: ArchiveRestore, onClick: () => restoreSession(session.id) },
+    "separator",
+    remove,
+  ];
+
+  const activeActions: RowAction[] = [
     {
       label: "Đổi tên",
       icon: Pencil,
@@ -268,9 +316,11 @@ function SessionRow({ session }: { session: Session }) {
       icon: pinned ? PinOff : Pin,
       onClick: () => setPinned("session", session.id, !pinned),
     },
+    { label: "Lưu trữ", icon: Archive, onClick: () => setArchiving(true) },
     "separator",
-    { label: "Xóa", icon: Trash2, destructive: true, onClick: () => setDeleting(true) },
+    remove,
   ];
+  const actions = session.archivedAt ? archivedActions : activeActions;
 
   return (
     <Fragment>
@@ -308,6 +358,11 @@ function SessionRow({ session }: { session: Session }) {
               />
             )}
             {making && <MakingVideos />}
+            {daysLeft !== null && daysLeft > 0 && (
+              <span className="shrink-0 text-xs text-sidebar-muted-foreground">
+                còn {daysLeft} ngày
+              </span>
+            )}
           </ContextMenuTrigger>
           <ContextMenuPopup finalFocus={false}>
             <RowActionItems actions={actions} />
@@ -315,6 +370,7 @@ function SessionRow({ session }: { session: Session }) {
         </ContextMenu>
       )}
       <DeleteSessionDialog session={session} open={deleting} onOpenChange={setDeleting} />
+      <ArchiveSessionDialog session={session} open={archiving} onOpenChange={setArchiving} />
     </Fragment>
   );
 }

@@ -47,6 +47,7 @@ export interface Session {
   approvedAt: string | null;
   committedScriptIds?: string[];
   pinnedAt?: string;
+  archivedAt?: string;
   settings?: SessionSettings;
   createdAt: string;
   updatedAt: string;
@@ -509,9 +510,17 @@ export interface DevProfiles {
 
 export type VideosBeingMade = Record<string, number>;
 
+export interface StorageUsage {
+  videos: number;
+  material: number;
+  library: number;
+  free: number | null;
+}
+
 export interface IpcContract {
   "app:info": { args: []; result: AppInfo };
   "app:open-data-dir": { args: []; result: null };
+  "storage:usage": { args: []; result: StorageUsage };
   "app:problem-report": { args: []; result: { file: string } };
   "setup:export": { args: []; result: { file: string } };
   "setup:import": { args: []; result: { series: number; assets: number; skipped: number } | null };
@@ -550,6 +559,7 @@ export interface IpcContract {
         id: string;
         name?: string;
         pinned?: boolean;
+        archived?: boolean;
         settings?: { [K in keyof SessionSettings]?: SessionSettings[K] | null };
       },
     ];
@@ -768,6 +778,7 @@ export type IpcChannel = keyof IpcContract;
 export const IPC_CHANNELS = [
   "app:info",
   "app:open-data-dir",
+  "storage:usage",
   "app:problem-report",
   "setup:export",
   "setup:import",
