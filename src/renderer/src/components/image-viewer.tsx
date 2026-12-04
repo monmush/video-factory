@@ -393,7 +393,7 @@ export function ImageViewer({
 
           {current?.note && (
             <p
-              className="shrink-0 pt-2 text-center text-xs text-muted-foreground app-no-drag"
+              className="relative shrink-0 pt-2 text-center text-xs text-muted-foreground app-no-drag"
               style={fade}
             >
               {current.note}

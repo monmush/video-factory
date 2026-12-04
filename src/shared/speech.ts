@@ -178,6 +178,21 @@ export const segmentWithdrawn = (seg: JobSegment, state: "queued" | "stopped"): 
   state,
 });
 
+export const segmentRemade = (seg: JobSegment, pick?: string): JobSegment => ({
+  ...segmentTriedAfresh(seg),
+  ...(pick ? { pick } : {}),
+  clip: undefined,
+  clipSec: undefined,
+  speech: undefined,
+  costUsd: undefined,
+  costBilled: undefined,
+  failures: 0,
+  autoRedos: undefined,
+  rejectedClips: undefined,
+  cutOffs: undefined,
+  mishaps: [],
+});
+
 export const segmentTriedAfresh = (seg: JobSegment): JobSegment => ({
   ...clearedRequest(seg),
   state: "queued",
@@ -317,6 +332,42 @@ export interface SpokenPiece {
   from: number;
   to: number;
   at: number;
+}
+
+export interface DialogueSource {
+  dialogue: string;
+  pieces: SpokenPiece[];
+}
+
+export interface DialogueCut {
+  file: string;
+  from: number;
+  to: number;
+}
+
+export function heardOf(segments: readonly JobSegment[]): HeardSegment[] | null {
+  const heard = segments.flatMap((s) =>
+    s.clipSec && s.speech
+      ? [{ id: s.id, line: s.line, text: s.text, clipSec: s.clipSec, speech: s.speech }]
+      : [],
+  );
+  return segments.length && heard.length === segments.length ? heard : null;
+}
+
+export function dialogueCuts(
+  pieces: readonly SpokenPiece[],
+  clipOf: (segment: string) => string | undefined,
+  before?: DialogueSource,
+): DialogueCut[] {
+  return pieces.map((piece) => {
+    const kept = before?.pieces.find((k) => k.segment === piece.segment);
+    if (before && kept) {
+      return { file: before.dialogue, from: kept.at, to: round3(kept.at + kept.to - kept.from) };
+    }
+    const clip = clipOf(piece.segment);
+    if (!clip) throw new Error("Thiếu lời nói");
+    return { file: clip, from: piece.from, to: piece.to };
+  });
 }
 
 export interface SpeechTimeline {

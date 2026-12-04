@@ -261,6 +261,10 @@ const changeShape = z.discriminatedUnion("op", [
     op: z.literal("redo_shot"),
     shot: z.number().int().min(1),
     visual: z.string().optional().describe("Tiếng Anh: chỉ khi cần đổi điều cảnh thể hiện"),
+    note: z
+      .string()
+      .optional()
+      .describe("Tiếng Anh, cho cảnh speaker: cần sửa gì ở lời nói (giọng, phát âm, miệng)"),
   }),
   z.object({
     op: z.literal("redo_still"),
@@ -284,7 +288,12 @@ function toChanges(
   const products = assets.filter((a) => script.productIds.includes(a.id));
   return input.map((change): FixChange => {
     if (change.op === "redo_shot") {
-      return { op: "redo_shot", shot: change.shot - 1, visual: change.visual };
+      return {
+        op: "redo_shot",
+        shot: change.shot - 1,
+        visual: change.visual,
+        ...(change.note ? { note: change.note } : {}),
+      };
     }
     if (change.op === "redo_still") {
       if (key(change.still) === "wide")
@@ -963,7 +972,7 @@ export const TOOLS = [
   define({
     name: "propose_video_fix",
     description:
-      "Đề xuất sửa hình của một video mà không đổi lời thoại. Công cụ tính giá và hiện đề xuất kèm nút cho người dùng; KHÔNG tự chạy. Chỉ phần bị đổi được tạo lại. Các thay đổi: redo_shot (quay lại một cảnh; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại).",
+      "Đề xuất sửa một video mà không đổi lời thoại. Công cụ tính giá và hiện đề xuất kèm nút cho người dùng; KHÔNG tự chạy. Chỉ phần bị đổi được tạo lại. Các thay đổi: redo_shot (quay lại một cảnh; cảnh speaker thì tạo lại đoạn lời nói của nó; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại).",
     shape: {
       number: z.number().int().min(1),
       summary: z

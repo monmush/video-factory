@@ -142,6 +142,7 @@ import type { JobSegment } from "../../shared/speech";
 import {
   cutFrom,
   cutOffAskedAgainLonger,
+  dialogueCuts,
   type SpeechTimeline,
   segmentEstimateUsd,
   speechCutOff,
@@ -2045,18 +2046,15 @@ async function runSpeechTimeline(key: string, job: VideoJob) {
       const work = join(dir, "speech-work");
       await rm(work, { recursive: true, force: true });
       await mkdir(work, { recursive: true });
-      const clipOf = (id: string) => segments.find((s) => s.id === id)?.clip as string;
+      const clipOf = (id: string) => segments.find((s) => s.id === id)?.clip;
+      const cuts = dialogueCuts(timeline.pieces, clipOf, current.spokenBefore);
       await joinSpeech(
-        timeline.pieces.map((p) => ({
-          clip: join(dir, clipOf(p.segment)),
-          from: p.from,
-          to: p.to,
-        })),
+        cuts.map((c) => ({ clip: join(dir, c.file), from: c.from, to: c.to })),
         work,
         join(dir, dialogue),
       );
       await rm(work, { recursive: true, force: true }).catch(() => undefined);
-      const saved = await update(key, (j) => ({
+      const saved = await update(key, ({ spokenBefore: _, ...j }) => ({
         ...j,
         dialogue,
         dialogueSec: timeline.dialogueSec,

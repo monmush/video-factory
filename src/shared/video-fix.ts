@@ -3,7 +3,14 @@ import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import { withoutCutMarks } from "./download";
 import { isModel, type ModelKind } from "./models";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
-import { segmentEstimateUsd } from "./speech";
+import {
+  type DialogueSource,
+  heardOf,
+  type JobSegment,
+  segmentEstimateUsd,
+  segmentRemade,
+  speechTimeline,
+} from "./speech";
 import {
   cutOf,
   failedSegmentAt,
@@ -53,7 +60,7 @@ export function canUseCut(job: VideoJob, cut: JobCut): boolean {
 }
 
 const withoutCutState = (job: VideoJob): VideoJob => {
-  const { subtitles: _, recut: __, recutError: ___, ...rest } = job;
+  const { subtitles: _, recut: __, recutError: ___, spokenBefore: ____, ...rest } = job;
   return withoutCutMarks(rest);
 };
 
@@ -119,9 +126,7 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
   if (!canFix(job)) throw new FixError("Video này đang được tạo, chưa sửa được");
   if (!changes.length) throw new FixError("Không có gì để sửa");
   if (changes.some((c) => !FIX_OPS.includes(c.op))) throw new FixError(SPEECH_FIXED);
-  if (speechExists(job) && changes.some((c) => changesSpeech(job, c))) {
-    throw new FixError(SPEECH_FIXED);
-  }
+  if (changes.some((c) => speechFixRefused(job, c))) throw new FixError(SPEECH_FIXED);
   let next: VideoJob = {
     ...withoutCutState(job),
     rev: (job.rev ?? 0) + 1,
@@ -130,7 +135,7 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
       : {}),
   };
   for (const change of changes) next = applyChange(next, change);
-  next = withSpeech(next);
+  next = withSpeechRemade(job, withSpeech(next));
   return {
     ...next,
     status: "waiting",
@@ -151,19 +156,62 @@ export const MADE_THE_OLD_WAY = "Video làm theo cách cũ";
 const speechExists = (job: VideoJob) =>
   (job.segments ?? []).some((s) => s.requestId || s.clip || s.state !== "queued");
 
-const framesOfSpeech = (job: VideoJob) => new Set((job.segments ?? []).map((s) => s.frame));
+export const speechFixRefused = (job: VideoJob, change: FixChange) =>
+  speechExists(job) && change.op === "replace_line";
 
-function changesSpeech(job: VideoJob, change: FixChange): boolean {
-  if (change.op === "replace_line") return true;
-  if (change.op === "redo_still") return framesOfSpeech(job).has(change.frame);
-  const shot = job.shots[change.shot];
-  if (!shot) return false;
-  if (shot.speech) return true;
-  return !madeByProvider(shot) && framesOfSpeech(job).has(frameIdFor(shot));
+const SPEECH_MADE_THE_OLD_WAY = "Lời nói của bản này dựng theo cách cũ nên chưa làm lại được";
+
+const DIALOGUE_MATCH_SEC = 0.01;
+
+export function dialogueBefore(job: VideoJob, remade: ReadonlySet<string>): DialogueSource {
+  const heard = heardOf(job.segments ?? []);
+  if (!job.dialogue || !heard) throw new FixError(SPEECH_MADE_THE_OLD_WAY);
+  const timeline = speechTimeline(heard, job.lines.length);
+  const drift = Math.abs(timeline.dialogueSec - (job.dialogueSec ?? timeline.dialogueSec));
+  if (drift > DIALOGUE_MATCH_SEC) throw new FixError(SPEECH_MADE_THE_OLD_WAY);
+  return {
+    dialogue: job.dialogue,
+    pieces: timeline.pieces.filter((p) => !remade.has(p.segment)),
+  };
 }
 
-export const speechFixRefused = (job: VideoJob, change: FixChange) =>
-  speechExists(job) && changesSpeech(job, change);
+const segmentDone = (s: JobSegment) => s.state === "done" && Boolean(s.clipSec && s.speech);
+
+function withSpeechRemade(before: VideoJob, job: VideoJob): VideoJob {
+  const wasDone = new Set((before.segments ?? []).filter(segmentDone).map((s) => s.id));
+  const remade = (job.segments ?? []).filter((s) => wasDone.has(s.id) && !segmentDone(s));
+  if (!remade.length) return job;
+  const remadeIds = new Set(remade.map((s) => s.id));
+  const lines = new Set(remade.map((s) => s.line));
+  const speakerOf = (segments: JobSegment[]) =>
+    new Set(segments.flatMap((s) => (s.speakerShot === null ? [] : [s.speakerShot])));
+  const remadeSpeakers = speakerOf(remade);
+  const keptSpeakers = speakerOf((job.segments ?? []).filter((s) => !remadeIds.has(s.id)));
+  const recut = (s: JobShot) =>
+    s.state === "done" &&
+    (remadeSpeakers.has(s.index) ||
+      (lines.has(s.lineIndex) && !madeByProvider(s) && !keptSpeakers.has(s.index)));
+  return {
+    ...job,
+    spokenBefore: dialogueBefore(before, remadeIds),
+    dialogue: undefined,
+    dialogueSec: undefined,
+    lineSpans: undefined,
+    shots: job.shots.map((s) => (recut(s) ? clearShot(s) : s)),
+  };
+}
+
+const remakeSegmentsOf = (segments: JobSegment[] | undefined, frameId: string) =>
+  segments?.map((g) => (g.frame === frameId && segmentDone(g) ? segmentRemade(g) : g));
+
+function remakeSpeech(job: VideoJob, shot: JobShot, note?: string, model?: string): VideoJob {
+  const pick = checkedModel("speech", model);
+  return {
+    ...job,
+    shots: job.shots.map((s) => (s.index === shot.index ? withNote(s, note) : s)),
+    segments: job.segments?.map((g) => (g.id === shot.speech ? segmentRemade(g, pick) : g)),
+  };
+}
 
 function applyChange(job: VideoJob, change: FixChange): VideoJob {
   switch (change.op) {
@@ -197,6 +245,8 @@ function redoShot(
   model?: string,
 ): VideoJob {
   const shot = shotAt(job, index);
+  const spoken = job.segments?.find((g) => g.id === shot.speech);
+  if (spoken && segmentDone(spoken)) return remakeSpeech(job, shot, note, model);
   const withVisual = (s: JobShot) =>
     s.index === index && visual?.trim() ? { ...s, visual: visual.trim() } : s;
   if (madeByProvider(shot)) {
@@ -221,6 +271,7 @@ function redoShot(
     shots: job.shots.map((s) =>
       frameIdFor(s) === frame.id ? clearShot(withVisual(s)) : withVisual(s),
     ),
+    segments: remakeSegmentsOf(job.segments, frame.id),
   };
 }
 
@@ -235,6 +286,7 @@ function redoStill(job: VideoJob, frameId: string, note?: string, model?: string
     ...job,
     frames: job.frames.map((f) => (f.id === frameId ? clearFrame(f, note, pick) : f)),
     shots: job.shots.map((s) => (frameIdFor(s) === frameId ? clearShot(s) : s)),
+    segments: remakeSegmentsOf(job.segments, frameId),
   };
 }
 

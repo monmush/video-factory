@@ -12,7 +12,7 @@ On this project's real data folders, 16 finished videos, 4 December 2026:
 
 - A finished video's folder is 120–260 MB for the recent pipeline; its finished file is about 18 MB. At 30–40 videos a day that is about 5 GB a day.
 - No code deleted media from a video folder, whatever happened to the video.
-- Raw speaking clips (`speech-line-*.mp4`) are about half of a folder. Each is cut once into its scene clips (`shot-NN.mp4`) and joined into `dialogue.mp3`; after the video is finished nothing reads it, because a fix that touches speech is refused (`src/shared/video-fix.ts`).
+- Raw speaking clips (`speech-line-*.mp4`) are about half of a folder. Each is cut once into its scene clips (`shot-NN.mp4`) and joined into `dialogue.mp3`; after the video is finished nothing reads it: a fix that remakes one speaking line takes the other lines from the dialogue file named in the record, not from their raw clips (`src/shared/video-fix.ts`).
 - Clips set aside by the checks (`*-rejected-K*`, `*-cut-K*`), the files of versions older than "Bản trước", the other subtitle variant of the finished file and old-way `audio-NN.mp3` are named by nothing.
 - 26% of a data folder was the same bytes stored twice: series material and look pictures beside the video's own files, and a product's cut-out copied into every video that shows it.
 - The browser cache folders (300–600 MB in development folders) hold only the Vite development server's files. A packaged build loads from disk and has none, so nothing was built for them.

@@ -287,10 +287,10 @@ describe("a segment's clip", () => {
 });
 
 describe("fixing a finished video", () => {
-  it("refuses what would change the speech, keeps what does not", () => {
+  it("refuses to remake speech whose dialogue was not joined the way it is now, keeps what does not touch it", () => {
     const job = finished();
     expect(() => applyFix(job, [{ op: "redo_shot", shot: 0 }], NOW)).toThrow(
-      "Chưa sửa được phần lời nói của video",
+      "Lời nói của bản này dựng theo cách cũ",
     );
     expect(() => applyFix(job, [{ op: "redo_still", frame: "kf:an" }], NOW)).toThrow();
     const wide = applyFix(job, [{ op: "redo_shot", shot: 1 }], NOW);

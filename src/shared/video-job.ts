@@ -54,6 +54,7 @@ import {
 import { type SoundModel, soundModel } from "./sound-models";
 import {
   cutOffAskedAgainLonger,
+  type DialogueSource,
   type JobSegment,
   type SpeechBounds,
   segmentAttemptFailed,
@@ -217,6 +218,7 @@ export interface VideoJob {
   stagedDirection?: DirectionEntry[];
   productIds?: string[];
   dialogue?: string;
+  spokenBefore?: DialogueSource;
   dialogueSec?: number;
   voiceCostUsd?: number;
   voiceChars?: number;
