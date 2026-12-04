@@ -1,0 +1,140 @@
+# AI models: which ones, where they are chosen, how a video says what it used
+
+Decided 4 December 2026 on the owner's request: offer the top models the provider hosts, starting from the list on the marketing page; let them be chosen for a series, for one video and for one scene; and always show which model made what. It replaces "Models, named" and extends "Another take" in [scripts to videos](VIDEO_COMMIT_DECISIONS.md), and the model tables in [video generation](VIDEO_GENERATION_DECISIONS.md).
+
+**Status:** built 4 December 2026, on `main` since the same day, driven in fixture mode on a copy of real data, reviewed once. Every new request was compared field by field with the provider's published schemas on that day and matches. No new model has run live: only Wan 3.0, MiniMax H3 Max, GPT Image 2.6, Nano Banana Pro and Sound Effects v3 have ever been paid for.
+
+## Who chooses, and why it stays simple
+
+The operator is not a video or AI expert. "Tự động" is the default for every kind, and a person who never opens the menu gets Wan 3.0 for video, GPT Image 2.6 for pictures and Sound Effects v3 for sound. A named model is for someone who knows what they want or is comparing. Every row in a menu shows a price, so a model that costs five times more is never picked blind.
+
+## Four kinds of work
+
+| Kind | What it makes | Tự động |
+| --- | --- | --- |
+| Hình ảnh | every picture a scene starts from | GPT Image 2.6 |
+| Video nhân vật nói | a clip where a character says a line in their own voice | Wan 3.0 |
+| Video cảnh quay | a clip where nobody speaks | Wan 3.0 |
+| Hiệu ứng âm thanh | the room sound and the spot sounds | Sound Effects v3 |
+
+The earlier single "Video" kind is split in two because the two jobs need different abilities, and most video models can do only the second. A choice saved under "Video" before the split counts for both.
+
+A character's voice is chosen on the character, not here ([voices](VOICE_DECISIONS.md)); a video only reports which model made the voice it used. There is no music in a video yet, so there is no kind for it.
+
+## The catalogue
+
+Checked against the provider's live catalogue on 4 December 2026. Prices are list prices at 720p (768P for MiniMax) and are estimates until a paid run measures them.
+
+**Video nhân vật nói.** A speaking clip is one request with the scene's picture, the character's voice sample and the line. Only models that accept a voice sample are offered, because a character whose voice changes from clip to clip was the main quality defect before 25 November.
+
+| Model | Clip length | About, per second |
+| --- | --- | --- |
+| Wan 3.0 (Tự động) | 2–30 s | $0.10 |
+| Wan 3.0 Prime | 2–30 s | $0.14 |
+| MiniMax H3 Max | 1–15 s | $0.08 |
+| MiniMax H3 Max Turbo | 1–15 s | $0.08 |
+| Seedance 2.5 | 4–30 s | $0.47 |
+| Seedance 2.5 Flash | 4–30 s | $0.30 |
+| Vidu Q4 | 3–16 s | $0.10 |
+
+**Video cảnh quay.** The seven above (MiniMax H3 Max Turbo costs $0.04 here), and:
+
+| Model | Clip length | About, per second |
+| --- | --- | --- |
+| Kling 4.0 | 3–30 s | $0.16 |
+| Kling 2.5 Turbo | 5 or 10 s | $0.07 |
+| Veo 3.1 | 4, 6 or 8 s | $0.20 |
+| Veo 3.1 Fast | 4, 6 or 8 s | $0.10 |
+| Veo 3.1 Lite | 4, 6 or 8 s | $0.05 |
+| Gemini Omni Flash 1.2 | 3–15 s | $0.08 |
+| FLUX 3 Video | 5–20 s | $0.17 |
+| PixVerse V6 | 1–15 s | $0.05 |
+| Grok Imagine Video 1.5 | 1–15 s | $0.14 |
+
+Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot's operator on 4 December 2026 as models that gave him good results in his own tools. All three are hosted; Veo 3.1 Lite was added on his word. Its price is the provider's base price, and whether a silent clip costs less is not confirmed.
+
+**Hình ảnh.** GPT Image 2.6 (Tự động), Nano Banana Pro, Nano Banana 2.1, Seedream 5.5, FLUX 3. All take up to 8 reference photos, which a scene with two people in a place needs.
+
+**Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).
+
+### Names on the marketing page that are not offered, and why
+
+- **Veo 3.1, Kling Video v3, OmniHuman 1.5 for speaking.** Veo 3.1 has no voice input. Kling Video v3 speaks Chinese and English only and translates other languages into English. OmniHuman only moves a face to a finished recording, which is the way of making videos removed on 25 November. Veo 3.1 is offered for scenes without speech; the other two are not offered.
+- **Kling 4.0 for speaking.** It can use a voice, but through an extra paid call that registers the voice first, and it may turn Vietnamese into English as version 3 does. Offered for scenes without speech; speaking waits for a paid test.
+- **Nano Banana 2, GPT Image 2.5, GPT Image 2.** The provider marks the first two as replaced by 2.1 and 2.6; GPT Image 2 costs about four times GPT Image 2.6 for the same picture.
+- **FLUX.2 Pro for a video's pictures.** It limits all reference photos together to 9 megapixels and bills by megapixel, which does not fit eight references. It stays in the library, where a picture has one reference.
+- **Music models.** No music in a video yet.
+
+Looked at and left out: HeyGen Video (five times cheaper than Wan 3.0, at least 5 seconds a clip; a candidate when cost is worked on), Happy Horse 1.1, LTX 2.5 and Luma Ray 3.2 (prices not confirmed). Sora 2 and Hunyuan Video are retired at the provider; Runway is not hosted there.
+
+## Where a model is chosen
+
+1. **The series.** "Sửa series", "Series mới", the chip on the series page's prompt box and the "Mô hình" chip beside "Phụ đề" on the Video page all change the same setting. A video follows its series until its first paid request, then keeps what it was made with. So a change applies to every video made after it and never to a video already made. The Video-page chip edits the series, not one batch: a choice that silently went back to the default in the next batch would make paid videos on a model the operator did not want.
+2. **One video**, before it starts paying: "Mô hình" on its card, per kind "Theo series" or a model. When the video is staged, each model shows what this video costs with it.
+3. **Another take**: "Tạo bản khác" lists the speaking models and makes a copy of the script on the chosen one, beside the first video.
+4. **One scene**: the redo bar chooses what to make again, "Video" (the clip, from the same picture) or "Hình ảnh" (the picture and what is made from it), and a model for it, with the price of that redo. A failed scene's "Thử lại" goes through the same bar. The choice is for that scene only and never changes the video's models.
+
+A speaking clip of a finished video can be made again since this change; before, anything that touched speech was refused. Only that clip is paid. The rest of the video is kept, the dialogue track is rebuilt around the new clip, and "Bản trước" switches back.
+
+## What a video shows
+
+- Its card names its speaking model, its scene model when that differs, and its picture model.
+- Clicking that line lists every model the video really used, per kind, including the voice model.
+- A scene made by a model other than the video's own carries that model's name on its tile.
+
+## When a model cannot take a request
+
+One rule for speaking and moving clips. The scene's model is tried first. If it cannot make the clip, Wan 3.0 is tried, then MiniMax H3 Max, and no other: the two models that have run live. Wan 3.0 costs more a second than the cheapest models in the list, so the price shown before paying is worked out with the same rule and already names the model that will make the scene. The scene's note names the model that was passed over and the scene shows the model that made it.
+
+A model is passed over when the line or the shot is longer than it accepts, when the prompt is over its limit, when the character's voice sample is shorter than it accepts (a longer sample is cut to fit instead; this one is only known when the request is sent), or when its speaking clip came back with added lettering. A moving shot longer than all three accept is asked at the longest length of the first of them and its last picture is held. Prompt limits rarely matter: the 261 scene prompts saved on this Mac on 4 December 2026 are 55 to 588 characters long, and the smallest limit in the list is 2,048 bytes. A moving clip with added lettering is made again on the same model, as before this change. "Thử lại" on a failed scene starts again from the scene's own model.
+
+A model with a minimum clip length is paid for that minimum on a shorter scene (Kling 2.5 Turbo, FLUX 3 Video and Seedance 2.5 need 4 to 5 seconds), and the price shown before paying counts it.
+
+## Prices corrected on 4 December 2026
+
+From the provider's pages: a silent Wan 3.0 clip at 720p is $0.10 a second (the app counted $0.05), and MiniMax H3 Max at 768P is $0.08 a second for both kinds of clip (the app counted $0.04 and $0.05). Estimates made before this date were too low by that much.
+
+## Other video formats later (direction discussed 4 December 2026, not decided)
+
+The marketing page lists formats beyond the two built ones (a dialogue skit, one person to camera): a story with a narrator, a product advert with a voice-over, an AI host, episodes, videos without a face, animation. They differ in who makes the voice, and there are three ways:
+
+1. **The video model speaks**, clip by clip, with the character's voice sample. Built; right for people seen talking in short lines.
+2. **A voice model reads the whole script** as one recording, and the pictures are cut to it. Right for a narrator, a voice-over and videos without a face: one even voice, cheaper, and any scene model can be used because none has to speak.
+3. **A voice model reads, then a model moves a face to the recording.** Right for a host who talks for a long time.
+
+What this change does so that none of the three is closed off:
+
+- **A kind is a role in a format's recipe, not a fixed list of four.** The menus, the video's "what was used" list and the saved choices all read from one list of kinds. A format that uses a narrator adds "Giọng nói" and drops "Video nhân vật nói"; music adds "Nhạc nền". Saved choices are a set by kind, so a new kind is an addition, never a rewrite.
+- **A video model says what it can do**, and the list can grow: today "speaks with a voice sample" and "moves a picture"; later "moves a face to a recording" and "speaks in its own voice".
+- **Every made thing records its maker and can carry its own choice**: pictures, clips, speaking clips, sounds, the voice. A narration track is one more such thing, so "make this again on another model" and "Bản trước" apply to it unchanged.
+- **A saved voice already records the model and the preset that made it**, so the same voice can read any text later. An uploaded voice has only a recording and would need a model that copies a voice.
+
+### Letting a model speak that takes no voice sample (looked up 4 December 2026, not built, not tested)
+
+Today this cannot go wrong: "Video nhân vật nói" lists only models that take the voice sample, and a scene without speech needs no sound from its model (the clip's own sound is dropped; room and spot sounds come from the sound model). To offer more models for speaking, the step "make a speaking clip" gets more than one way to do its job. The operator still only picks a model; the app knows which way that model needs, prices the extra call, and lists both models under what the video used. Every way hands back the same thing, a clip in which the character says the line in their voice, so nothing after that step changes.
+
+| Way | For which models | Extra call, found at the provider |
+| --- | --- | --- |
+| Voice sample in the request (built) | the seven speaking models | none |
+| **Voice after**: the model speaks in a voice of its own, then a voice model performs the lines again in the characters' voices, timed to the picture | models that speak but take no sample: Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite, Gemini Omni Flash 1.2, Kling 4.0, Grok Imagine Video, PixVerse V6 | `bytedance/seed-audio-1.5/video-dubbing`: a video of 4 to 360 seconds, the full spoken text, up to 6 voice samples; $0.60 a minute. Long enough to take a whole finished video in one call. |
+| **Voice first**: a voice model reads the line in the character's voice, then a model moves the face to that recording | models that only move a face: OmniHuman v2 ($0.105 a second, recording of at least 4 s), MiniMax H3 Max lip-sync (at least 5 s), Kling AI Avatar ($0.115 a second) | `heygen/heygen-voice` copies a voice from a sample ($0.03 per 1000 characters); it is already one of the app's voice models |
+
+A model with no sound and no face-moving input (Kling 2.5 Turbo) stays a scene model.
+
+Unknown until a paid test: whether the dubbing model speaks Vietnamese, whether its voice stays on the lips, and whether either way beats Wan 3.0 with a voice sample.
+
+What it does not do: the second and third ways need the timeline built from a recording instead of from speaking clips. That way of making a video was removed on 25 November 2026 and would come back as a second recipe. It is pipeline work for the first format that needs it, not something the model choice blocks.
+
+## Series material and the model (open, found in review 4 December 2026)
+
+A picture or moving clip that the series already keeps ([series material](SERIES_MATERIAL_DECISIONS.md)) is reused by a later video whatever model made it, free and marked as reused. So a video set to another picture or scene model still takes the series' saved pictures and clips for the shared scene. Two videos being made at the same time share work only when they use the same model. Whether saved material should be matched by its maker is not decided.
+
+## Not proven
+
+- No new model has run live: request shapes, clip lengths, real prices and whether a model accepts our pictures (Seedance refused one for "likeness of a real person" on an earlier version).
+- No model documents Vietnamese speech. Wan 3.0 and MiniMax H3 Max are known from our own videos; the other speaking models are not.
+- How well each speaking model keeps the voice from the sample, and each picture model keeps a face across eight references.
+
+## Not built
+
+A model for one scene chosen from the chat (the chat can ask for a speaking clip again with a note, on the model the scene has); Kling 4.0 speaking (see above); a speaking model without a voice sample, with the voice described in words (Veo 3.1 would then speak, with a voice that drifts); models that move a face to a recording; a music kind; prices read live from the provider instead of this table; "Tự động" choosing a model per scene, which the marketing page describes and which today always means the three defaults.
