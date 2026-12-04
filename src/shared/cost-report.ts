@@ -30,6 +30,7 @@ const PURPOSE_KIND: Partial<Record<string, CostKind>> = {
   "video-voice": "voice",
   "video-abandoned": "abandoned",
   "generate-angle": "library",
+  "asset-picture": "library",
   "product-cutout": "library",
   "clean-place-photo": "library",
 };

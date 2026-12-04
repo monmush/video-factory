@@ -12,7 +12,7 @@ import {
 import { VOICE_PREVIEW_TEXT } from "@shared/voice-request";
 import { nextVariant, type VoiceTakes, withoutTake } from "@shared/voice-takes";
 import { MAX_VOICE_CHARS } from "@shared/voices";
-import { Upload } from "lucide-react";
+import { LoaderCircle, Upload } from "lucide-react";
 import {
   type Dispatch,
   type SetStateAction,
@@ -24,6 +24,7 @@ import {
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { ModelPicker, type PickerGroup } from "./model-picker";
+import { PromptBox } from "./prompt-box";
 import { Button } from "./ui/button";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
 import { Textarea } from "./ui/textarea";
@@ -144,88 +145,96 @@ export function VoiceField({
     onVoicesChange((v) => withoutTake(v.takes, v.inUse, take.file, (file) => Boolean(urls[file])));
   };
 
+  const hasVersions = making || voices.takes.some((t) => urls[t.file] !== null);
+
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <label htmlFor="character-voice" className="font-medium">
-        Giọng nói
-      </label>
-      <Textarea
-        id="character-voice"
-        rows={2}
-        className="field-sizing-content min-h-16"
-        maxLength={MAX_VOICE_CHARS}
-        value={shown}
-        placeholder={fallback}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value.trim() ? e.target.value : "")}
-        onBlur={(e) => {
-          if (!e.target.value.trim()) onChange(null);
-        }}
-      />
-      {suggestions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">Gợi ý</span>
-          {suggestions.map((s) => (
-            <Button
-              key={s.text}
-              variant="outline"
-              size="xs"
-              disabled={disabled}
-              title={s.text}
-              onClick={() => onChange(s.text)}
-            >
-              {s.label}
-            </Button>
-          ))}
+    <div className="flex min-w-0 flex-col gap-4">
+      {hasVersions && (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="font-medium">Giọng</span>
+          <VoiceTakesList
+            takes={voices.takes}
+            inUse={voices.inUse}
+            urls={urls}
+            making={making}
+            player={player}
+            onUse={(file) => onVoicesChange((v) => ({ ...v, inUse: file }))}
+            onRemove={remove}
+          />
         </div>
       )}
-      <SpokenSentence value={spoken} onChange={setSpoken} disabled={disabled} />
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <ModelPicker
-          value={model}
-          onChange={(id) => setModel(id === null ? null : (id as VoiceModelId))}
-          auto={{
-            name: voiceModel(DEFAULT_VOICE_MODEL).name,
-            price: priceText(DEFAULT_VOICE_MODEL, sentence),
-          }}
-          groups={pickerGroups(sentence)}
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <label htmlFor="character-voice" className="font-medium">
+          Mô tả giọng
+        </label>
+        <PromptBox
+          id="character-voice"
+          rows={2}
+          maxLength={MAX_VOICE_CHARS}
+          value={shown}
+          placeholder={fallback}
           disabled={disabled}
+          onChange={(text) => onChange(text.trim() ? text : "")}
+          onBlur={(text) => {
+            if (!text.trim()) onChange(null);
+          }}
+          top={
+            suggestions.length > 0 &&
+            suggestions.map((s) => (
+              <Button
+                key={s.text}
+                variant="outline"
+                size="xs"
+                className="rounded-full"
+                disabled={disabled}
+                title={s.text}
+                onClick={() => onChange(s.text)}
+              >
+                {s.label}
+              </Button>
+            ))
+          }
+          tools={
+            <>
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={disabled || picking}
+                title="Dùng 12 giây đầu của tệp"
+                onClick={pick}
+              >
+                {picking ? <LoaderCircle className="animate-spin" /> : <Upload />}
+                Tải giọng lên
+              </Button>
+              <ModelPicker
+                value={model}
+                onChange={(id) => setModel(id === null ? null : (id as VoiceModelId))}
+                auto={{
+                  name: voiceModel(DEFAULT_VOICE_MODEL).name,
+                  price: priceText(DEFAULT_VOICE_MODEL, sentence),
+                }}
+                groups={pickerGroups(sentence)}
+                disabled={disabled}
+              />
+            </>
+          }
+          action={
+            <HoldButton
+              tone="outline"
+              size="sm"
+              className="shrink-0"
+              disabled={disabled || making}
+              onHold={make}
+            >
+              Giữ để tạo giọng
+              <ButtonPrice>{priceText(model ?? DEFAULT_VOICE_MODEL, sentence)}</ButtonPrice>
+            </HoldButton>
+          }
         />
-        <HoldButton
-          tone="outline"
-          size="sm"
-          className="shrink-0"
-          disabled={disabled || making}
-          onHold={make}
-        >
-          Giữ để tạo giọng
-          <ButtonPrice>{priceText(model ?? DEFAULT_VOICE_MODEL, sentence)}</ButtonPrice>
-        </HoldButton>
+        {makeFailed && <span className="text-xs text-destructive-foreground">{makeFailed}</span>}
+        {pickFailed && <span className="text-xs text-destructive-foreground">{pickFailed}</span>}
       </div>
-      {makeFailed && <span className="text-xs text-destructive-foreground">{makeFailed}</span>}
-      <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">Phiên bản</span>
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={disabled || picking}
-          title="Dùng 12 giây đầu của tệp"
-          onClick={pick}
-        >
-          <Upload />
-          Tải lên
-        </Button>
-      </div>
-      <VoiceTakesList
-        takes={voices.takes}
-        inUse={voices.inUse}
-        urls={urls}
-        making={making}
-        player={player}
-        onUse={(file) => onVoicesChange((v) => ({ ...v, inUse: file }))}
-        onRemove={remove}
-      />
-      {pickFailed && <span className="text-xs text-destructive-foreground">{pickFailed}</span>}
+      <SpokenSentence value={spoken} onChange={setSpoken} disabled={disabled} />
     </div>
   );
 }

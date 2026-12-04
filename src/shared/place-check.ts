@@ -1,5 +1,33 @@
 import type { Asset, AssetImage, PlaceFinding } from "./ipc";
 
+export const PLACE_CHECK_RULE = 2;
+
+const stillStands = (finding: PlaceFinding | undefined): boolean =>
+  Boolean(finding && (finding.rule === PLACE_CHECK_RULE || finding.accepted));
+
+export function withoutOutdatedChecks<T extends Pick<Asset, "images">>(asset: T): T {
+  const outdated = (image: AssetImage) =>
+    (image.placeCheck && !stillStands(image.placeCheck)) ||
+    (image.original?.placeCheck && !stillStands(image.original.placeCheck));
+  if (!asset.images.some(outdated)) return asset;
+  return {
+    ...asset,
+    images: asset.images.map((image) => {
+      if (!outdated(image)) return image;
+      const { placeCheck, original, ...rest } = image;
+      const kept: AssetImage = stillStands(placeCheck) ? { ...rest, placeCheck } : rest;
+      if (!original) return kept;
+      const { placeCheck: originalCheck, ...originalRest } = original;
+      return {
+        ...kept,
+        original: stillStands(originalCheck)
+          ? { ...originalRest, placeCheck: originalCheck }
+          : originalRest,
+      };
+    }),
+  };
+}
+
 const foundSomething = (finding: PlaceFinding | null | undefined): finding is PlaceFinding =>
   Boolean(finding && (finding.people || finding.packaging));
 
@@ -11,18 +39,18 @@ export const isAccepted = (finding: PlaceFinding | null | undefined): finding is
 
 export function findingLabel(finding: PlaceFinding | null | undefined): string | null {
   if (!foundSomething(finding)) return null;
-  if (finding.people && finding.packaging) return "Có người và hộp có chữ";
-  return finding.people ? "Có người" : "Có hộp có chữ";
+  if (finding.people && finding.packaging) return "Có người và bao bì sản phẩm";
+  return finding.people ? "Có người" : "Có bao bì sản phẩm";
 }
 
 export function findingReason(finding: PlaceFinding | null | undefined): string | null {
   if (!foundSomething(finding)) return null;
   if (finding.people && finding.packaging) {
-    return "Người và hộp này có thể xuất hiện lại trong video, chữ dễ bị méo.";
+    return "Người và bao bì này có thể xuất hiện lại trong video.";
   }
   return finding.people
     ? "Người này có thể xuất hiện lại trong video."
-    : "Hộp này có thể xuất hiện lại trong video, chữ dễ bị méo.";
+    : "Bao bì này có thể xuất hiện lại trong video như một sản phẩm.";
 }
 
 export function placeWarning(placeName: string, finding: PlaceFinding | null | undefined) {
@@ -65,19 +93,18 @@ export function readFinding(answer: { people?: unknown; packaging?: unknown }): 
     !/^(none|null|no)$/i.test(answer.packaging.trim())
       ? answer.packaging.trim().slice(0, 120)
       : null;
-  return { people, packaging, checkedAt: new Date().toISOString() };
+  return { people, packaging, checkedAt: new Date().toISOString(), rule: PLACE_CHECK_RULE };
 }
 
 export const PLACE_CHECK_QUESTION = `This photo is a reference of a place where video scenes are staged. Look at it and answer:
 {"people": true if any person or part of a person (face, body, hands) is visible, otherwise false,
- "packaging": any product packaging (box, bag, pouch, tin, carton, bottle or jar with a label) or any box, bag, label or sign with lettering on it, in a few words; null if none}`;
+ "packaging": packaged goods for sale that are clearly in view (a retail box, bag, pouch, tin, carton, or a bottle or jar with a product label), in a few words; null if none}
+Lettering that belongs to the place is not packaging and is never reported: wall logos, shop or office signs, posters, pictures, books, screens, decoration, and plain vases, pots, jars or teaware without a product label. When unsure whether something is packaged goods, answer null.`;
 
 export function cleanPrompt(finding: PlaceFinding): string {
   const remove = [
     finding.people ? "every person (whole bodies, faces, hands and anything they are wearing)" : "",
-    finding.packaging
-      ? `all product packaging and every box, bag, label or sign with lettering on it (seen here: ${finding.packaging})`
-      : "",
+    finding.packaging ? `the packaged goods (seen here: ${finding.packaging})` : "",
   ].filter(Boolean);
   return [
     "Edit this photo of a place.",
@@ -85,6 +112,7 @@ export function cleanPrompt(finding: PlaceFinding): string {
     "Fill each area they covered with what would naturally be behind them, continuing the surfaces, furniture and background around it.",
     finding.people ? "Where a person sat, leave the seat empty." : "",
     "Keep everything else exactly as it is: the place, the architecture, the furniture and every other object in the same position, the materials, colours, light and shadows, the camera position, the framing and the aspect ratio.",
+    "Keep every sign, logo and lettering that belongs to the place exactly as it is.",
     "Do not add anything new: no people, objects, props, plants, text, logos or decoration that are not already in the photo.",
   ]
     .filter(Boolean)

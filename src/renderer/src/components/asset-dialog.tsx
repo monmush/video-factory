@@ -1,22 +1,28 @@
 import { CUTOUT_USD } from "@shared/cost/rates";
 import { formatCost } from "@shared/credits";
 import { cleanHandleInput, HANDLE_PATTERN, toHandle } from "@shared/handle";
-import { versionInUse, withoutVersion, withVersionInUse } from "@shared/image-takes";
 import {
   type AngleId,
   type Asset,
   type AssetKind,
   type CoreAngle,
-  type GenerateAnglesResult,
   type ImageOrigin,
   type ImageRef,
-  type ImageTake,
   MAX_CHARACTER_IMAGES,
-  type MadePlacePicture,
+  type MadePicture,
   mediaUrl,
+  type PictureMade,
   type PlaceFinding,
   type StagedImage,
 } from "@shared/ipc";
+import {
+  describeMode,
+  type ReferenceChoice,
+  referenceAfterAdd,
+  referenceAfterRemove,
+  referenceAfterReplace,
+} from "@shared/picture-composer";
+import type { PictureKind } from "@shared/picture-prompt";
 import { findingLabel, findingReason, isAccepted, isFlagged } from "@shared/place-check";
 import { type VoiceTakes, voiceTakesOf } from "@shared/voice-takes";
 import {
@@ -26,30 +32,22 @@ import {
   takenVoiceTexts,
   voiceKey,
 } from "@shared/voices";
-import {
-  ImagePlus,
-  LoaderCircle,
-  Sparkles,
-  SquareDashedMousePointer,
-  Star,
-  TriangleAlert,
-  Upload,
-  X,
-} from "lucide-react";
+import { ImagePlus, LoaderCircle, Sparkles, Star, TriangleAlert, Upload, X } from "lucide-react";
 import { type DragEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { ASSET_KINDS } from "@/lib/asset-kinds";
+import { ANGLE_LABELS, ASSET_KINDS } from "@/lib/asset-kinds";
 import { errorMessage } from "@/lib/errors";
 import { usePaidTextAi } from "@/lib/text-ai";
 import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
-import { ANGLE_LABELS, AngleGenerator, PendingAngleTile } from "./angle-generator";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
-import { loadReference, PlacePictureField, type PlaceReference } from "./place-picture-field";
+import { PictureComposer, type PictureReference } from "./picture-composer";
+import { PictureSlots } from "./picture-slots";
 import { Button } from "./ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
 import { Input } from "./ui/input";
+import { Tabs, TabsList, TabsTab } from "./ui/tabs";
 import { Textarea } from "./ui/textarea";
 import { VoiceField } from "./voice-field";
 
@@ -64,10 +62,11 @@ interface DraftImage {
   isCutout?: boolean;
   cutoutKept?: boolean;
   cutoutUsable?: boolean;
-  takeFile?: string;
+  made?: PictureMade;
 }
 
-const takeFileOf = (image: DraftImage) => image.takeFile;
+const usesComposer = (kind: AssetKind): kind is PictureKind =>
+  kind === "environment" || kind === "character";
 
 const fromStaged = (
   s: StagedImage,
@@ -84,9 +83,7 @@ const fromStaged = (
 const fromAsset = (asset: Asset): DraftImage[] =>
   asset.images.map((img) => {
     const isCutout = Boolean(img.cutout) && img.cutout?.file === img.file;
-    const isTake = asset.imageTakes?.some((t) => t.file === img.file);
     return {
-      takeFile: isTake ? img.file : undefined,
       key: img.id,
       ref: { source: "asset", assetId: asset.id, id: img.id },
       url: mediaUrl.asset(asset.id, img.file),
@@ -96,14 +93,12 @@ const fromAsset = (asset: Asset): DraftImage[] =>
       isCutout,
       cutoutKept: Boolean(img.cutout) && !isCutout,
       cutoutUsable: img.cutout?.usable,
+      made: img.made,
       original: img.original && {
         key: img.id,
         ref: { source: "asset", assetId: asset.id, id: img.id, restore: true },
         url: mediaUrl.asset(asset.id, img.original.file),
         origin: img.original.origin ?? "upload",
-        takeFile: asset.imageTakes?.some((t) => t.file === img.original?.file)
-          ? img.original.file
-          : undefined,
         angle: img.angle,
         check: img.original.placeCheck ?? null,
         cutoutKept: isCutout,
@@ -114,9 +109,8 @@ const fromAsset = (asset: Asset): DraftImage[] =>
 
 const toRef = (image: DraftImage): ImageRef => {
   if (image.ref.source === "staged")
-    return { ...image.ref, origin: image.origin, angle: image.angle };
-  if (image.ref.source === "asset") return { ...image.ref, angle: image.angle };
-  return image.ref;
+    return { ...image.ref, origin: image.origin, angle: image.angle, made: image.made };
+  return { ...image.ref, angle: image.angle };
 };
 
 export function AssetDialog({
@@ -136,6 +130,7 @@ export function AssetDialog({
 }) {
   const [guard, setGuard] = useState<CloseGuard>(null);
   const [closeRequests, setCloseRequests] = useState(0);
+  const formKind = asset?.kind ?? kind;
 
   const requestClose = (next: boolean) => {
     if (next) return onOpenChange(true);
@@ -146,10 +141,13 @@ export function AssetDialog({
 
   return (
     <Dialog open={open} onOpenChange={requestClose} disablePointerDismissal>
-      <DialogPopup className="max-w-5xl" showCloseButton={guard !== "work-in-flight"}>
+      <DialogPopup
+        className={usesComposer(formKind) ? "max-w-3xl" : "max-w-5xl"}
+        showCloseButton={guard !== "work-in-flight"}
+      >
         {open && (
-          <CharacterForm
-            kind={asset?.kind ?? kind}
+          <AssetForm
+            kind={formKind}
             character={asset}
             closeRequests={closeRequests}
             onGuardChange={setGuard}
@@ -176,7 +174,9 @@ type CleanReview = {
   cutout?: { usable: boolean };
 };
 
-function CharacterForm({
+type Reference = ReferenceChoice<PictureReference>;
+
+function AssetForm({
   kind,
   character,
   closeRequests,
@@ -202,11 +202,15 @@ function CharacterForm({
   );
   const latestImages = useRef(images);
   latestImages.current = images;
+  const [reference, setReference] = useState<Reference>(() =>
+    images[0] ? { slot: images[0].key } : null,
+  );
   const [name, setName] = useState(character?.name ?? "");
   const [handle, setHandle] = useState(character?.handle ?? "");
   const [handleTouched, setHandleTouched] = useState(Boolean(character));
   const [description, setDescription] = useState(character?.description ?? "");
   const [previousDescription, setPreviousDescription] = useState<string | null>(null);
+  const [tab, setTab] = useState<"pictures" | "voice">("pictures");
   const latestDescription = useRef(description);
   latestDescription.current = description;
   const [describing, setDescribing] = useState(false);
@@ -216,8 +220,7 @@ function CharacterForm({
   const paidText = usePaidTextAi();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pendingAngles, setPendingAngles] = useState<CoreAngle[]>([]);
-  const [angleNote, setAngleNote] = useState<string | null>(null);
+  const [addNote, setAddNote] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const isPlace = kind === "environment";
@@ -264,12 +267,7 @@ function CharacterForm({
       ? { text: character.voice ?? "", name: character.name, description: character.description }
       : null,
   );
-  const savedImageTakes = character?.imageTakes ?? [];
-  const [imageTakes, setImageTakes] = useState<ImageTake[]>(savedImageTakes);
-  const [madeUrls, setMadeUrls] = useState<Record<string, string>>({});
-  const [reference, setReference] = useState<PlaceReference | null>(null);
-  const [makingPicture, setMakingPicture] = useState(false);
-  const unsavedPicture = imageTakes.some((t) => !savedImageTakes.some((s) => s.file === t.file));
+  const [pictureWork, setPictureWork] = useState({ making: false, picking: false });
   const unsavedVoice = voices.takes.some(
     (t) =>
       t.source === "made" &&
@@ -277,15 +275,18 @@ function CharacterForm({
       !savedVoiceTakes.some((s) => s.file === t.file),
   );
 
-  const generating = pendingAngles.length > 0;
   const inFlight =
-    describing || generating || saving || cleaning.size > 0 || makingVoice || makingPicture;
+    describing ||
+    saving ||
+    cleaning.size > 0 ||
+    makingVoice ||
+    pictureWork.making ||
+    pictureWork.picking;
   const busy = inFlight || adding || reviews.length > 0;
-  const cleanBlocked = describing || generating || saving || adding;
+  const cleanBlocked = describing || saving || adding || pictureWork.making;
   const reviewFor = (key: string) => reviews.find((r) => r.key === key);
   const unsavedAi =
     unsavedVoice ||
-    unsavedPicture ||
     reviews.length > 0 ||
     images.some((i) => (i.origin === "ai" || i.isCutout) && i.ref.source === "staged");
   const anyFlagged = isPlace && images.some((i) => isFlagged(i.check));
@@ -327,6 +328,50 @@ function CharacterForm({
       .then((r) => setCleanPrice(r.cost))
       .catch(() => undefined);
   }, [anyFlagged, cleanPrice]);
+
+  const commitImages = (next: DraftImage[]) => {
+    latestImages.current = next;
+    setImages(next);
+  };
+
+  const freeSlots = Math.max(
+    0,
+    MAX_CHARACTER_IMAGES - images.length - (pictureWork.making ? 1 : 0),
+  );
+
+  const addImages = (added: DraftImage[], made: boolean): number => {
+    const before = latestImages.current;
+    const room = MAX_CHARACTER_IMAGES - before.length - (pictureWork.making && !made ? 1 : 0);
+    const accepted = added.slice(0, Math.max(0, room));
+    const first = accepted[0];
+    if (!first) return 0;
+    commitImages([...before, ...accepted]);
+    setReference((current) =>
+      referenceAfterAdd(
+        current,
+        before.map((i) => i.key),
+        first.key,
+        made,
+      ),
+    );
+    return accepted.length;
+  };
+
+  const discardCleaned = (key: string) =>
+    setReviews((current) => current.filter((r) => r.key !== key));
+
+  const removeImage = (key: string) => {
+    discardCleaned(key);
+    const next = latestImages.current.filter((i) => i.key !== key);
+    commitImages(next);
+    setReference((current) =>
+      referenceAfterRemove(
+        current,
+        next.map((i) => i.key),
+        key,
+      ),
+    );
+  };
 
   const replaceWith = async (
     key: string,
@@ -441,23 +486,15 @@ function CharacterForm({
             };
       }),
     );
+    setReference((current) => referenceAfterReplace(current, review.key, review.image.id));
     setReviews((current) => current.filter((r) => r.key !== review.key));
   };
-
-  const discardCleaned = (key: string) =>
-    setReviews((current) => current.filter((r) => r.key !== key));
 
   const restoreOriginal = (key: string) => {
     const original = images.find((i) => i.key === key)?.original;
     if (!original) return;
-    const asVersion = original.takeFile
-      ? withVersionInUse(
-          images.filter((i) => i.key !== key),
-          original,
-          takeFileOf,
-        )
-      : null;
-    setImages(asVersion ?? images.map((image) => (image.key === key ? original : image)));
+    setImages((current) => current.map((image) => (image.key === key ? original : image)));
+    setReference((current) => referenceAfterReplace(current, key, original.key));
   };
 
   const reviewed = reviews.flatMap((review) => {
@@ -481,20 +518,6 @@ function CharacterForm({
   const setAngle = (key: string, angle: AngleId | undefined) =>
     setImages((current) => current.map((i) => (i.key === key ? { ...i, angle } : i)));
 
-  const onAnglesResult = (result: GenerateAnglesResult | null, message?: string) => {
-    setPendingAngles([]);
-    if (!result) {
-      setError(`Không tạo được góc nhìn: ${message}`);
-      return;
-    }
-    setImages((current) => [
-      ...current,
-      ...result.images.map((img) => fromStaged(img, "ai", img.angle)),
-    ]);
-    const failed = result.failed.map((f) => ANGLE_LABELS[f.angle]).join(", ");
-    setAngleNote(failed ? `Không tạo được: ${failed}.` : null);
-  };
-
   useEffect(() => {
     if (!handleTouched) setHandle(toHandle(name));
   }, [name, handleTouched]);
@@ -509,22 +532,22 @@ function CharacterForm({
         : null;
   const canSave = name.trim().length > 0 && handle.length > 0 && !handleError && !busy;
 
-  const freeSlots = Math.max(0, MAX_CHARACTER_IMAGES - images.length - pendingAngles.length);
-
   const canAdd = !adding && !saving && freeSlots > 0;
 
   const addStaged = (staged: StagedImage[], offered: number) => {
-    const accepted = staged.slice(0, freeSlots);
+    const accepted = addImages(
+      staged.map((s) => fromStaged(s)),
+      false,
+    );
     const notes = [
       offered > staged.length
         ? `Bỏ qua ${offered - staged.length} tệp không phải ảnh PNG, JPG, WebP hoặc quá 25 MB.`
         : null,
-      accepted.length < staged.length
+      accepted < staged.length
         ? `Mỗi ${copy.noun} tối đa ${MAX_CHARACTER_IMAGES} ảnh; đã bỏ bớt ảnh thừa.`
         : null,
     ].filter(Boolean);
-    setAngleNote(notes.length ? notes.join(" ") : null);
-    setImages((current) => [...current, ...accepted.map((s) => fromStaged(s))]);
+    setAddNote(notes.length ? notes.join(" ") : null);
   };
 
   const withAdding = async (task: () => Promise<void>) => {
@@ -545,15 +568,19 @@ function CharacterForm({
       addStaged(staged, staged.length);
     });
 
-  const onDrop = (event: DragEvent) => {
-    event.preventDefault();
-    setDragging(false);
+  const dropFiles = (files: File[]) => {
     if (!canAdd) return;
-    const paths = api.pathsForFiles([...event.dataTransfer.files]);
+    const paths = api.pathsForFiles(files);
     if (paths.length === 0) return;
     void withAdding(async () =>
       addStaged(await api.invoke("assets:stage-paths", paths), paths.length),
     );
+  };
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+    dropFiles([...event.dataTransfer.files]);
   };
 
   const makeCover = (key: string) =>
@@ -562,61 +589,12 @@ function CharacterForm({
       return picked ? [picked, ...current.filter((i) => i.key !== key)] : current;
     });
 
-  const takeUrl = (take: ImageTake) =>
-    madeUrls[take.file] ?? (character ? mediaUrl.asset(character.id, take.file) : "");
-
-  const draftForTake = (take: ImageTake): DraftImage => {
-    const saved = character?.images.find((i) => i.file === take.file);
-    const fromSaved = saved && character && fromAsset(character).find((d) => d.key === saved.id);
-    if (fromSaved) return fromSaved;
-    const url = takeUrl(take);
-    const ref: ImageRef =
-      madeUrls[take.file] || !character
-        ? { source: "staged", id: take.file, origin: "ai" }
-        : { source: "version", assetId: character.id, file: take.file };
-    return { key: take.file, ref, url, origin: "ai", takeFile: take.file };
-  };
-
-  const showInUse = (draft: DraftImage) => {
-    const current = latestImages.current;
-    const next = withVersionInUse(current, draft, takeFileOf);
-    if (!next) {
-      setAngleNote(
-        `Mỗi ${copy.noun} tối đa ${MAX_CHARACTER_IMAGES} ảnh; phiên bản này chưa được dùng.`,
-      );
-      return;
-    }
-    for (const image of current) if (!next.includes(image)) discardCleaned(image.key);
-    setAngleNote(null);
-    setImages(next);
-  };
-
-  const putInUse = (take: ImageTake) => showInUse(draftForTake(take));
-
-  const addMadePicture = (made: MadePlacePicture) => {
-    setMadeUrls((urls) => ({ ...urls, [made.take.file]: made.image.url }));
-    setImageTakes((takes) => [made.take, ...takes.filter((t) => t.file !== made.take.file)]);
-    showInUse({ ...fromStaged(made.image, "ai"), takeFile: made.take.file });
-  };
-
-  const removeTake = (take: ImageTake) => {
-    const left = withoutVersion(imageTakes, images, take.file, takeFileOf);
-    for (const image of images) if (!left.images.includes(image)) discardCleaned(image.key);
-    setImageTakes(left.takes);
-    setImages(left.images);
-  };
-
-  const pickAsReference = async (image: DraftImage) => {
-    setError(null);
-    try {
-      setReference(await loadReference(image.ref, image.url));
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
+  const addMadePicture = (made: MadePicture, angle: CoreAngle | undefined) =>
+    addImages([{ ...fromStaged(made.image, "ai", angle), made: made.made }], true);
 
   const describe = async () => {
     const before = description;
+    const withText = usesComposer(kind) && before.trim().length > 0;
     setDescribing(true);
     setError(null);
     try {
@@ -624,17 +602,21 @@ function CharacterForm({
         kind,
         name,
         images: images.map((i) => i.ref),
+        ...(withText ? { text: before } : {}),
       });
-      const typedWhileDescribing = latestDescription.current !== before;
-      if (!typedWhileDescribing) {
-        setPreviousDescription(before);
-        setDescription(result.description);
-      }
+      setPreviousDescription(latestDescription.current);
+      setDescription(result.description);
     } catch (e) {
-      setError(`Không tạo được mô tả: ${errorMessage(e)}`);
+      setError(`Không viết được mô tả: ${errorMessage(e)}`);
     } finally {
       setDescribing(false);
     }
+  };
+
+  const undoDescription = () => {
+    if (previousDescription === null) return;
+    setDescription(previousDescription);
+    setPreviousDescription(null);
   };
 
   const save = async () => {
@@ -650,10 +632,6 @@ function CharacterForm({
       voice: kind === "character" ? voice : undefined,
       voiceSample:
         kind === "character" && voices.inUse !== savedVoiceSample ? voices.inUse : undefined,
-      imageTakes:
-        isPlace && JSON.stringify(imageTakes) !== JSON.stringify(savedImageTakes)
-          ? imageTakes
-          : undefined,
       voiceTakes:
         kind === "character" &&
         (JSON.stringify(voices.takes) !== JSON.stringify(savedVoiceTakes) ||
@@ -694,464 +672,256 @@ function CharacterForm({
     }
   };
 
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{character ? copy.titleEdit : copy.titleNew}</DialogTitle>
-      </DialogHeader>
+  const viewImages = (index: number, key: (image: DraftImage) => string) =>
+    setViewer({
+      images: images.map((i, n) => ({
+        url: i.url,
+        label: n === 0 ? "Ảnh chính" : undefined,
+        origin: fromThumb(key(i)),
+        transparent: i.isCutout,
+      })),
+      index,
+    });
 
-      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_440px] overflow-y-auto">
-        <section
-          aria-label="Ảnh tham chiếu"
-          className={cn(
-            "m-3 mr-0 flex min-h-[440px] flex-col rounded-xl border border-dashed bg-muted/50 transition-colors",
-            dragging && "border-ring bg-accent",
-          )}
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (canAdd) setDragging(true);
+  const nameField = (
+    <Field label="Tên" htmlFor="character-name">
+      <Input
+        id="character-name"
+        value={name}
+        onValueChange={setName}
+        placeholder={copy.namePlaceholder}
+        autoFocus
+      />
+    </Field>
+  );
+
+  const handleField = (
+    <Field
+      label="Mã gắn thẻ"
+      htmlFor="character-handle"
+      hint={handleError ?? undefined}
+      invalid={Boolean(handleError)}
+    >
+      <div className="relative">
+        <span className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground">
+          @
+        </span>
+        <Input
+          id="character-handle"
+          className="[&_input]:pl-7 [&_input]:font-mono"
+          value={handle}
+          aria-invalid={Boolean(handleError)}
+          onValueChange={(value) => {
+            setHandleTouched(true);
+            setHandle(cleanHandleInput(value));
           }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-        >
-          {images.length === 0 ? (
-            <div className="m-auto flex max-w-xs flex-col items-center gap-3 p-6 text-center">
-              <div className="grid size-11 place-items-center rounded-xl bg-background text-muted-foreground shadow-xs">
-                <ImagePlus className="size-5" />
-              </div>
-              <div className="font-medium">Thêm ảnh tham chiếu</div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {copy.emptyImagesHint}
-              </p>
-              <Button variant="outline" disabled={!canAdd} onClick={pickImages}>
-                {adding ? <LoaderCircle className="animate-spin" /> : <Upload />}
-                {adding ? "Đang thêm ảnh…" : "Tải ảnh lên"}
-              </Button>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-3 gap-3 p-3">
-                {images.map((image, index) => (
-                  <div key={image.key} className="flex flex-col gap-1.5">
-                    <figure
-                      className={cn(
-                        "group relative aspect-[3/4] overflow-hidden rounded-lg",
-                        image.isCutout ? "bg-checker" : "bg-background",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        aria-label="Xem ảnh lớn"
-                        className="size-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                        onClick={() =>
-                          setViewer({
-                            images: images.map((i, n) => ({
-                              url: i.url,
-                              label: n === 0 ? "Ảnh chính" : undefined,
-                              origin: fromThumb(`grid:${i.url}`),
-                              transparent: i.isCutout,
-                            })),
-                            index,
-                          })
-                        }
-                      >
-                        <img
-                          ref={thumbRef(`grid:${image.url}`)}
-                          src={image.url}
-                          alt=""
-                          className="size-full object-contain"
-                          draggable={false}
-                        />
-                      </button>
-                      {image.origin === "ai" && (
-                        <span
-                          className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-2xs font-medium text-white"
-                          title="Ảnh tạo bằng AI từ ảnh gốc"
-                        >
-                          AI
-                        </span>
-                      )}
-                      {checking.has(image.key) ? (
-                        <span className="absolute right-2 bottom-2 grid size-5 place-items-center rounded-md bg-black/60 text-white">
-                          <LoaderCircle className="size-3 animate-spin" />
-                        </span>
-                      ) : (
-                        isFlagged(image.check) && (
-                          <span
-                            className="absolute right-2 bottom-2 grid size-5 place-items-center rounded-md bg-warning-surface text-warning-foreground"
-                            title={findingLabel(image.check) ?? undefined}
-                          >
-                            <TriangleAlert className="size-3" />
-                          </span>
-                        )
-                      )}
-                      {cleaning.has(image.key) && (
-                        <span className="absolute inset-0 grid place-items-center bg-background/60">
-                          <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-                        </span>
-                      )}
-                      {index === 0 ? (
-                        <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-2xs text-white">
-                          Ảnh chính
-                        </span>
-                      ) : (
-                        <Button
-                          size="xs"
-                          variant="secondary"
-                          className="absolute bottom-2 left-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-                          onClick={() => makeCover(image.key)}
-                        >
-                          <Star />
-                          Đặt làm ảnh chính
-                        </Button>
-                      )}
-                      <span className="absolute top-2 right-2 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                        {isPlace && (
-                          <Button
-                            size="xs"
-                            variant="secondary"
-                            disabled={makingPicture}
-                            onClick={() => pickAsReference(image)}
-                          >
-                            <SquareDashedMousePointer />
-                            Dùng làm mẫu
-                          </Button>
-                        )}
-                        <Button
-                          size="icon-xs"
-                          variant="secondary"
-                          aria-label="Bỏ ảnh"
-                          title="Bỏ ảnh"
-                          disabled={cleaning.has(image.key)}
-                          onClick={() => {
-                            discardCleaned(image.key);
-                            setImages((c) => c.filter((i) => i.key !== image.key));
-                          }}
-                        >
-                          <X />
-                        </Button>
-                      </span>
-                    </figure>
-                    {copy.views.length > 0 && (
-                      <select
-                        aria-label="Góc chụp"
-                        value={image.angle ?? ""}
-                        onChange={(e) =>
-                          setAngle(image.key, (e.target.value || undefined) as AngleId | undefined)
-                        }
-                        className={cn(
-                          "w-full cursor-pointer rounded-md bg-transparent px-1 py-0.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-                          image.angle ? "text-foreground" : "text-muted-foreground",
-                        )}
-                      >
-                        <option value="">Chưa gắn góc</option>
-                        {copy.views.map((a) => (
-                          <option key={a} value={a}>
-                            {ANGLE_LABELS[a]}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    {isPlace && isFlagged(image.check) && (
-                      <>
-                        <p className="text-xs text-warning-foreground">
-                          {findingLabel(image.check)}
-                          <span className="block text-muted-foreground">
-                            {findingReason(image.check)}
-                          </span>
-                        </p>
-                        {!reviewFor(image.key) && (
-                          <div className="flex flex-wrap items-center gap-1">
-                            <HoldButton
-                              size="xs"
-                              tone="outline"
-                              disabled={cleanBlocked || cleaning.has(image.key)}
-                              onHold={() => clean(image.key)}
-                            >
-                              Giữ để làm sạch
-                              {cleanPrice !== null && (
-                                <ButtonPrice>~{formatCost(cleanPrice)}</ButtonPrice>
-                              )}
-                            </HoldButton>
-                            {decidable(image) && (
-                              <Button
-                                size="xs"
-                                variant="ghost-muted"
-                                disabled={cleaning.has(image.key)}
-                                onClick={() => acceptFinding(image, true)}
-                              >
-                                Giữ nguyên
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    )}
-                    {isPlace && isAccepted(image.check) && decidable(image) && (
-                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <span title={findingLabel(image.check) ?? undefined}>Đã giữ nguyên</span>
-                        <Button
-                          size="xs"
-                          variant="ghost-muted"
-                          onClick={() => acceptFinding(image, false)}
-                        >
-                          Hoàn tác
-                        </Button>
-                      </div>
-                    )}
-                    {isProduct && image.cutoutUsable === false && (
-                      <p className="text-xs text-warning-foreground">
-                        Chạm mép ảnh, video không dùng được
-                      </p>
-                    )}
-                    {isProduct &&
-                      !image.isCutout &&
-                      !reviewFor(image.key) &&
-                      (image.cutoutKept ? (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          className="self-start"
-                          disabled={cleanBlocked || cleaning.has(image.key)}
-                          onClick={() => cutOut(image.key)}
-                        >
-                          Tách nền
-                        </Button>
-                      ) : (
-                        <HoldButton
-                          size="xs"
-                          tone="outline"
-                          className="self-start"
-                          disabled={cleanBlocked || cleaning.has(image.key)}
-                          onHold={() => cutOut(image.key)}
-                        >
-                          Giữ để tách nền
-                          <ButtonPrice>~{formatCost(CUTOUT_USD)}</ButtonPrice>
-                        </HoldButton>
-                      ))}
-                    {image.original && !reviewFor(image.key) && (
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        className="self-start"
-                        disabled={busy}
-                        onClick={() => restoreOriginal(image.key)}
-                      >
-                        Dùng ảnh gốc
-                      </Button>
-                    )}
-                  </div>
-                ))}
-                {pendingAngles.map((angle) => (
-                  <PendingAngleTile key={`pending-${angle}`} angle={angle} />
-                ))}
-                {freeSlots > 0 && (
-                  <button
-                    type="button"
-                    disabled={!canAdd}
-                    onClick={pickImages}
-                    className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-muted-foreground hover:bg-background hover:text-foreground disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
-                  >
-                    {adding ? (
-                      <LoaderCircle className="size-5 animate-spin" />
-                    ) : (
-                      <ImagePlus className="size-5" />
-                    )}
-                    <span className="text-xs">{adding ? "Đang thêm…" : "Thêm ảnh"}</span>
-                    <span className="text-2xs">
-                      {images.length + pendingAngles.length}/{MAX_CHARACTER_IMAGES}
-                    </span>
-                  </button>
-                )}
-              </div>
+          onBlur={() => setHandle((h) => h.replace(/-+$/, ""))}
+        />
+      </div>
+    </Field>
+  );
 
-              {reviewed.map(({ review, original }) => (
-                <div
-                  key={review.key}
-                  className="mx-3 mb-3 flex flex-col gap-2 rounded-lg border bg-background p-2"
+  const reviewList = reviewed.map(({ review, original }) => (
+    <ReviewCard
+      key={review.key}
+      review={review}
+      original={original}
+      thumbRef={thumbRef}
+      onView={(list, index) =>
+        setViewer({
+          images: list.map((image) => ({ ...image, origin: fromThumb(`review:${image.url}`) })),
+          index,
+        })
+      }
+      onDiscard={() => discardCleaned(review.key)}
+      onAccept={() => acceptCleaned(review)}
+    />
+  ));
+
+  const restoreButton = (image: DraftImage) =>
+    image.original &&
+    !reviewFor(image.key) && (
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        className="self-start"
+        disabled={busy}
+        onClick={() => restoreOriginal(image.key)}
+      >
+        Dùng ảnh gốc
+      </Button>
+    );
+
+  const placeCheckControls = (image: DraftImage) => (
+    <>
+      {isFlagged(image.check) && (
+        <>
+          <p className="text-xs text-warning-foreground">
+            {findingLabel(image.check)}
+            <span className="block text-muted-foreground">{findingReason(image.check)}</span>
+          </p>
+          {!reviewFor(image.key) && (
+            <div className="flex flex-wrap items-center gap-1">
+              <HoldButton
+                size="xs"
+                tone="outline"
+                disabled={cleanBlocked || cleaning.has(image.key)}
+                onHold={() => clean(image.key)}
+              >
+                Giữ để làm sạch
+                {cleanPrice !== null && <ButtonPrice>~{formatCost(cleanPrice)}</ButtonPrice>}
+              </HoldButton>
+              {decidable(image) && (
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={cleaning.has(image.key)}
+                  onClick={() => acceptFinding(image, true)}
                 >
-                  <div className="grid grid-cols-2 gap-2">
-                    {[original.url, review.image.url].map((url, n) => (
-                      <button
-                        key={url}
-                        type="button"
-                        aria-label="Xem ảnh lớn"
-                        className="relative cursor-zoom-in rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() =>
-                          setViewer({
-                            images: [
-                              {
-                                url: original.url,
-                                label: "Ảnh gốc",
-                                origin: fromThumb(`review:${original.url}`),
-                              },
-                              {
-                                url: review.image.url,
-                                label: review.cutout ? "Ảnh đã tách nền" : "Ảnh đã làm sạch",
-                                origin: fromThumb(`review:${review.image.url}`),
-                                transparent: Boolean(review.cutout),
-                              },
-                            ],
-                            index: n,
-                          })
-                        }
-                      >
-                        <img
-                          ref={thumbRef(`review:${url}`)}
-                          src={url}
-                          alt=""
-                          className={cn(
-                            "aspect-[4/3] w-full rounded-md object-contain",
-                            n === 1 && review.cutout ? "bg-checker" : "bg-muted",
-                          )}
-                          draggable={false}
-                        />
-                        {n === 1 && !review.cutout && (
-                          <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-2xs font-medium text-white">
-                            AI
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="flex min-w-0 flex-1 flex-col text-xs">
-                      {review.cutout && !review.cutout.usable && (
-                        <span className="text-warning-foreground">
-                          Chạm mép ảnh, video không dùng được
-                        </span>
-                      )}
-                      {findingLabel(review.check) && (
-                        <span className="text-warning-foreground">
-                          {findingLabel(review.check)}
-                        </span>
-                      )}
-                      {review.note && <span className="text-muted-foreground">{review.note}</span>}
-                    </span>
-                    <Button
-                      variant="ghost-muted"
-                      size="sm"
-                      onClick={() => discardCleaned(review.key)}
-                    >
-                      Bỏ
-                    </Button>
-                    <Button size="sm" onClick={() => acceptCleaned(review)}>
-                      Dùng ảnh này
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                  Giữ nguyên
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+      {isAccepted(image.check) && decidable(image) && (
+        <div className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+          <span title={findingLabel(image.check) ?? undefined}>Đã giữ nguyên</span>
+          <Button size="xs" variant="ghost-muted" onClick={() => acceptFinding(image, false)}>
+            Hoàn tác
+          </Button>
+        </div>
+      )}
+    </>
+  );
 
-              <div className="mt-auto flex flex-col items-start gap-2 p-3 pt-0">
-                {copy.generateViews && (
-                  <AngleGenerator
-                    references={images.filter((i) => i.origin === "upload").map(toRef)}
-                    covered={new Set(images.flatMap((i) => (i.angle ? [i.angle] : [])))}
-                    description={description}
-                    disabled={generating || adding || saving}
-                    maxNew={freeSlots}
-                    onStart={(angles) => {
-                      setAngleNote(null);
-                      setError(null);
-                      setPendingAngles(angles);
-                    }}
-                    onResult={onAnglesResult}
-                  />
-                )}
-                {angleNote && <p className="text-xs text-muted-foreground">{angleNote}</p>}
-              </div>
+  const angleSelect = (image: DraftImage) => (
+    <select
+      aria-label="Góc chụp"
+      value={image.angle ?? ""}
+      onChange={(e) => setAngle(image.key, (e.target.value || undefined) as AngleId | undefined)}
+      className={cn(
+        "w-full cursor-pointer rounded-md bg-transparent px-1 py-0.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+        image.angle ? "text-foreground" : "text-muted-foreground",
+      )}
+    >
+      <option value="">Chưa gắn góc</option>
+      {copy.views.map((a) => (
+        <option key={a} value={a}>
+          {ANGLE_LABELS[a]}
+        </option>
+      ))}
+    </select>
+  );
+
+  const slotReference =
+    reference && "slot" in reference ? images.find((i) => i.key === reference.slot) : undefined;
+  const pictureReference: PictureReference | null =
+    reference && "outside" in reference
+      ? reference.outside
+      : slotReference
+        ? { ref: slotReference.ref, url: slotReference.url }
+        : null;
+
+  const picturesPane = usesComposer(kind) && (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex items-baseline gap-2">
+          <span className="font-medium">Ảnh</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {images.length}/{MAX_CHARACTER_IMAGES}
+          </span>
+        </div>
+        <PictureSlots
+          pictures={images}
+          referenceKey={slotReference?.key ?? null}
+          pending={pictureWork.making}
+          canAdd={canAdd}
+          adding={adding}
+          locked={saving}
+          onAdd={pickImages}
+          onDropFiles={dropFiles}
+          onView={(index) => viewImages(index, (i) => `slot:${i.key}`)}
+          onRemove={removeImage}
+          onMakeMain={makeCover}
+          onUseAsReference={(key) => setReference({ slot: key })}
+          thumbRef={(key) => thumbRef(`slot:${key}`)}
+          busy={(image) => cleaning.has(image.key)}
+          badge={(image) =>
+            checking.has(image.key) ? (
+              <span className="grid size-5 place-items-center rounded-md bg-black/55 text-white">
+                <LoaderCircle className="size-3 animate-spin" />
+              </span>
+            ) : (
+              isFlagged(image.check) && (
+                <span
+                  className="grid size-5 place-items-center rounded-md bg-warning-surface text-warning-foreground"
+                  title={findingLabel(image.check) ?? undefined}
+                >
+                  <TriangleAlert className="size-3" />
+                </span>
+              )
+            )
+          }
+          below={(image) => (
+            <>
+              {kind === "character" && angleSelect(image)}
+              {isPlace && placeCheckControls(image)}
+              {restoreButton(image)}
             </>
           )}
-        </section>
+        />
+        {reviewList.length > 0 && <div className="flex flex-col gap-3 pt-2">{reviewList}</div>}
+        {addNote && <p className="text-xs text-muted-foreground">{addNote}</p>}
+      </div>
+      <PictureComposer
+        kind={kind}
+        name={name}
+        description={description}
+        onDescriptionChange={(text) => {
+          setDescription(text);
+          setPreviousDescription(null);
+        }}
+        pictures={images.length}
+        reference={pictureReference}
+        onOutsideReference={(outside) => setReference({ outside })}
+        onClearReference={() => setReference(null)}
+        locked={saving || cleaning.size > 0 || adding}
+        onMade={addMadePicture}
+        onBusyChange={setPictureWork}
+        describe={{
+          mode: describeMode(description.trim().length > 0, images.length),
+          running: describing,
+          paid: paidText,
+          canUndo: previousDescription !== null,
+          onRun: describe,
+          onUndo: undoDescription,
+        }}
+      />
+    </div>
+  );
 
-        <div className="flex flex-col gap-5 p-5">
-          <Field label="Tên" htmlFor="character-name">
-            <Input
-              id="character-name"
-              value={name}
-              onValueChange={setName}
-              placeholder={copy.namePlaceholder}
-              autoFocus
-            />
-          </Field>
-
-          <Field
-            label="Mã gắn thẻ"
-            htmlFor="character-handle"
-            hint={handleError ?? undefined}
-            invalid={Boolean(handleError)}
+  const composerBody = (
+    <div className="flex min-h-0 flex-col gap-5 overflow-y-auto p-5">
+      <div className="grid grid-cols-2 gap-3">
+        {nameField}
+        {handleField}
+      </div>
+      {kind === "character" ? (
+        <div className="grid">
+          <div
+            role="tabpanel"
+            inert={tab !== "pictures"}
+            className={cn("col-start-1 row-start-1 min-w-0", tab !== "pictures" && "invisible")}
           >
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted-foreground">
-                @
-              </span>
-              <Input
-                id="character-handle"
-                className="[&_input]:pl-7 [&_input]:font-mono"
-                value={handle}
-                aria-invalid={Boolean(handleError)}
-                onValueChange={(value) => {
-                  setHandleTouched(true);
-                  setHandle(cleanHandleInput(value));
-                }}
-                onBlur={() => setHandle((h) => h.replace(/-+$/, ""))}
-              />
-            </div>
-          </Field>
-
-          <Field label="Mô tả" htmlFor="character-description">
-            <Textarea
-              id="character-description"
-              rows={6}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={copy.descriptionPlaceholder}
-            />
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {paidText ? (
-                <HoldButton
-                  tone="outline"
-                  size="sm"
-                  disabled={images.length === 0 || describing || adding || saving}
-                  onHold={describe}
-                >
-                  {describing ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-                  {describing ? "Đang mô tả…" : "Giữ để tạo mô tả từ ảnh"}
-                </HoldButton>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={images.length === 0 || describing || adding || saving}
-                  title={
-                    images.length === 0
-                      ? "Thêm ảnh để tạo mô tả"
-                      : adding
-                        ? "Đợi thêm ảnh xong"
-                        : undefined
-                  }
-                  onClick={describe}
-                >
-                  {describing ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-                  {describing ? "Đang mô tả…" : "Tạo mô tả từ ảnh"}
-                </Button>
-              )}
-              {previousDescription !== null && !describing && (
-                <Button
-                  variant="ghost-muted"
-                  size="sm"
-                  onClick={() => {
-                    setDescription(previousDescription);
-                    setPreviousDescription(null);
-                  }}
-                >
-                  Hoàn tác
-                </Button>
-              )}
-            </div>
-          </Field>
-
-          {kind === "character" && (
+            {picturesPane}
+          </div>
+          <div
+            role="tabpanel"
+            inert={tab !== "voice"}
+            className={cn("col-start-1 row-start-1 min-w-0", tab !== "voice" && "invisible")}
+          >
             <VoiceField
               value={voice}
               shown={typedVoice ?? defaultVoice}
@@ -1166,115 +936,307 @@ function CharacterForm({
               onEarlierVoice={noteEarlierVoice}
               onMakingChange={setMakingVoice}
             />
-          )}
+          </div>
+        </div>
+      ) : (
+        picturesPane
+      )}
+    </div>
+  );
 
-          {isPlace && (
-            <PlacePictureField
-              name={name}
-              description={description}
-              disabled={saving}
-              versionsLocked={cleaning.size > 0}
-              takes={imageTakes}
-              inUse={versionInUse(images, takeFileOf)}
-              urlOf={takeUrl}
-              reference={reference}
-              onReferenceChange={setReference}
-              onMade={addMadePicture}
-              onUse={putInUse}
-              onRemove={removeTake}
-              onView={(list, index) => setViewer({ images: list, index })}
-              onBusyChange={setMakingPicture}
-            />
-          )}
-
-          {kind === "product" && (members.length > 0 || memberOf) && (
-            <div className="flex flex-col gap-1.5">
-              <span className="font-medium">Bộ sản phẩm</span>
-              {memberOf && (
-                <p className="text-xs text-muted-foreground">Nằm trong bộ: {memberOf.name}</p>
-              )}
-              {members.length > 0 && (
-                <ul className="flex flex-col gap-1">
-                  {members.map((m) => (
-                    <li
-                      key={m.id}
-                      className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs"
+  const productBody = (
+    <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_440px] overflow-y-auto">
+      <section
+        aria-label="Ảnh tham chiếu"
+        className={cn(
+          "m-3 mr-0 flex min-h-[440px] flex-col rounded-xl border border-dashed bg-muted/50 transition-colors",
+          dragging && "border-ring bg-accent",
+        )}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (canAdd) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={onDrop}
+      >
+        {images.length === 0 ? (
+          <div className="m-auto flex max-w-xs flex-col items-center gap-3 p-6 text-center">
+            <div className="grid size-11 place-items-center rounded-xl bg-background text-muted-foreground shadow-xs">
+              <ImagePlus className="size-5" />
+            </div>
+            <div className="font-medium">Thêm ảnh tham chiếu</div>
+            <p className="text-xs leading-relaxed text-muted-foreground">{copy.emptyImagesHint}</p>
+            <Button variant="outline" disabled={!canAdd} onClick={pickImages}>
+              {adding ? <LoaderCircle className="animate-spin" /> : <Upload />}
+              {adding ? "Đang thêm ảnh…" : "Tải ảnh lên"}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-3 p-3">
+              {images.map((image, index) => (
+                <div key={image.key} className="flex flex-col gap-1.5">
+                  <figure
+                    className={cn(
+                      "group relative aspect-[3/4] overflow-hidden rounded-lg",
+                      image.isCutout ? "bg-checker" : "bg-background",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      aria-label="Xem ảnh lớn"
+                      className="size-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      onClick={() => viewImages(index, (i) => `grid:${i.url}`)}
                     >
-                      <span className="min-w-0 flex-1 truncate">{m.name}</span>
-                      <span className="font-mono text-muted-foreground">@{m.handle}</span>
+                      <img
+                        ref={thumbRef(`grid:${image.url}`)}
+                        src={image.url}
+                        alt=""
+                        className="size-full object-contain"
+                        draggable={false}
+                      />
+                    </button>
+                    {cleaning.has(image.key) && (
+                      <span className="absolute inset-0 grid place-items-center bg-background/60">
+                        <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+                      </span>
+                    )}
+                    {index === 0 ? (
+                      <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-2xs text-white">
+                        Ảnh chính
+                      </span>
+                    ) : (
                       <Button
-                        variant="ghost-muted"
+                        size="xs"
+                        variant="secondary"
+                        className="absolute bottom-2 left-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                        onClick={() => makeCover(image.key)}
+                      >
+                        <Star />
+                        Đặt làm ảnh chính
+                      </Button>
+                    )}
+                    <span className="absolute top-2 right-2 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                      <Button
                         size="icon-xs"
-                        aria-label={`Bỏ ${m.name} khỏi bộ`}
-                        title="Bỏ khỏi bộ"
-                        disabled={busy}
-                        onClick={() => setContains((c) => c.filter((id) => id !== m.id))}
+                        variant="secondary"
+                        aria-label="Bỏ ảnh"
+                        title="Bỏ ảnh"
+                        disabled={cleaning.has(image.key)}
+                        onClick={() => removeImage(image.key)}
                       >
                         <X />
                       </Button>
-                    </li>
-                  ))}
-                </ul>
+                    </span>
+                  </figure>
+                  {isProduct && image.cutoutUsable === false && (
+                    <p className="text-xs text-warning-foreground">
+                      Chạm mép ảnh, video không dùng được
+                    </p>
+                  )}
+                  {isProduct &&
+                    !image.isCutout &&
+                    !reviewFor(image.key) &&
+                    (image.cutoutKept ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        className="self-start"
+                        disabled={cleanBlocked || cleaning.has(image.key)}
+                        onClick={() => cutOut(image.key)}
+                      >
+                        Tách nền
+                      </Button>
+                    ) : (
+                      <HoldButton
+                        size="xs"
+                        tone="outline"
+                        className="self-start"
+                        disabled={cleanBlocked || cleaning.has(image.key)}
+                        onHold={() => cutOut(image.key)}
+                      >
+                        Giữ để tách nền
+                        <ButtonPrice>~{formatCost(CUTOUT_USD)}</ButtonPrice>
+                      </HoldButton>
+                    ))}
+                  {restoreButton(image)}
+                </div>
+              ))}
+              {freeSlots > 0 && (
+                <button
+                  type="button"
+                  disabled={!canAdd}
+                  onClick={pickImages}
+                  className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-muted-foreground hover:bg-background hover:text-foreground disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  {adding ? (
+                    <LoaderCircle className="size-5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="size-5" />
+                  )}
+                  <span className="text-xs">{adding ? "Đang thêm…" : "Thêm ảnh"}</span>
+                  <span className="text-2xs">
+                    {images.length}/{MAX_CHARACTER_IMAGES}
+                  </span>
+                </button>
               )}
             </div>
-          )}
-        </div>
-      </div>
 
+            {reviewList.length > 0 && (
+              <div className="mx-3 mb-3 flex flex-col gap-3">{reviewList}</div>
+            )}
+
+            {addNote && <p className="mt-auto p-3 pt-0 text-xs text-muted-foreground">{addNote}</p>}
+          </>
+        )}
+      </section>
+
+      <div className="flex flex-col gap-5 p-5">
+        {nameField}
+        {handleField}
+
+        <Field label="Mô tả" htmlFor="character-description">
+          <Textarea
+            id="character-description"
+            rows={6}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={copy.descriptionPlaceholder}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {paidText ? (
+              <HoldButton
+                tone="outline"
+                size="sm"
+                disabled={images.length === 0 || describing || adding || saving}
+                onHold={describe}
+              >
+                {describing ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+                {describing ? "Đang mô tả…" : "Giữ để tạo mô tả từ ảnh"}
+              </HoldButton>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={images.length === 0 || describing || adding || saving}
+                title={
+                  images.length === 0
+                    ? "Thêm ảnh để tạo mô tả"
+                    : adding
+                      ? "Đợi thêm ảnh xong"
+                      : undefined
+                }
+                onClick={describe}
+              >
+                {describing ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+                {describing ? "Đang mô tả…" : "Tạo mô tả từ ảnh"}
+              </Button>
+            )}
+            {previousDescription !== null && !describing && (
+              <Button variant="ghost-muted" size="sm" onClick={undoDescription}>
+                Hoàn tác
+              </Button>
+            )}
+          </div>
+        </Field>
+
+        {(members.length > 0 || memberOf) && (
+          <div className="flex flex-col gap-1.5">
+            <span className="font-medium">Bộ sản phẩm</span>
+            {memberOf && (
+              <p className="text-xs text-muted-foreground">Nằm trong bộ: {memberOf.name}</p>
+            )}
+            {members.length > 0 && (
+              <ul className="flex flex-col gap-1">
+                {members.map((m) => (
+                  <li
+                    key={m.id}
+                    className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                    <span className="font-mono text-muted-foreground">@{m.handle}</span>
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-label={`Bỏ ${m.name} khỏi bộ`}
+                      title="Bỏ khỏi bộ"
+                      disabled={busy}
+                      onClick={() => setContains((c) => c.filter((id) => id !== m.id))}
+                    >
+                      <X />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const title = character ? copy.titleEdit : copy.titleNew;
+
+  const footer =
+    confirmDiscard && unsavedAi && !inFlight ? (
+      <DialogFooter className="bg-warning-surface">
+        <span className="flex-1 text-warning-foreground">
+          Ảnh hoặc giọng AI vừa tạo chưa được lưu. Đóng sẽ bỏ.
+        </span>
+        <Button variant="outline" onClick={() => setConfirmDiscard(false)}>
+          Ở lại
+        </Button>
+        <Button variant="ghost-muted" onClick={onDone}>
+          Bỏ và đóng
+        </Button>
+      </DialogFooter>
+    ) : (
+      <DialogFooter>
+        {character && (
+          <Button
+            variant="ghost-muted"
+            disabled={busy}
+            className={cn(confirmDelete && "text-destructive-foreground")}
+            onClick={remove}
+            onBlur={() => setConfirmDelete(false)}
+          >
+            {confirmDelete ? "Bấm lần nữa để xóa" : copy.remove}
+          </Button>
+        )}
+        <span className="flex-1" />
+        {inFlight && !saving && (
+          <span className="text-xs text-muted-foreground">
+            {cleaning.size > 0 || pictureWork.making
+              ? "Đang tạo ảnh…"
+              : makingVoice
+                ? "Đang tạo giọng…"
+                : describing
+                  ? "Đang viết mô tả…"
+                  : null}
+          </span>
+        )}
+        <Button
+          variant="outline"
+          disabled={inFlight}
+          title={inFlight ? "Đợi xong rồi đóng, để không mất kết quả" : undefined}
+          onClick={cancel}
+        >
+          Hủy
+        </Button>
+        <Button disabled={!canSave} onClick={save}>
+          {character ? "Lưu thay đổi" : copy.create}
+        </Button>
+      </DialogFooter>
+    );
+
+  const rest = (
+    <>
       {error && (
         <p className="border-t bg-destructive-surface px-5 py-2 text-xs text-destructive-foreground">
           {error}
         </p>
       )}
-
-      {confirmDiscard && unsavedAi && !inFlight ? (
-        <DialogFooter className="bg-warning-surface">
-          <span className="flex-1 text-warning-foreground">
-            Ảnh hoặc giọng AI vừa tạo chưa được lưu. Đóng sẽ bỏ.
-          </span>
-          <Button variant="outline" onClick={() => setConfirmDiscard(false)}>
-            Ở lại
-          </Button>
-          <Button variant="ghost-muted" onClick={onDone}>
-            Bỏ và đóng
-          </Button>
-        </DialogFooter>
-      ) : (
-        <DialogFooter>
-          {character && (
-            <Button
-              variant="ghost-muted"
-              disabled={busy}
-              className={cn(confirmDelete && "text-destructive-foreground")}
-              onClick={remove}
-              onBlur={() => setConfirmDelete(false)}
-            >
-              {confirmDelete ? "Bấm lần nữa để xóa" : copy.remove}
-            </Button>
-          )}
-          <span className="flex-1" />
-          {inFlight && !saving && (
-            <span className="text-xs text-muted-foreground">
-              {generating || cleaning.size > 0 || makingPicture
-                ? "Đang tạo ảnh…"
-                : makingVoice
-                  ? "Đang tạo giọng…"
-                  : "Đang tạo mô tả…"}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            disabled={inFlight}
-            title={inFlight ? "Đợi xong rồi đóng, để không mất kết quả" : undefined}
-            onClick={cancel}
-          >
-            Hủy
-          </Button>
-          <Button disabled={!canSave} onClick={save}>
-            {character ? "Lưu thay đổi" : copy.create}
-          </Button>
-        </DialogFooter>
-      )}
+      {footer}
       <ImageViewer
         images={viewer?.images ?? []}
         index={viewer?.index ?? null}
@@ -1282,6 +1244,109 @@ function CharacterForm({
         onClose={() => setViewer(null)}
       />
     </>
+  );
+
+  if (kind === "character") {
+    return (
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(value === "voice" ? "voice" : "pictures")}
+        className="contents"
+      >
+        <DialogHeader className="flex-row items-center gap-3 pr-12">
+          <DialogTitle>{title}</DialogTitle>
+          <TabsList className="ml-auto">
+            <TabsTab value="pictures">Hình ảnh</TabsTab>
+            <TabsTab value="voice">Giọng nói</TabsTab>
+          </TabsList>
+        </DialogHeader>
+        {composerBody}
+        {rest}
+      </Tabs>
+    );
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+      </DialogHeader>
+      {usesComposer(kind) ? composerBody : productBody}
+      {rest}
+    </>
+  );
+}
+
+function ReviewCard({
+  review,
+  original,
+  thumbRef,
+  onView,
+  onDiscard,
+  onAccept,
+}: {
+  review: CleanReview;
+  original: DraftImage;
+  thumbRef: (id: string) => (el: HTMLImageElement | null) => void;
+  onView: (images: Omit<ViewerImage, "origin">[], index: number) => void;
+  onDiscard: () => void;
+  onAccept: () => void;
+}) {
+  const pair: Omit<ViewerImage, "origin">[] = [
+    { url: original.url, label: "Ảnh gốc" },
+    {
+      url: review.image.url,
+      label: review.cutout ? "Ảnh đã tách nền" : "Ảnh đã làm sạch",
+      transparent: Boolean(review.cutout),
+    },
+  ];
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border bg-background p-2">
+      <div className="grid grid-cols-2 gap-2">
+        {pair.map((image, n) => (
+          <button
+            key={image.url}
+            type="button"
+            aria-label="Xem ảnh lớn"
+            className="relative cursor-zoom-in rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => onView(pair, n)}
+          >
+            <img
+              ref={thumbRef(`review:${image.url}`)}
+              src={image.url}
+              alt=""
+              className={cn(
+                "aspect-[4/3] w-full rounded-md object-contain",
+                n === 1 && review.cutout ? "bg-checker" : "bg-muted",
+              )}
+              draggable={false}
+            />
+            {n === 1 && !review.cutout && (
+              <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-2xs font-medium text-white">
+                AI
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="flex min-w-0 flex-1 flex-col text-xs">
+          {review.cutout && !review.cutout.usable && (
+            <span className="text-warning-foreground">Chạm mép ảnh, video không dùng được</span>
+          )}
+          {findingLabel(review.check) && (
+            <span className="text-warning-foreground">{findingLabel(review.check)}</span>
+          )}
+          {review.note && <span className="text-muted-foreground">{review.note}</span>}
+        </span>
+        <Button variant="ghost-muted" size="sm" onClick={onDiscard}>
+          Bỏ
+        </Button>
+        <Button size="sm" onClick={onAccept}>
+          Dùng ảnh này
+        </Button>
+      </div>
+    </div>
   );
 }
 

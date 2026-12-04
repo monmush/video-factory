@@ -95,23 +95,19 @@ describe("parseShare", () => {
     expect(parsed.series[0]?.bookends).toEqual({ outro: { file: "outro-1.mp4", seconds: 9 } });
   });
 
-  it("carries a place's picture versions and drops those it cannot trust", () => {
+  it("carries which model made a picture and turns an older file's versions into it", () => {
     const file = "0b7a43c2-5d1e-4f7a-9c3b-2e8f6a1d4c90.png";
-    const take = {
-      file,
-      model: "flux-3" as const,
-      shape: "9:16" as const,
-      prompt: "Quán cà phê",
-      fromReference: false,
-      costUsd: 0.07,
-      at,
-    };
+    const made = { model: "flux-3" as const, shape: "9:16" as const, costUsd: 0.07, at };
     const place = asset("p", "environment", "p", {
-      imageTakes: [take, { ...take, file: "../../secrets.png" }],
+      images: [{ id: "i", file, origin: "ai", made: { ...made, costUsd: -1 } }],
     });
-    const character = asset("c", "character", "c", { imageTakes: [take] });
-    const parsed = shareOf(workspace({ assets: [place, character] }));
-    expect(parsed.assets[0]?.imageTakes).toEqual([take]);
+    const older = {
+      ...asset("q", "environment", "q", { images: [{ id: "j", file, origin: "ai" }] }),
+      imageTakes: [{ ...made, file, prompt: "", fromReference: false }],
+    };
+    const parsed = shareOf(workspace({ assets: [place, older as Asset] }));
+    expect(parsed.assets[0]?.images[0]?.made).toEqual({ model: "flux-3", shape: "9:16", at });
+    expect(parsed.assets[1]?.images[0]?.made).toEqual(made);
     expect(parsed.assets[1]).not.toHaveProperty("imageTakes");
   });
 });

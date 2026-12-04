@@ -11,7 +11,6 @@ export const QUIET_CHANNELS: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
   "material:list",
   "voices:urls",
   "voices:default-take",
-  "assets:estimate-angles",
   "assets:estimate-clean",
   "usage:balances",
   "usage:media-balance",

@@ -4,6 +4,7 @@ import { falCall } from "./fal";
 import { uploadImages } from "./fal-upload";
 import { falClient, providerMode } from "./providers";
 import { readSettings } from "./settings";
+import { askText } from "./text-ai";
 import { logUsage } from "./usage";
 
 const FAL_ENDPOINT = "openrouter/router/vision";
@@ -54,23 +55,50 @@ Viết bằng tiếng Việt tự nhiên, một đoạn duy nhất gồm 2–4 c
   },
 };
 
+const DETAIL_COVERS: Record<AssetKind, string> = {
+  character:
+    "giới tính, độ tuổi ước chừng bằng số, khuôn mặt, kiểu tóc, vóc dáng, trang phục, phụ kiện và màu sắc chủ đạo. Không mô tả bối cảnh, không đoán tiểu sử hay tính cách",
+  environment:
+    "loại địa điểm, kiến trúc, đồ vật và vật liệu chính, thời điểm trong ngày, ánh sáng, bảng màu và không khí chung. Nơi đó không có người và không có bao bì sản phẩm; biển hiệu, logo hay chữ thuộc về nơi đó thì giữ đúng như người dùng viết, không tự thêm chữ mới",
+  product:
+    "loại bao bì, hình dạng, chất liệu, màu sắc, họa tiết, vị trí logo. Không đoán chữ trên nhãn",
+};
+
+const detailSystem = (kind: AssetKind) =>
+  `Bạn viết lại mô tả ngắn của người dùng thành một mô tả chi tiết, nhìn thấy được, để dùng làm chỉ dẫn cho mô hình tạo ảnh và video.
+Giữ đúng và đủ mọi chi tiết người dùng đã viết, không bỏ, không đổi ý. Chỉ thêm chi tiết hợp lý và nhất quán với những gì người dùng viết: ${DETAIL_COVERS[kind]}.
+Nếu có ảnh kèm theo, lấy chi tiết từ ảnh; khi ảnh khác với lời người dùng thì theo lời người dùng.
+Viết cùng ngôn ngữ với lời người dùng. Một đoạn duy nhất gồm 3–5 câu, không dùng markdown, không gạch đầu dòng, không lời dẫn.`;
+
+const detailPrompt = (name: string, text: string, images: number) =>
+  [
+    name.trim() ? `Tên: ${name.trim()}` : "",
+    `Mô tả của người dùng: ${text}`,
+    images ? `Kèm ${images} ảnh.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+const DETAIL_FIXTURE =
+  "[Mô tả mẫu] Khi gọi AI thật, phần này sẽ viết lại mô tả của bạn chi tiết hơn và giữ mọi điều bạn đã viết.";
+
 export async function describeAsset(
   kind: AssetKind,
   name: string,
+  text: string,
   paths: string[],
 ): Promise<DescribeResult> {
-  if (paths.length === 0) throw new Error("Cần ít nhất một ảnh");
+  const typed = text.trim();
+  if (paths.length === 0 && !typed) throw new Error("Cần ít nhất một ảnh");
   const prompt = PROMPTS[kind];
   if (!prompt) throw new Error(`Unknown asset kind: ${kind}`);
   const images = paths.slice(0, MAX_IMAGES);
-  const purpose = `describe-${kind}`;
+  const purpose = typed ? `detail-${kind}` : `describe-${kind}`;
+  const system = typed ? detailSystem(kind) : prompt.system;
+  const user = typed ? detailPrompt(name, typed, images.length) : prompt.user(name);
 
   if (readSettings().textProvider === "claude-code") {
-    const answer = await askClaudeCode({
-      system: prompt.system,
-      prompt: prompt.user(name),
-      imagePaths: images,
-    });
+    const answer = await askClaudeCode({ system, prompt: user, imagePaths: images });
     await logUsage({
       provider: "claude-code",
       purpose,
@@ -83,7 +111,16 @@ export async function describeAsset(
 
   if (providerMode() === "fixture") {
     await new Promise((r) => setTimeout(r, 900));
-    return { description: prompt.fixture, source: "fixture", cost: null };
+    return {
+      description: typed ? `${typed} ${DETAIL_FIXTURE}` : prompt.fixture,
+      source: "fixture",
+      cost: null,
+    };
+  }
+
+  if (images.length === 0) {
+    const answer = await askText({ system, prompt: user, purpose, temperature: 0.4 });
+    return { description: answer.trim(), source: "fal", cost: null };
   }
 
   const fal = await falClient();
@@ -93,8 +130,8 @@ export async function describeAsset(
     FAL_ENDPOINT,
     {
       model: FAL_MODEL,
-      prompt: prompt.user(name),
-      system_prompt: prompt.system,
+      prompt: user,
+      system_prompt: system,
       image_urls,
       temperature: 0.4,
     },

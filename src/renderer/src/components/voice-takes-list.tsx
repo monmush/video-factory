@@ -142,11 +142,7 @@ export function VoiceTakesList({
 }) {
   const group = useId();
   const listed = takes.filter((t) => urls[t.file] !== null);
-  if (!listed.length && !making) {
-    return (
-      <p className="text-xs text-muted-foreground">Chưa có giọng. Video đầu tiên sẽ tự tạo.</p>
-    );
-  }
+  if (!listed.length && !making) return null;
   return (
     <div role="radiogroup" aria-label="Phiên bản" className="flex min-w-0 flex-col gap-0.5">
       {making && (

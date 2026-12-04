@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { HANDLE_PATTERN } from "./handle";
-import { cleanImageTakes } from "./image-takes";
 import { type Asset, type AssetKind, SERIES_ASSET_FIELD, type Series, type Workspace } from "./ipc";
+import { type SavedPictures, withMadePictures } from "./made-picture";
 import { NOTE_AREAS, type Note } from "./notes";
+import { withoutOutdatedChecks } from "./place-check";
 import { isSafeSegment } from "./safe-segment";
 import { withoutOldSeriesFields } from "./saved-series";
 import { cleanTakes } from "./voice-takes";
@@ -96,13 +97,6 @@ function withCleanTakes(asset: Asset): Asset {
   return takes.length ? { ...rest, voiceTakes: takes } : rest;
 }
 
-function withCleanImageTakes(asset: Asset): Asset {
-  if (asset.imageTakes === undefined) return asset;
-  const { imageTakes, ...rest } = asset;
-  const takes = asset.kind === "environment" ? cleanImageTakes(imageTakes) : [];
-  return takes.length ? { ...rest, imageTakes: takes } : rest;
-}
-
 export function parseShare(raw: unknown): ShareFile {
   const header = versionSchema.safeParse(raw);
   if (header.success && header.data.version > SHARE_VERSION) throw new Error(NEWER_SHARE_MESSAGE);
@@ -112,9 +106,11 @@ export function parseShare(raw: unknown): ShareFile {
   return {
     ...share,
     series: share.series.map((s) => withoutOldSeriesFields(s as Partial<Series> & { id: string })),
-    assets: withVoiceTexts(share.assets as SavedAsset[])
-      .map(withCleanTakes)
-      .map(withCleanImageTakes),
+    assets: withVoiceTexts(
+      (share.assets as SavedPictures[])
+        .map(withMadePictures)
+        .map(withoutOutdatedChecks) as SavedAsset[],
+    ).map(withCleanTakes),
     notes: share.notes ?? [],
   };
 }

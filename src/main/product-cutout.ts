@@ -5,7 +5,7 @@ import { CUTOUT_USD } from "../shared/cost/rates";
 import type { ImageRef, StagedImage } from "../shared/ipc";
 import { mediaUrl } from "../shared/ipc";
 import { assetDir, stagingDir } from "./media";
-import { placePhotoPath } from "./place-check";
+import { pictureRefPath } from "./picture-path";
 import { falClient, providerMode } from "./providers";
 import { getWorkspace } from "./store";
 import { fixtureCutout } from "./video/ffmpeg";
@@ -37,7 +37,7 @@ export async function cutOutProductPhoto(ref: ImageRef): Promise<{
     return { image: staged, usable: await isUsableCutout(out), source: "kept", cost: 0 };
   }
 
-  const photo = await placePhotoPath(ref);
+  const photo = await pictureRefPath(ref);
   if (providerMode() === "fixture") {
     await new Promise((r) => setTimeout(r, 1200));
     await fixtureCutout(photo, out);

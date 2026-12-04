@@ -3,7 +3,8 @@ import type { MaterialItem } from "./material";
 import type { ModelKind, SeriesModels } from "./models";
 import type { Note } from "./notes";
 import type { PaidWork } from "./paid-work";
-import type { PlaceModelId, PlaceShape } from "./place-models";
+import type { PictureModelId, PictureShape } from "./picture-models";
+import type { PictureChange, PictureKind } from "./picture-prompt";
 import type { ProductMix } from "./product-mix";
 import type { GuideEdit, SeriesGuide } from "./series-guide";
 import type { UsageData } from "./usage-stats";
@@ -218,13 +219,20 @@ export interface AssetImage {
   angle?: AngleId;
   cutout?: { file: string; usable: boolean };
   placeCheck?: PlaceFinding;
-  original?: { file: string; origin?: ImageOrigin; placeCheck?: PlaceFinding };
+  original?: {
+    file: string;
+    origin?: ImageOrigin;
+    placeCheck?: PlaceFinding;
+    made?: PictureMade;
+  };
+  made?: PictureMade;
 }
 
 export interface PlaceFinding {
   people: boolean;
   packaging: string | null;
   checkedAt: string;
+  rule?: number;
   accepted?: boolean;
 }
 
@@ -238,17 +246,6 @@ export const MAX_CHARACTER_IMAGES = 4;
 
 export type AngleModel = "gpt-image" | "nano-banana-pro";
 
-export interface GeneratedAngle extends StagedImage {
-  angle: CoreAngle;
-}
-
-export interface GenerateAnglesResult {
-  images: GeneratedAngle[];
-  failed: { angle: CoreAngle; message: string }[];
-  source: "fixture" | "fal";
-  cost: number | null;
-}
-
 export interface Asset {
   id: string;
   kind: AssetKind;
@@ -260,7 +257,6 @@ export interface Asset {
   voice?: string;
   voiceSample?: string;
   voiceTakes?: VoiceTake[];
-  imageTakes?: ImageTake[];
   createdAt: string;
   updatedAt: string;
 }
@@ -303,6 +299,7 @@ export type ImageRef =
       angle?: AngleId;
       cleanOf?: ImageRef;
       cutout?: boolean;
+      made?: PictureMade;
     }
   | {
       source: "asset";
@@ -310,11 +307,6 @@ export type ImageRef =
       id: string;
       angle?: AngleId;
       restore?: boolean;
-    }
-  | {
-      source: "version";
-      assetId: string;
-      file: string;
     };
 
 export interface AssetInput {
@@ -327,7 +319,6 @@ export interface AssetInput {
   voice?: string;
   voiceSample?: string | null;
   voiceTakes?: VoiceTake[];
-  imageTakes?: ImageTake[];
 }
 
 export interface VoiceSuggestion {
@@ -436,27 +427,26 @@ export interface VoiceTake {
   at: string;
 }
 
-export interface ImageTake {
-  file: string;
-  model: PlaceModelId;
-  shape: PlaceShape;
-  prompt: string;
-  fromReference: boolean;
+export interface PictureMade {
+  model: PictureModelId;
+  shape: PictureShape;
   costUsd?: number | null;
   costBilled?: boolean;
   at: string;
 }
 
-export interface PlacePictureAsk {
+export interface PictureAsk {
+  kind: PictureKind;
   text: string;
   name: string;
-  model: PlaceModelId | null;
-  shape: PlaceShape;
+  model: PictureModelId | null;
+  shape: PictureShape;
+  change: PictureChange | null;
   reference?: ImageRef;
 }
 
-export interface MadePlacePicture {
-  take: ImageTake;
+export interface MadePicture {
+  made: PictureMade;
   image: StagedImage;
 }
 
@@ -645,7 +635,7 @@ export interface IpcContract {
   "assets:update": { args: [id: string, input: AssetInput]; result: Asset };
   "assets:delete": { args: [id: string]; result: null };
   "assets:describe": {
-    args: [input: { kind: AssetKind; name: string; images: ImageRef[] }];
+    args: [input: { kind: AssetKind; name: string; text?: string; images: ImageRef[] }];
     result: DescribeResult;
   };
   "products:group": {
@@ -653,16 +643,6 @@ export interface IpcContract {
     result: ProductGroupingResult;
   };
   "assets:create-batch": { args: [items: BatchProductItem[]]; result: Asset[] };
-  "assets:estimate-angles": {
-    args: [input: { model: AngleModel; count: number }];
-    result: { cost: number };
-  };
-  "assets:generate-angles": {
-    args: [
-      input: { model: AngleModel; angles: CoreAngle[]; description: string; images: ImageRef[] },
-    ];
-    result: GenerateAnglesResult;
-  };
   "assets:check-place": { args: [input: { images: ImageRef[] }]; result: (PlaceFinding | null)[] };
   "assets:estimate-clean": { args: []; result: { cost: number } };
   "assets:accept-place-finding": {
@@ -695,11 +675,7 @@ export interface IpcContract {
   "voices:default-take": { args: [voice: VoiceSampleAsk]; result: VoiceTake | null };
   "voices:make": { args: [voice: VoiceMakeAsk]; result: PlayableTake };
   "voices:pick-upload": { args: []; result: PlayableTake | null };
-  "places:suggest": {
-    args: [input: { name: string; description: string }];
-    result: VoiceSuggestion[];
-  };
-  "places:make": { args: [ask: PlacePictureAsk]; result: MadePlacePicture };
+  "pictures:make": { args: [ask: PictureAsk]; result: MadePicture };
   "material:list": { args: [seriesId: string]; result: MaterialItem[] };
   "material:set-reusable": {
     args: [input: { seriesId: string; itemId: string; reusable: boolean }];
@@ -848,8 +824,6 @@ export const IPC_CHANNELS = [
   "assets:describe",
   "products:group",
   "assets:create-batch",
-  "assets:estimate-angles",
-  "assets:generate-angles",
   "assets:check-place",
   "assets:estimate-clean",
   "assets:accept-place-finding",
@@ -860,8 +834,7 @@ export const IPC_CHANNELS = [
   "voices:default-take",
   "voices:make",
   "voices:pick-upload",
-  "places:suggest",
-  "places:make",
+  "pictures:make",
   "material:list",
   "material:set-reusable",
   "material:remove",

@@ -7,12 +7,13 @@ import {
   type IpcContract,
   MAX_IMPORT_PHOTOS,
   mediaUrl,
-  type PlacePictureAsk,
+  type PictureAsk,
   type Series,
   type VoiceMakeAsk,
   type VoiceSampleAsk,
 } from "../shared/ipc";
-import { isPlaceModelId, isPlaceShape } from "../shared/place-models";
+import { isPictureModelId, isPictureShape } from "../shared/picture-models";
+import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { usageData } from "../shared/usage-stats";
 import { isVideoModelId } from "../shared/video-models";
@@ -26,7 +27,6 @@ import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record, recordDerived } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
-import { estimateAngles, generateAngles } from "./angles";
 import { createAsset, createProductBatch, deleteAsset, refPaths, updateAsset } from "./assets";
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
@@ -48,16 +48,15 @@ import {
 } from "./material";
 import { IMAGE_EXTENSIONS, imageRefPath, stageImages } from "./media";
 import { dataDir } from "./paths";
+import { makePicture } from "./picture-maker";
+import { pictureRefPath } from "./picture-path";
 import {
   acceptPlaceFinding,
   checkPlace,
   checkPlaceImages,
   cleanPlacePhoto,
   estimateClean,
-  placePhotoPath,
 } from "./place-check";
-import { makePlacePicture } from "./place-maker";
-import { suggestPlaces } from "./place-suggestions";
 import { writeProblemReport } from "./problem-report";
 import * as products from "./product-change";
 import { cutOutProductPhoto } from "./product-cutout";
@@ -383,8 +382,9 @@ export function registerIpc() {
     }
     return deleteAsset(id);
   });
-  handle("assets:describe", async ({ kind, name, images }) =>
-    describeAsset(kind, name, refPaths(await getWorkspace(), images)),
+  const askedText = (value: unknown) => (typeof value === "string" ? value : "");
+  handle("assets:describe", async ({ kind, name, text, images }) =>
+    describeAsset(kind, name, askedText(text), refPaths(await getWorkspace(), images)),
   );
 
   handle("voices:suggest", suggestVoices);
@@ -402,7 +402,6 @@ export function registerIpc() {
     }
     return urls;
   });
-  const askedText = (value: unknown) => (typeof value === "string" ? value : "");
   const characterOf = (ask: VoiceSampleAsk) =>
     guessVoiceTraits(askedText(ask.name), askedText(ask.description));
   const voiceAskOf = (ask: VoiceMakeAsk): VoiceAsk => {
@@ -428,37 +427,32 @@ export function registerIpc() {
   });
   handle("voices:pick-upload", pickUploadedVoice);
 
-  handle("places:suggest", ({ name, description }) =>
-    suggestPlaces({ name: askedText(name), description: askedText(description) }),
-  );
-  const placeOrderOf = async (ask: PlacePictureAsk) => {
-    if (ask.model !== null && !isPlaceModelId(ask.model)) throw new Error("Invalid place model");
-    if (!isPlaceShape(ask.shape)) throw new Error("Invalid place shape");
+  const pictureOrderOf = async (ask: PictureAsk) => {
+    if (!isPictureKind(ask.kind)) throw new Error("Invalid picture kind");
+    if (ask.model !== null && !isPictureModelId(ask.model))
+      throw new Error("Invalid picture model");
+    if (!isPictureShape(ask.shape)) throw new Error("Invalid picture shape");
+    if (ask.change !== null && !isChangeFor(ask.kind, ask.change)) {
+      throw new Error("Invalid picture change");
+    }
     return {
+      kind: ask.kind,
       text: askedText(ask.text),
       name: askedText(ask.name),
       model: ask.model,
       shape: ask.shape,
-      referencePath: ask.reference ? await placePhotoPath(ask.reference) : null,
+      change: ask.change,
+      referencePath: ask.reference ? await pictureRefPath(ask.reference) : null,
     };
   };
-  handle("places:make", async (ask) => makePlacePicture(await placeOrderOf(ask)));
+  handle("pictures:make", async (ask) => makePicture(await pictureOrderOf(ask)));
 
   handle("assets:check-place", ({ images }) => checkPlaceImages(images));
   handle("assets:estimate-clean", estimateClean);
   handle("assets:accept-place-finding", acceptPlaceFinding);
   handle("assets:cut-out-product-photo", ({ image }) => cutOutProductPhoto(image));
   handle("assets:clean-place-photo", async ({ image, finding }) =>
-    cleanPlacePhoto(await placePhotoPath(image), finding),
-  );
-  handle("assets:estimate-angles", ({ model, count }) => estimateAngles(model, count));
-  handle("assets:generate-angles", async ({ model, angles, description, images }) =>
-    generateAngles({
-      model,
-      angles,
-      description,
-      referencePaths: refPaths(await getWorkspace(), images),
-    }),
+    cleanPlacePhoto(await pictureRefPath(image), finding),
   );
 
   handle("material:list", listMaterial);

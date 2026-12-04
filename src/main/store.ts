@@ -12,8 +12,10 @@ import {
   type SessionSettings,
   type Workspace,
 } from "../shared/ipc";
+import { type SavedPictures, withMadePictures } from "../shared/made-picture";
 import { seriesModels } from "../shared/models";
 import { MAX_NOTE_LENGTH, type Note, type NoteArea, putNote } from "../shared/notes";
+import { withoutOutdatedChecks } from "../shared/place-check";
 import { mixProblem, type ProductMix } from "../shared/product-mix";
 import { withoutOldSeriesFields } from "../shared/saved-series";
 import {
@@ -51,7 +53,11 @@ async function load(): Promise<Workspace> {
     cache = { ...empty(), ...parsed };
     cache.series = cache.series.map(withoutOldSeriesFields);
     cache.sessions = cache.sessions.map(withoutOldSessionFields);
-    cache.assets = withVoiceTexts(cache.assets as SavedAsset[]);
+    cache.assets = withVoiceTexts(
+      (cache.assets as SavedPictures[])
+        .map(withMadePictures)
+        .map(withoutOutdatedChecks) as SavedAsset[],
+    );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     cache = empty();

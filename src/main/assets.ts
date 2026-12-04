@@ -1,23 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { access, copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { HANDLE_PATTERN } from "../shared/handle";
-import { cleanImageTakes } from "../shared/image-takes";
 import {
   type Asset,
   type AssetImage,
   type AssetInput,
   type BatchProductItem,
   type ImageRef,
-  type ImageTake,
   MAX_CHARACTER_IMAGES,
   type VoiceTake,
   type Workspace,
 } from "../shared/ipc";
+import { cleanMade } from "../shared/made-picture";
 import { cleanTakes, isVoiceSampleFile } from "../shared/voice-takes";
 import { cleanVoiceText, defaultVoiceFor } from "../shared/voices";
-import { assetDir, imageRefPath, stagingDir } from "./media";
-import { carryOverCheck, knownCheck } from "./place-check";
+import { assetDir, imageRefPath } from "./media";
+import { carryOverCheck } from "./place-check";
 import { checkSets } from "./product-sets";
 import { mutate } from "./store";
 import { isUsableCutout } from "./video/product-shot";
@@ -42,9 +41,6 @@ function validate(ws: Workspace, input: AssetInput, selfId?: string) {
       ? !(i.source === "staged" && i.cutout)
       : input.kind === "product" &&
         (i.source === "asset" || (i.source === "staged" && i.cutout && i.cleanOf));
-  if (input.kind !== "environment" && input.images.some((i) => i.source === "version")) {
-    throw new Error("Chỉ bối cảnh có ảnh AI theo phiên bản");
-  }
   if (input.images.some((i) => replacing(i) && !allowed(i))) {
     throw new Error("Ảnh thay thế không hợp lệ cho mục này");
   }
@@ -96,39 +92,6 @@ async function voiceTakesToSave(
   return kept;
 }
 
-const exists = (path: string) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
-
-async function imageTakesToSave(
-  assetId: string,
-  kind: Asset["kind"],
-  given: unknown,
-  saved: ImageTake[] | undefined,
-): Promise<ImageTake[] | undefined> {
-  if (kind !== "environment") return undefined;
-  if (given === undefined) return saved;
-  const dir = assetDir(assetId);
-  await mkdir(dir, { recursive: true });
-  const kept: ImageTake[] = [];
-  for (const take of cleanImageTakes(given)) {
-    const target = join(dir, take.file);
-    if (!(await exists(target))) {
-      const staged = join(stagingDir(), take.file);
-      if (!(await exists(staged))) continue;
-      await copyFile(staged, target);
-      carryOverCheck(staged, target);
-    }
-    kept.push(take);
-  }
-  return kept.length ? kept : undefined;
-}
-
-const takeFiles = (...lists: (ImageTake[] | undefined)[]) =>
-  new Set(lists.flatMap((takes) => takes?.map((t) => t.file) ?? []));
-
 const imageFiles = (asset?: Asset) => new Map(asset?.images.map((i) => [i.id, i.file]));
 
 const filesOf = (image: AssetImage) => [
@@ -137,23 +100,10 @@ const filesOf = (image: AssetImage) => [
   ...(image.original ? [image.original.file] : []),
 ];
 
-async function applyImages(
-  assetId: string,
-  refs: ImageRef[],
-  previous: AssetImage[],
-  versions: ReadonlySet<string>,
-  keep: ReadonlySet<string>,
-) {
+async function applyImages(assetId: string, refs: ImageRef[], previous: AssetImage[]) {
   const dir = assetDir(assetId);
   await mkdir(dir, { recursive: true });
   const existing = new Map(previous.map((i) => [i.id, i]));
-  const versionImage = (file: string): AssetImage =>
-    previous.find((i) => i.file === file) ?? {
-      id: randomUUID(),
-      file,
-      origin: "ai",
-      placeCheck: knownCheck(join(dir, file)),
-    };
   const copyIn = async (stagedId: string) => {
     const file = `${randomUUID()}${extname(stagedId)}`;
     const from = imageRefPath({ source: "staged", id: stagedId });
@@ -162,25 +112,18 @@ async function applyImages(
   };
   const images: AssetImage[] = [];
   for (const ref of refs) {
-    if (ref.source === "version") {
-      if (ref.assetId === assetId && versions.has(ref.file)) images.push(versionImage(ref.file));
-      continue;
-    }
-    if (ref.source === "staged" && versions.has(ref.id)) {
-      images.push(versionImage(ref.id));
-      continue;
-    }
     if (ref.source === "asset") {
       const kept = existing.get(ref.id);
       if (!kept || ref.assetId !== assetId) continue;
       if (ref.restore && kept.original) {
-        const { original, ...rest } = kept;
+        const { original, made: _, ...rest } = kept;
         images.push({
           ...rest,
           file: original.file,
           origin: original.origin,
           placeCheck: original.placeCheck,
           angle: ref.angle,
+          ...(original.made ? { made: original.made } : {}),
         });
       } else {
         images.push({ ...kept, angle: ref.angle });
@@ -188,12 +131,14 @@ async function applyImages(
       continue;
     }
     const copied = await copyIn(ref.id);
+    const made = ref.origin === "ai" && !ref.cleanOf ? cleanMade(ref.made) : undefined;
     const image: AssetImage = {
       id: randomUUID(),
       file: copied.file,
       origin: ref.origin ?? "upload",
       angle: ref.angle,
       placeCheck: copied.placeCheck,
+      ...(made ? { made } : {}),
     };
     if (ref.cutout) {
       image.cutout = { file: copied.file, usable: await isUsableCutout(join(dir, copied.file)) };
@@ -206,30 +151,17 @@ async function applyImages(
           file: replaced.file,
           origin: replaced.origin,
           placeCheck: replaced.placeCheck,
+          ...(replaced.made ? { made: replaced.made } : {}),
         };
       }
-    } else if (
-      source?.source === "version" &&
-      source.assetId === assetId &&
-      versions.has(source.file)
-    ) {
-      image.original = {
-        file: source.file,
-        origin: "ai",
-        placeCheck: knownCheck(join(dir, source.file)),
-      };
-    } else if (source?.source === "staged" && versions.has(source.id)) {
-      image.original = {
-        file: source.id,
-        origin: "ai",
-        placeCheck: knownCheck(join(dir, source.id)),
-      };
     } else if (source?.source === "staged") {
       const original = await copyIn(source.id);
+      const originalMade = source.origin === "ai" ? cleanMade(source.made) : undefined;
       image.original = {
         file: original.file,
         origin: source.origin ?? "upload",
         placeCheck: original.placeCheck,
+        ...(originalMade ? { made: originalMade } : {}),
       };
     }
     images.push(image);
@@ -237,7 +169,7 @@ async function applyImages(
   const inUse = new Set(images.flatMap(filesOf));
   const removed = previous
     .flatMap(filesOf)
-    .filter((file) => !inUse.has(file) && !keep.has(file))
+    .filter((file) => !inUse.has(file))
     .map((file) => join(dir, file));
   return { images, removed };
 }
@@ -262,20 +194,17 @@ async function buildAsset(
   const description = input.description.trim();
   const voiceSample = await voiceSampleToSave(input.kind, input.voiceSample, undefined);
   const voiceTakes = await voiceTakesToSave(input.kind, input.voiceTakes, undefined);
-  const imageTakes = await imageTakesToSave(id, input.kind, input.imageTakes, undefined);
-  const versions = takeFiles(imageTakes);
   return {
     id,
     kind: input.kind,
     name,
     handle: input.handle,
     description,
-    images: (await applyImages(id, input.images, [], versions, versions)).images,
+    images: (await applyImages(id, input.images, [])).images,
     contains: input.kind === "product" ? cleanContains(input.contains) : undefined,
     voice: voiceToSave(ws, { id, kind: input.kind, name, description }, input.voice),
     ...(voiceSample ? { voiceSample } : {}),
     ...(voiceTakes ? { voiceTakes } : {}),
-    ...(imageTakes ? { imageTakes } : {}),
     createdAt: now(),
     updatedAt: now(),
   };
@@ -344,17 +273,10 @@ export async function updateAsset(id: string, input: AssetInput): Promise<Asset>
     checkSets(ws.assets.map((a) => (a.id === id ? { ...a, contains } : a)));
     const voiceSample = await voiceSampleToSave(asset.kind, input.voiceSample, asset.voiceSample);
     const voiceTakes = await voiceTakesToSave(asset.kind, input.voiceTakes, asset.voiceTakes);
-    const imageTakes = await imageTakesToSave(id, asset.kind, input.imageTakes, asset.imageTakes);
     asset.name = input.name.trim();
     asset.handle = input.handle;
     asset.description = input.description.trim();
-    const applied = await applyImages(
-      id,
-      input.images,
-      asset.images,
-      takeFiles(imageTakes),
-      takeFiles(imageTakes, asset.imageTakes),
-    );
+    const applied = await applyImages(id, input.images, asset.images);
     asset.images = applied.images;
     removed = applied.removed;
     asset.contains = contains;
@@ -363,8 +285,6 @@ export async function updateAsset(id: string, input: AssetInput): Promise<Asset>
     else delete asset.voiceSample;
     if (voiceTakes) asset.voiceTakes = voiceTakes;
     else delete asset.voiceTakes;
-    if (imageTakes) asset.imageTakes = imageTakes;
-    else delete asset.imageTakes;
     asset.updatedAt = now();
     return asset;
   });

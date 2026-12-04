@@ -57,7 +57,7 @@ The first paid step of a planned video stops at a pause after the stills ("Xem c
 
 The voice sample is uploaded with the still for every speech request (never in fixture mode). A clip rejected for lettering is redone on the other model with the same voice sample.
 
-Picture models (`src/shared/image-models.ts`): GPT Image 2.6 (Tự động) and Nano Banana Pro, both `prompt` + `image_urls` at 9:16, at most 8 references each (not rechecked against the live schemas in this change). The angle generator and place cleaning keep their own model choice.
+Picture models (`src/shared/image-models.ts`): GPT Image 2.6 (Tự động) and Nano Banana Pro, both `prompt` + `image_urls` at 9:16, at most 8 references each (not rechecked against the live schemas in this change). Place cleaning keeps its own model choice; library pictures of places and characters use their own six models ([series setup](SERIES_SETUP_DECISIONS.md)).
 
 ## Rules
 

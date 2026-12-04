@@ -6,11 +6,13 @@ import {
   findingLabel,
   flaggedPlaces,
   isFlagged,
+  PLACE_CHECK_RULE,
   placeFinding,
   placeWarning,
   readFinding,
   setAccepted,
   withCheck,
+  withoutOutdatedChecks,
 } from "./place-check";
 
 const found = (people: boolean, packaging: string | null = null): PlaceFinding => ({
@@ -36,6 +38,31 @@ const place = (id: string, images: AssetImage[], kind: Asset["kind"] = "environm
   updatedAt: "",
 });
 
+describe("findings from an earlier rule", () => {
+  const current = { ...found(false, "tea pouch"), rule: PLACE_CHECK_RULE };
+
+  it("are dropped so the photo is checked again, on the photo and on its original", () => {
+    const saved = place("p", [
+      {
+        ...photo("a", found(false, "wall sign")),
+        original: { file: "o.png", placeCheck: found(true) },
+      },
+      photo("b", current),
+    ]);
+    const [a, b] = withoutOutdatedChecks(saved).images;
+    expect(a?.placeCheck).toBeUndefined();
+    expect(a?.original).toEqual({ file: "o.png" });
+    expect(b?.placeCheck).toEqual(current);
+  });
+
+  it("stay when the user already chose to keep the photo as it is", () => {
+    const accepted = { ...found(true), accepted: true };
+    expect(withoutOutdatedChecks(place("p", [photo("a", accepted)])).images[0]?.placeCheck).toEqual(
+      accepted,
+    );
+  });
+});
+
 describe("place photo findings", () => {
   it("flags people or packaging, nothing else", () => {
     expect(isFlagged(undefined)).toBe(false);
@@ -47,16 +74,16 @@ describe("place photo findings", () => {
 
   it("names what was found in one short line", () => {
     expect(findingLabel(found(true))).toBe("Có người");
-    expect(findingLabel(found(false, "gift box"))).toBe("Có hộp có chữ");
-    expect(findingLabel(found(true, "gift box"))).toBe("Có người và hộp có chữ");
+    expect(findingLabel(found(false, "gift box"))).toBe("Có bao bì sản phẩm");
+    expect(findingLabel(found(true, "gift box"))).toBe("Có người và bao bì sản phẩm");
     expect(findingLabel(found(false))).toBeNull();
     expect(findingLabel(undefined)).toBeNull();
   });
 
   it("says which place photo is affected and why it matters for the video", () => {
-    expect(placeWarning("Văn phòng hy an", found(false, "gift box"))).toEqual({
-      what: 'Ảnh bối cảnh "Văn phòng hy an" có hộp có chữ',
-      why: "Hộp này có thể xuất hiện lại trong video, chữ dễ bị méo.",
+    expect(placeWarning("Văn phòng", found(false, "gift box"))).toEqual({
+      what: 'Ảnh bối cảnh "Văn phòng" có bao bì sản phẩm',
+      why: "Bao bì này có thể xuất hiện lại trong video như một sản phẩm.",
     });
     expect(placeWarning("Quán", found(true))?.what).toBe('Ảnh bối cảnh "Quán" có người');
     expect(placeWarning("Quán", found(false))).toBeNull();
@@ -103,7 +130,7 @@ describe("keeping a flagged place photo as it is", () => {
     expect(flaggedPlaces(["office"], [office])).toEqual([office]);
     expect(flaggedPlaces(["office"], [kept])).toEqual([]);
     expect(placeFinding(kept)).toBeNull();
-    expect(findingLabel(kept.images[0]?.placeCheck)).toBe("Có hộp có chữ");
+    expect(findingLabel(kept.images[0]?.placeCheck)).toBe("Có bao bì sản phẩm");
   });
 
   it("flags again when the decision is undone", () => {
