@@ -14,9 +14,9 @@ const REFERENCE = { width: 3024, height: 4032 };
 
 describe("picturePriceUsd", () => {
   it.each([
-    ["gpt-image", 0.05, 0.06],
+    ["gpt-image", 0.035, 0.045],
     ["nano-banana-pro", 0.15, 0.15],
-    ["nano-banana-2-1", 0.059, 0.061],
+    ["nano-banana-2-1", 0.07, 0.075],
     ["seedream-5-5", 0.03, 0.042],
     ["flux-2-pro", 0.045, 0.075],
     ["flux-3", 0.07, 0.07],

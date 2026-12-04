@@ -52,7 +52,8 @@ const FRAME: Readonly<Record<PictureShape, string>> = {
 };
 
 const PLACE_CHANGE_TEXT: Readonly<Record<PlaceChange, string>> = {
-  "other-angle": "Show the same place from a clearly different camera angle within it.",
+  "other-angle":
+    "Move the camera to another spot in the same place and turn it, so the view is clearly not the reference view: what is in the foreground, which wall is behind and the direction of the floor lines all differ. Every piece of furniture and every object stays where it is in the place.",
   morning: "Morning light, soft sunlight coming in.",
   sunset: "Warm orange light of sunset.",
   night: "Night time, the place lit by warm indoor lights.",

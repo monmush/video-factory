@@ -63,12 +63,14 @@ Asked by the owner 3 December: until then a Bối cảnh picture had to be made 
 
   | Model | Text endpoint | Edit endpoint | From text | With a reference | 9:16 / 1:1 / 16:9 |
   |---|---|---|---|---|---|
-  | GPT Image 2.6 (default, "Tự động") | `openai/gpt-image-2.6/sunburst/text-to-image` | `openai/gpt-image-2.6/sunburst/edit` | ~$0.05 | ~$0.06 | `portrait_16_9` / `square_hd` / `landscape_16_9`, quality high |
+  | GPT Image 2.6 (default, "Tự động") | `openai/gpt-image-2.6/sunburst/text-to-image` | `openai/gpt-image-2.6/sunburst/edit` | ~$0.035 | ~$0.045 | 864×1536 / 1152×1152 / 1536×864, quality high |
   | Nano Banana Pro | `fal-ai/nano-banana-pro` | `fal-ai/nano-banana-pro/edit` | $0.15 | $0.15 | `aspect_ratio`, 2K |
-  | Nano Banana 2.1 | `google/nano-banana-2.1` | `google/nano-banana-2.1/edit` | ~$0.059 | ~$0.061 | `aspect_ratio`, 2K |
+  | Nano Banana 2.1 | `google/nano-banana-2.1` | `google/nano-banana-2.1/edit` | ~$0.07 | ~$0.075 | `aspect_ratio`, 2K |
   | Seedream 5.5 | `bytedance/seedream/v5.5/text-to-image` | `bytedance/seedream/v5.5/edit` | $0.03 | $0.042 | 1152×2048 / 1536×1536 / 2048×1152 |
   | FLUX.2 Pro | `fal-ai/flux-2-pro` | `fal-ai/flux-2-pro/edit` | $0.045 | from $0.06 | 1088×1920 / 1440×1440 / 1920×1088 |
   | FLUX 3 | `blackforestlabs/flux-3/text-to-image` | `blackforestlabs/flux-3/edit-image` | $0.07 | $0.07 | `aspect_ratio`, 1.5k |
+
+  **Run live, 4 December 2026.** All six models, from text and from a reference, at 9:16, 1:1 and 16:9, for a place and a character: 36 pictures, every request accepted first time. Nano Banana Pro, Seedream 5.5, FLUX.2 Pro and FLUX 3 billed exactly the list price above. Two corrections came out of it. GPT Image's size presets (`portrait_16_9`, `landscape_16_9`) return only 608×1088, the smallest of the six, so the request now names the size; 864×1536 from text billed $0.033 (one call; the price with a reference and at the other two ratios is not measured). Nano Banana 2.1 billed $0.066 to $0.077, above the earlier estimate. Minh keeps GPT Image 2.6 as "Tự động". The video stills still use `portrait_16_9` (`src/shared/image-models.ts`) and were not changed here.
 
   How fal bills them: GPT Image 2.6 and Nano Banana 2.1 by tokens (unit price $1; the units per picture are an estimate, the same for every ratio, so their prices carry "~"); Nano Banana Pro flat per picture up to 2K; Seedream $0.03 per picture up to 2,601,123 pixels (every size above stays under it) plus $0.012 per input picture; FLUX.2 Pro $0.03 for the first megapixel of output plus $0.015 per further megapixel of output and input, each rounded up (`flux2ProBilledUnits`; all three sizes are 2 megapixels, and the price follows the reference's size); FLUX 3 flat per resolution tier. The ratio inputs were checked against fal's published schemas on 4 December 2026.
 - **Left out**: Nano Banana 2, GPT Image 2.5 and GPT Image 2 (superseded); GPT Image 2.6 Flare; Seedream 5.0 Pro; models built for lettering or design.

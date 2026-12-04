@@ -47,10 +47,10 @@ const flat =
 const byShape = (inputs: (shape: PictureShape) => Record<string, unknown>): ShapeInputs =>
   Object.fromEntries(PICTURE_SHAPES.map((shape) => [shape, inputs(shape)])) as ShapeInputs;
 
-const GPT_IMAGE_SIZE: Readonly<Record<PictureShape, string>> = {
-  "9:16": "portrait_16_9",
-  "1:1": "square_hd",
-  "16:9": "landscape_16_9",
+export const GPT_IMAGE_OUTPUT: Readonly<Record<PictureShape, PixelSize>> = {
+  "9:16": { width: 864, height: 1536 },
+  "1:1": { width: 1152, height: 1152 },
+  "16:9": { width: 1536, height: 864 },
 };
 
 export const FLUX_2_PRO_OUTPUT: Readonly<Record<PictureShape, PixelSize>> = {
@@ -73,7 +73,7 @@ export const PICTURE_MODELS: readonly PictureModel[] = [
     textEndpoint: "openai/gpt-image-2.6/sunburst/text-to-image",
     referenceEndpoint: "openai/gpt-image-2.6/sunburst/edit",
     shapes: byShape((shape) => ({
-      image_size: GPT_IMAGE_SIZE[shape],
+      image_size: GPT_IMAGE_OUTPUT[shape],
       background: "opaque",
       quality: "high",
       reasoning_effort: "medium",
