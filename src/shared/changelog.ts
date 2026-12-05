@@ -19,6 +19,7 @@ const RELEASES: Release[] = [
       "Video làm xong tốn ít dung lượng hơn. Chọn “Lưu trữ” cho cả phiên làm việc để máy trống thêm.",
       "Khung chat và màn hình “Mức sử dụng” cho biết bạn đang dùng tài khoản Claude nào.",
       "Phiên làm việc có dữ liệu bị thiếu vẫn mở và chat được, không còn báo lỗi.",
+      "Trên màn hình nhỏ, nút “Tạo video” luôn hiện, không còn bị khuất.",
     ],
   },
 ];

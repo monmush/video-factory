@@ -336,7 +336,7 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
   }).length;
 
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex flex-wrap items-center justify-end gap-2.5">
       {making > 1 && (
         <HoldButton
           tone="stop"

@@ -53,7 +53,7 @@ export function SessionLayout() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-1 px-4">
+      <div className="@container flex min-h-11 shrink-0 flex-wrap items-center gap-x-1 px-4">
         <nav aria-label="Tiến trình tạo video" className="flex items-center">
           <Link to="/sessions/$sessionId/scripts" params={{ sessionId }} className={tab}>
             <StepLabel
@@ -115,16 +115,17 @@ export function SessionLayout() {
             </span>
           )}
         </nav>
-        <span className="flex-1" />
-        {onStep("scripts") && (
-          <ScriptsToolbar
-            key={sessionId}
-            sessionId={sessionId}
-            approved={Boolean(session.approvedAt)}
-          />
-        )}
-        {onStep("staging") && <StagingToolbar key={sessionId} sessionId={sessionId} />}
-        {onStep("videos") && <VideosToolbar key={sessionId} sessionId={sessionId} />}
+        <div className="ml-auto min-w-0 py-1.5">
+          {onStep("scripts") && (
+            <ScriptsToolbar
+              key={sessionId}
+              sessionId={sessionId}
+              approved={Boolean(session.approvedAt)}
+            />
+          )}
+          {onStep("staging") && <StagingToolbar key={sessionId} sessionId={sessionId} />}
+          {onStep("videos") && <VideosToolbar key={sessionId} sessionId={sessionId} />}
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Outlet />
@@ -149,7 +150,7 @@ function StepLabel({
       <span className="grid size-[18px] place-items-center rounded-full border text-2xs tabular-nums">
         {done ? <Check aria-label="Xong" className="size-3" /> : number}
       </span>
-      {name}
+      <span className="@max-3xl:[:not(.active)>&]:sr-only">{name}</span>
       {count && <span className="text-muted-foreground tabular-nums">{count}</span>}
     </>
   );
@@ -181,7 +182,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
     });
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       {scripts.length > 0 && <LayoutToggle sessionId={sessionId} layout={layout} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
       {toStage.length > 0 || writing ? (
