@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
+import { useClaudeAccount } from "@/lib/text-ai";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
@@ -111,6 +112,7 @@ function Checking() {
 }
 
 function BalancesBody({ data, onNavigate }: { data: Balances; onNavigate: () => void }) {
+  const [account] = useClaudeAccount();
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
       <div className="mx-auto flex w-full max-w-xl flex-col gap-8">
@@ -126,7 +128,7 @@ function BalancesBody({ data, onNavigate }: { data: Balances; onNavigate: () => 
           </Status>
         </Section>
 
-        <Section title="Claude">
+        <Section title="Claude" aside={account}>
           {data.claude ? (
             <>
               {data.claude.session && (
@@ -216,10 +218,29 @@ function Card({ className, children }: { className?: string; children: ReactNode
   return <div className={cn("rounded-xl border px-5 py-4", className)}>{children}</div>;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  aside,
+  children,
+}: {
+  title: string;
+  aside?: string | null;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-3">
-      <h3 className="font-semibold">{title}</h3>
+      <div className="flex items-baseline justify-between gap-4">
+        <h3 className="font-semibold">{title}</h3>
+        {aside && (
+          <span
+            className="min-w-0 truncate text-muted-foreground text-sm"
+            title={aside}
+            data-selectable
+          >
+            {aside}
+          </span>
+        )}
+      </div>
       {children}
     </section>
   );
