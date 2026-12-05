@@ -305,8 +305,8 @@ function NavRail({
       <button
         type="button"
         className={cn(railItem, "relative")}
-        aria-label={unseenChanges ? "Có gì mới (chưa xem)" : "Có gì mới"}
-        title="Có gì mới"
+        aria-label={unseenChanges ? "Tính năng mới (chưa xem)" : "Tính năng mới"}
+        title="Tính năng mới"
         onClick={onChangelog}
       >
         <Megaphone />

@@ -1,5 +1,5 @@
-import { newestReleaseDate, releasesNewestFirst } from "@shared/changelog";
-import { useCallback, useState } from "react";
+import { newestReleaseDate, nextBuildChanges, releasesNewestFirst } from "@shared/changelog";
+import { type ReactNode, useCallback, useState } from "react";
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 
 const SEEN_KEY = "hyan:changelog-seen";
@@ -32,6 +32,19 @@ const dayText = new Intl.DateTimeFormat("vi-VN", {
   timeZone: "UTC",
 });
 
+function ChangeList({ changes, children }: { changes: string[]; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="flex items-baseline gap-2">{children}</h3>
+      <ul className="flex list-disc flex-col gap-1.5 pl-5">
+        {changes.map((change) => (
+          <li key={change}>{change}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ChangelogDialog({
   open,
   onOpenChange,
@@ -43,18 +56,21 @@ export function ChangelogDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>Có gì mới</DialogTitle>
+          <DialogTitle>Tính năng mới</DialogTitle>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-6 overflow-y-auto px-5 py-4">
+          {nextBuildChanges.length > 0 && (
+            <ChangeList changes={nextBuildChanges}>
+              <span className="font-medium">Bản tiếp theo</span>
+            </ChangeList>
+          )}
           {releasesNewestFirst.map((release) => (
-            <section key={release.date} className="flex flex-col gap-2">
-              <h3 className="text-muted-foreground">{dayText.format(new Date(release.date))}</h3>
-              <ul className="flex list-disc flex-col gap-1.5 pl-5">
-                {release.changes.map((change) => (
-                  <li key={change}>{change}</li>
-                ))}
-              </ul>
-            </section>
+            <ChangeList key={release.version} changes={release.changes}>
+              <span className="font-medium tabular-nums">Bản {release.version}</span>
+              <span className="text-muted-foreground">
+                {dayText.format(new Date(release.date))}
+              </span>
+            </ChangeList>
           ))}
         </div>
       </DialogPopup>

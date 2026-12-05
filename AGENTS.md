@@ -23,7 +23,8 @@ Work is tracked in `local/TODO.md` (a private local file). Read it at the start 
 - Every paid fal call goes through `falCall` (`src/main/fal.ts`); provider clients refuse to exist in fixture mode.
 - Renderer code never imports Node or Electron. Add a channel to `src/shared/ipc.ts`, handle it in `src/main/ipc.ts`; the preload allow-list comes from the same file.
 - Use the semantic tokens in `src/renderer/src/styles.css` and the `components/ui` primitives; port further primitives from `references/t3code/` rather than restyling ad hoc. UI copy is Vietnamese.
-- A change an operator can see or feel gets one line in `src/shared/changelog.ts` (shown under the "Có gì mới" icon): Vietnamese, one short plain sentence, no technical or provider words. Add it to the newest entry until a build goes out to users; after that start a new entry dated with the next build.
+- A change an operator can see or feel gets one line in `nextBuildChanges` in `src/shared/changelog.ts` (shown under the "Tính năng mới" icon): Vietnamese, one short plain sentence, no technical or provider words. Never add a line to an entry that already has a version; that build has gone out.
+- A build for users is a version. When Minh asks for a new build for users: raise `version` in `package.json` (the middle number, `0.2.0` to `0.3.0`; the last number when the build only fixes things), move the `nextBuildChanges` lines into a new entry with that version and today's date, run `pnpm check`, commit as "Release <version>", tag `v<version>`, then `pnpm package:mac`. The DMGs land in `dist/`. Builds made only to try something keep the current version and get no entry.
 - `<Placeholder` marks reserved screen regions still to build. Interaction references: `local/prototypes/` and the not-yet-built video-stage concepts listed in `local/TODO.md`.
 - Never make a paid fal/ElevenLabs call without Minh's explicit approval of model, scope and estimate.
 

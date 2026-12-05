@@ -1,11 +1,19 @@
 export interface Release {
   date: string;
+  version: string;
   changes: string[];
 }
+
+export const nextBuildChanges: string[] = [
+  "Khung chat và màn hình “Mức sử dụng” cho biết bạn đang dùng tài khoản Claude nào.",
+  "Phiên làm việc có dữ liệu bị thiếu vẫn mở và chat được, không còn báo lỗi.",
+  "Trên màn hình nhỏ, nút “Tạo video” luôn hiện, không còn bị khuất.",
+];
 
 const RELEASES: Release[] = [
   {
     date: "2026-12-04",
+    version: "0.2.0",
     changes: [
       "Một phiên làm việc giờ làm nhiều video cùng lúc, tuy nhiên vẫn ưu tiên video đầu tiên xong trước.",
       "Máy Mac không tự ngủ khi đang làm video, bạn cứ để máy chạy hết cả phiên làm việc.",
@@ -17,9 +25,6 @@ const RELEASES: Release[] = [
       "Nhân vật: chọn mô hình giọng đọc, sửa câu nghe thử và lưu nhiều phiên bản giọng.",
       "Bối cảnh: dùng AI tạo ảnh từ mô tả hoặc ảnh mẫu.",
       "Video làm xong tốn ít dung lượng hơn. Chọn “Lưu trữ” cho cả phiên làm việc để máy trống thêm.",
-      "Khung chat và màn hình “Mức sử dụng” cho biết bạn đang dùng tài khoản Claude nào.",
-      "Phiên làm việc có dữ liệu bị thiếu vẫn mở và chat được, không còn báo lỗi.",
-      "Trên màn hình nhỏ, nút “Tạo video” luôn hiện, không còn bị khuất.",
     ],
   },
 ];
@@ -29,3 +34,5 @@ export const releasesNewestFirst: Release[] = [...RELEASES].sort((a, b) =>
 );
 
 export const newestReleaseDate: string | undefined = releasesNewestFirst[0]?.date;
+
+export const newestReleaseVersion: string | undefined = releasesNewestFirst[0]?.version;
