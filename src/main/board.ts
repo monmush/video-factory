@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BrowserWindow } from "electron";
 import { scriptEvents } from "../shared/activity";
-import { boardOrder, clearMarks } from "../shared/board";
+import { boardFromFile, boardOrder, clearMarks } from "../shared/board";
 import {
   type Board,
   type ChatMessage,
@@ -109,9 +109,9 @@ async function read(sessionId: string): Promise<Board> {
   const { session } = await findSession(sessionId);
   let board: Board;
   try {
-    board = JSON.parse(
-      await readFile(join(mediaDir(session.seriesId, session.id), FILE), "utf8"),
-    ) as Board;
+    board = boardFromFile(
+      JSON.parse(await readFile(join(mediaDir(session.seriesId, session.id), FILE), "utf8")),
+    );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     board = {

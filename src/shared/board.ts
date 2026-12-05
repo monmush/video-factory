@@ -1,5 +1,20 @@
 import { withoutCues } from "./cues";
-import type { Board, Script, ScriptLine } from "./ipc";
+import type { Board, ChatMessage, Script, ScriptLine } from "./ipc";
+
+type StoredBoard = Partial<Record<keyof Board, unknown>>;
+
+const isRecord = (value: unknown): value is StoredBoard =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function boardFromFile(stored: unknown): Board {
+  const fields = isRecord(stored) ? stored : {};
+  return {
+    ...(fields as Partial<Board>),
+    version: 1,
+    scripts: Array.isArray(fields.scripts) ? (fields.scripts as Script[]) : [],
+    messages: Array.isArray(fields.messages) ? (fields.messages as ChatMessage[]) : [],
+  };
+}
 
 export function boardOrder(scripts: Script[]): Script[] {
   const live = scripts.filter((s) => !s.deletedAt);
