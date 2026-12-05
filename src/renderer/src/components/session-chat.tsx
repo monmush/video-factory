@@ -41,6 +41,7 @@ import { useChatInfo, useChatLive } from "@/lib/chat";
 import { useDraft } from "@/lib/drafts";
 import { errorMessage } from "@/lib/errors";
 import { withOccurrenceKeys } from "@/lib/occurrence-keys";
+import { useClaudeAccount } from "@/lib/text-ai";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
@@ -50,7 +51,7 @@ import { Composer } from "./composer";
 import { PickerList, usePicker, useProductMention } from "./mention-picker";
 import { Button } from "./ui/button";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 
 const isSetupFailure = (kind: ChatError["kind"] | undefined) =>
   kind === "signed-out" || kind === "not-installed";
@@ -477,9 +478,10 @@ function ModelPicker({
       .invoke("chat:set-model", { sessionId, choice })
       .then(() => onChosen(choice))
       .catch((e) => onError(errorMessage(e)));
+  const [account, refreshAccount] = useClaudeAccount();
 
   return (
-    <Menu>
+    <Menu onOpenChange={(open) => open && refreshAccount()}>
       <MenuTrigger
         render={<Button variant="ghost-muted" size="xs" className="max-w-full" title="Mô hình" />}
       >
@@ -514,6 +516,17 @@ function ModelPicker({
                 {EFFORT_LABEL[effort]}
               </MenuItem>
             ))}
+          </>
+        )}
+        {account && (
+          <>
+            <MenuSeparator />
+            <div
+              className="max-w-60 truncate px-2.5 py-1 text-muted-foreground text-xs"
+              title={account}
+            >
+              {account}
+            </div>
           </>
         )}
       </MenuPopup>

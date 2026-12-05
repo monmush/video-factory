@@ -17,6 +17,7 @@ const RELEASES: Release[] = [
       "Nhân vật: chọn mô hình giọng đọc, sửa câu nghe thử và lưu nhiều phiên bản giọng.",
       "Bối cảnh: dùng AI tạo ảnh từ mô tả hoặc ảnh mẫu.",
       "Video làm xong tốn ít dung lượng hơn. Chọn “Lưu trữ” cho cả phiên làm việc để máy trống thêm.",
+      "Khung chat cho biết bạn đang dùng tài khoản Claude nào, ngay trong menu chọn mô hình.",
     ],
   },
 ];

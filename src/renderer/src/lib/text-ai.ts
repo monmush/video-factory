@@ -1,30 +1,48 @@
-import { useEffect, useState } from "react";
+import type { AiStatus } from "@shared/ipc";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
-let lastKnownPaid = true;
+let lastKnown: AiStatus | null = null;
 
-const readPaid = (): Promise<boolean> =>
+const refreshStatus = (): Promise<AiStatus | null> =>
   api.invoke("ai:status").then(
-    (status) => status.textProvider !== "claude-code",
-    () => true,
+    (status) => {
+      lastKnown = status;
+      return status;
+    },
+    () => {
+      lastKnown = null;
+      return null;
+    },
   );
 
-const refreshPaid = (): Promise<boolean> =>
-  readPaid().then((paid) => {
-    lastKnownPaid = paid;
-    return paid;
-  });
+void refreshStatus();
 
-void refreshPaid();
+const paidOf = (status: AiStatus | null): boolean => status?.textProvider !== "claude-code";
+const accountOf = (status: AiStatus | null): string | null => status?.claudeCode.account ?? null;
+
+function useAiStatus(): [AiStatus | null, () => void] {
+  const [status, setStatus] = useState(lastKnown);
+  const mounted = useRef(true);
+  const refresh = useCallback(() => {
+    void refreshStatus().then((now) => mounted.current && setStatus(now));
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    refresh();
+    return () => {
+      mounted.current = false;
+    };
+  }, [refresh]);
+  return [status, refresh];
+}
 
 export function usePaidTextAi(): boolean {
-  const [paid, setPaid] = useState(lastKnownPaid);
-  useEffect(() => {
-    let live = true;
-    void refreshPaid().then((now) => live && setPaid(now));
-    return () => {
-      live = false;
-    };
-  }, []);
-  return paid;
+  const [status] = useAiStatus();
+  return paidOf(status);
+}
+
+export function useClaudeAccount(): [string | null, () => void] {
+  const [status, refresh] = useAiStatus();
+  return [accountOf(status), refresh];
 }
