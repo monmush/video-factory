@@ -60,10 +60,16 @@ const failed = (text: string): OutsideResult => ({
   isError: true,
 });
 
+function fieldProblem(issue: z.core.$ZodIssue): string {
+  const field = issue.path.map(String).join(".");
+  if (issue.code === "too_big" && issue.origin === "string") {
+    return `${field} dài quá ${issue.maximum} ký tự`;
+  }
+  return field;
+}
+
 function invalidArguments(error: z.ZodError): string {
-  const fields = [
-    ...new Set(error.issues.map((issue) => issue.path.map(String).join(".")).filter(Boolean)),
-  ];
+  const fields = [...new Set(error.issues.map(fieldProblem).filter(Boolean))];
   return fields.length
     ? `Tham số chưa đúng: ${fields.join(", ")}. Xem lại mô tả của công cụ.`
     : "Tham số chưa đúng. Xem lại mô tả của công cụ.";

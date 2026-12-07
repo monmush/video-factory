@@ -453,35 +453,40 @@ function EditSeriesForm({ series, onDone }: { series: Series; onDone: () => void
   const [lines, setLines] = useState(() => guideTexts(startGuide));
   const [productMention, setProductMention] = useState(startGuide.productMention);
   const [targetSec, setTargetSec] = useState(startGuide.targetSec);
-  const [assets, setAssets] = useState<SeriesAssetIds>({
-    characterIds: series.characterIds ?? [],
-    productIds: series.productIds ?? [],
-    environmentIds: series.environmentIds ?? [],
-  });
-  const [models, setModels] = useState<SeriesModels>(series.models ?? {});
+  const [start] = useState(() => ({
+    name: series.name,
+    assets: {
+      characterIds: series.characterIds ?? [],
+      productIds: series.productIds ?? [],
+      environmentIds: series.environmentIds ?? [],
+    },
+    models: series.models ?? {},
+  }));
+  const [assets, setAssets] = useState<SeriesAssetIds>(start.assets);
+  const [models, setModels] = useState<SeriesModels>(start.models);
   const [bookends, setBookends] = useState(unchangedBookends);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
 
   const save = async () => {
-    const start = guideTexts(startGuide);
+    const startLines = guideTexts(startGuide);
     const changedBookends = bookendChanges(bookends);
     try {
       await api.invoke("series:update", {
         id: series.id,
-        name,
+        ...(name !== start.name ? { name } : {}),
         guide: {
           lines: Object.fromEntries(
             GUIDE_SLOTS.flatMap((slot) =>
-              lines[slot] === start[slot] ? [] : [[slot, lines[slot]]],
+              lines[slot] === startLines[slot] ? [] : [[slot, lines[slot]]],
             ),
           ),
           ...(productMention !== startGuide.productMention ? { productMention } : {}),
           ...(targetSec !== startGuide.targetSec ? { targetSec } : {}),
           confirm: true,
         },
-        ...assets,
-        models,
+        ...changedAssets(start.assets, assets),
+        ...(sameModels(start.models, models) ? {} : { models }),
         ...(changedBookends ? { bookends: changedBookends } : {}),
       });
       await refreshWorkspace();
@@ -575,6 +580,20 @@ function EditSeriesForm({ series, onDone }: { series: Series; onDone: () => void
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
+const sameModels = (a: SeriesModels, b: SeriesModels) =>
+  JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+
+function changedAssets(start: SeriesAssetIds, assets: SeriesAssetIds): Partial<SeriesAssetIds> {
+  return Object.fromEntries(
+    (Object.keys(assets) as (keyof SeriesAssetIds)[]).flatMap((field) =>
+      sameIds(start[field], assets[field]) ? [] : [[field, assets[field]]],
+    ),
   );
 }
 

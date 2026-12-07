@@ -107,13 +107,24 @@ function assetIds(ws: Workspace, ids: string[], kind: AssetKind): string[] {
   return [...new Set(ids)].filter((id) => ws.assets.some((a) => a.id === id && a.kind === kind));
 }
 
-export function createSeries(input: SeriesInput): Promise<Series> {
+export interface NewSeriesDirection {
+  edit: GuideEdit;
+  castMentioned?: number;
+}
+
+function directionGuide(direction: NewSeriesDirection): SeriesGuide {
+  const guide = editGuide(guideFromText(""), direction.edit);
+  return direction.castMentioned ? { ...guide, castMentioned: direction.castMentioned } : guide;
+}
+
+export function createSeries(input: SeriesInput, direction?: NewSeriesDirection): Promise<Series> {
   return mutate(async (ws) => {
     const guidance = input.guidance.trim();
     const series: Series = {
       id: randomUUID(),
       name: input.name.trim() || nameFrom(guidance) || "Series mới",
       guidance,
+      ...(direction ? { guide: directionGuide(direction) } : {}),
       characterIds: assetIds(ws, input.characterIds, "character"),
       productIds: assetIds(ws, input.productIds, "product"),
       environmentIds: assetIds(ws, input.environmentIds ?? [], "environment"),
@@ -150,10 +161,20 @@ export function addSeriesProducts(seriesId: string, productIds: readonly string[
   });
 }
 
-export function updateSeries(input: SeriesUpdate): Promise<Series> {
+export type SeriesChange = Omit<SeriesUpdate, "id" | "bookends">;
+
+export function updateSeries({ id, ...change }: Omit<SeriesUpdate, "bookends">): Promise<Series> {
+  return changeSeries(id, () => change);
+}
+
+export function changeSeries(
+  id: string,
+  derive: (current: Readonly<Series>, ws: Readonly<Workspace>) => SeriesChange,
+): Promise<Series> {
   return mutate((ws) => {
-    const series = ws.series.find((s) => s.id === input.id);
-    if (!series) throw new Error(`Series not found: ${input.id}`);
+    const series = ws.series.find((s) => s.id === id);
+    if (!series) throw new Error(`Series not found: ${id}`);
+    const input = derive(structuredClone(series), ws);
     if (input.name !== undefined) series.name = input.name.trim() || series.name;
     if (input.guidance !== undefined) series.guidance = input.guidance.trim();
     if (input.guide) applyGuideEdit(series, input.guide);
@@ -333,7 +354,11 @@ export function approveSession(sessionId: string, scriptIds: string[]): Promise<
   });
 }
 
-export function createSession(input: { seriesId: string; request?: string }): Promise<Session> {
+export function createSession(input: {
+  seriesId: string;
+  request?: string;
+  name?: string;
+}): Promise<Session> {
   return mutate(async (ws) => {
     const series = ws.series.find((s) => s.id === input.seriesId);
     if (!series) {
@@ -346,7 +371,7 @@ export function createSession(input: { seriesId: string; request?: string }): Pr
     const session: Session = {
       id: randomUUID(),
       seriesId: input.seriesId,
-      name: sameDay ? `${base} · ${sameDay + 1}` : base,
+      name: input.name?.trim() || (sameDay ? `${base} · ${sameDay + 1}` : base),
       ...(input.request?.trim() ? { request: input.request.trim() } : {}),
       approvedAt: null,
       createdAt: now(),

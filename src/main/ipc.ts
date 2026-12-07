@@ -1,6 +1,5 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
-import type { ActivityEvent } from "../shared/activity";
 import { anotherTakeModels } from "../shared/copy-job";
 import { DATA_COPY_EXTENSION } from "../shared/data-copy";
 import {
@@ -11,13 +10,11 @@ import {
   MAX_IMPORT_PHOTOS,
   mediaUrl,
   type PictureAsk,
-  type Series,
   type VoiceMakeAsk,
   type VoiceSampleAsk,
 } from "../shared/ipc";
 import { isPictureModelId, isPictureShape } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
-import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { usageData } from "../shared/usage-stats";
 import { isRoleModelId } from "../shared/video-models";
 import {
@@ -28,7 +25,7 @@ import {
 } from "../shared/voice-models";
 import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
-import { appAbout, installId, record, recordDerived } from "./activity";
+import { appAbout, installId, record } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
 import { connectClaude } from "./agent/claude-bundle";
 import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./assets";
@@ -81,6 +78,7 @@ import {
 import { productKeyStatus, saveKey } from "./providers";
 import { childPath } from "./safe-path";
 import { chooseSaveFolder, rememberedSaveFolder } from "./save-folder";
+import { saveNewSeries, saveSeriesChange, startSession } from "./series-actions";
 import { draftGuide } from "./series-guide";
 import { readSettings, writeSettings } from "./settings";
 import { exportSetup, importSetup, SETUP_EXTENSION } from "./setup-file";
@@ -88,8 +86,7 @@ import { storageUsage } from "./storage";
 import {
   answerSeriesQuestion,
   approveSession,
-  createSeries,
-  createSession,
+  changeSeries,
   deleteSeries,
   deleteSession,
   getWorkspace,
@@ -97,7 +94,6 @@ import {
   removeNote,
   restoreArchivedSession,
   updateNote,
-  updateSeries,
   updateSession,
 } from "./store";
 import * as video from "./video/runner";
@@ -147,20 +143,6 @@ function progressSender(action: DataCopyProgress["action"]): CopyProgress {
     }
   };
 }
-
-const seriesSaved = (series: Series, created: boolean): ActivityEvent => ({
-  name: "series-saved",
-  created,
-  seriesId: series.id,
-  seriesName: series.name,
-  guidance: series.guidance,
-  direction: directionText(series),
-  targetSec: seriesTargetSec(series),
-  ...(series.models ? { models: series.models } : {}),
-  characters: series.characterIds.length,
-  products: series.productIds.length,
-  places: series.environmentIds.length,
-});
 
 export function registerIpc() {
   handle("app:info", () => ({
@@ -256,23 +238,13 @@ export function registerIpc() {
   });
 
   handle("workspace:get", getWorkspace);
-  handle("series:create", async (input) => {
-    const series = await createSeries(input);
-    recordDerived(() => [seriesSaved(series, true)]);
-    void draftGuide(series.id).catch((e) => console.warn("[series] draft failed:", e.message));
-    return series;
-  });
+  handle("series:create", (input) => saveNewSeries(input));
   handle("series:draft-guide", draftGuide);
   handle("series:pick-bookend", pickBookend);
   handle("series:answer-guide", answerSeriesQuestion);
-  handle("series:update", async ({ bookends, ...input }) => {
-    if (bookends) await saveSeriesBookends(input.id, bookends);
-    const series = await updateSeries(input);
-    recordDerived(() => [seriesSaved(series, false)]);
-    if (input.models !== undefined) {
-      void video.followModels(series.id).catch((e) => console.warn("[video] models:", e.message));
-    }
-    return series;
+  handle("series:update", async ({ bookends, id, ...change }) => {
+    if (bookends) await saveSeriesBookends(id, bookends);
+    return saveSeriesChange(id, () => change);
   });
   handle("notes:update", ({ id, text }) => updateNote(id, text));
   handle("notes:remove", removeNote);
@@ -290,18 +262,7 @@ export function registerIpc() {
     await video.abandonSessions(sessions.map((s) => s.sessionId));
     return deleteSeries(id);
   });
-  handle("session:create", async (input) => {
-    const session = await createSession(input);
-    record({
-      name: "session-created",
-      sessionId: session.id,
-      seriesId: session.seriesId,
-      sessionName: session.name,
-      request: session.request ?? "",
-    });
-    if (session.request) await chat.startFromRequest(session.id);
-    return session;
-  });
+  handle("session:create", (input) => startSession(input));
   handle("session:update", async (input) => {
     if (input.archived === true && (await video.makingVideosIn(input.id))) {
       throw new Error("Đang tạo video, chưa lưu trữ được.");
@@ -404,7 +365,9 @@ export function registerIpc() {
     const { ws, session } = await board.findSession(sessionId);
     const series = ws.series.find((s) => s.id === session.seriesId);
     if (series && !series.characterIds.includes(characterId)) {
-      await updateSeries({ id: series.id, characterIds: [...series.characterIds, characterId] });
+      await changeSeries(series.id, (current) => ({
+        characterIds: [...new Set([...current.characterIds, characterId])],
+      }));
     }
     return null;
   });

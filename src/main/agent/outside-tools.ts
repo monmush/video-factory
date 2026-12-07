@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nativeImage } from "electron";
 import { z } from "zod";
-import type { Asset, AssetKind, Series, Workspace } from "../../shared/ipc";
+import {
+  type Asset,
+  type AssetKind,
+  SERIES_ASSET_FIELD,
+  type Series,
+  type Workspace,
+} from "../../shared/ipc";
 import {
   AUTO_LABEL,
   KIND_LABEL,
@@ -12,10 +18,19 @@ import {
 } from "../../shared/models";
 import { NOTE_AREA_LABEL, type Note } from "../../shared/notes";
 import {
-  directionText,
   effectiveMention,
+  GUIDE_LINE_MAX,
+  GUIDE_SLOT_LABEL,
+  GUIDE_SLOTS,
+  type GuideEdit,
+  type GuideSlot,
+  guideFromText,
+  missingCast,
   PRODUCT_MENTION_LABEL,
+  PRODUCT_MENTIONS,
+  type SeriesGuide,
   seriesTargetSec,
+  summaryLine,
 } from "../../shared/series-guide";
 import { sessionSteps } from "../../shared/session-steps";
 import { frameFor } from "../../shared/video-job";
@@ -23,9 +38,11 @@ import * as board from "../board";
 import { assetDir, videoFile } from "../media";
 import { materialDir, mediaDir } from "../paths";
 import { childPathOrNull } from "../safe-path";
+import { saveNewSeries, saveSeriesChange, startSession } from "../series-actions";
 import { getWorkspace } from "../store";
 import * as video from "../video/runner";
 import type { ToolTerms } from "./outside-policy";
+import { withItems } from "./series-items";
 
 export type OutsideResult =
   | { kind: "text"; text: string }
@@ -35,7 +52,8 @@ export interface OutsideTool extends ToolTerms {
   name: string;
   description: string;
   shape: z.ZodRawShape;
-  readOnly: true;
+  readOnly?: true;
+  destructive?: true;
   execute(args: unknown): Promise<OutsideResult>;
 }
 
@@ -43,6 +61,7 @@ interface OutsideToolDef<S extends z.ZodRawShape> {
   name: string;
   description: string;
   shape: S;
+  changes?: "adds" | "replaces";
   run(args: z.infer<z.ZodObject<S>>): Promise<string | OutsideResult>;
 }
 
@@ -52,7 +71,8 @@ const define = <S extends z.ZodRawShape>(def: OutsideToolDef<S>): OutsideTool =>
   shape: def.shape,
   cost: "free",
   reach: "outside",
-  readOnly: true,
+  ...(def.changes ? {} : { readOnly: true as const }),
+  ...(def.changes === "replaces" ? { destructive: true as const } : {}),
   async execute(args) {
     const parsed = z.object(def.shape).safeParse(args ?? {});
     if (!parsed.success) throw new Error("Tham số không hợp lệ");
@@ -89,6 +109,165 @@ function assetArg(ws: Workspace, ref: string): Asset {
 }
 
 const assetLine = (a: Asset) => `- ${a.name} (@${a.handle}, id ${a.id})`;
+
+const SLOT_TEXT = z.string().max(GUIDE_LINE_MAX);
+
+const DIRECTION = z
+  .object({
+    people: SLOT_TEXT.optional(),
+    story: SLOT_TEXT.optional(),
+    tone: SLOT_TEXT.optional(),
+    closing: SLOT_TEXT.optional(),
+    look: SLOT_TEXT.optional(),
+    never: SLOT_TEXT.optional(),
+    other: SLOT_TEXT.optional(),
+  })
+  .describe(
+    `Các mục định hướng, mỗi mục là toàn bộ nội dung của mục đó (tối đa ${GUIDE_LINE_MAX} ký tự): people (từng nhân vật là ai, tính cách, cách nói, xưng hô với nhau; không tả ngoại hình), story (mỗi video kể chuyện gì, theo trình tự nào), tone (giọng điệu, câu thoại mẫu chép nguyên văn), closing (câu kết lặp lại ở mọi video), look (hình ảnh và nhịp dựng), never (điều không được làm), other (yêu cầu khác)`,
+  );
+
+const PRODUCT_MENTION_ARG = z
+  .enum(PRODUCT_MENTIONS)
+  .describe(
+    "Cách nhắc sản phẩm: none (không nhắc), natural (nhắc tự nhiên), closing (giới thiệu cuối video)",
+  );
+
+const TARGET_SECONDS_ARG = z
+  .number()
+  .int()
+  .min(10)
+  .max(180)
+  .describe("Độ dài mặc định của video (giây)");
+
+const NAME_ARG = z.string().trim().min(1).max(200);
+
+const ITEMS_ARG = (what: string) =>
+  z.array(z.string().min(1)).max(20).describe(`${what}: id, @handle hoặc tên từ list_library`);
+
+function libraryItems(ws: Workspace, refs: readonly string[], kind?: AssetKind): Asset[] {
+  const found = new Map<string, Asset>();
+  for (const ref of refs) {
+    const asset = assetArg(ws, ref);
+    if (kind && asset.kind !== kind) {
+      throw new Error(`${asset.name} là ${KIND_NAME[asset.kind]}, không phải ${KIND_NAME[kind]}.`);
+    }
+    found.set(asset.id, asset);
+  }
+  return [...found.values()];
+}
+
+function guideEdit(
+  direction: Partial<Record<GuideSlot, string>> | undefined,
+  productMention: SeriesGuide["productMention"] | undefined,
+  targetSec: number | undefined,
+): GuideEdit | null {
+  const lines = Object.fromEntries(
+    Object.entries(direction ?? {}).filter(([, text]) => text !== undefined),
+  ) as Partial<Record<GuideSlot, string>>;
+  const edit: GuideEdit = {
+    ...(Object.keys(lines).length ? { lines } : {}),
+    ...(productMention ? { productMention } : {}),
+    ...(targetSec ? { targetSec } : {}),
+  };
+  return Object.keys(edit).length ? edit : null;
+}
+
+const guideOf = (series: Series) => series.guide ?? guideFromText(series.guidance);
+
+const namesOf = (ws: Workspace, ids: readonly string[]) =>
+  ids.map((id) => ws.assets.find((a) => a.id === id)?.name ?? "?").join(", ") || "(không có)";
+
+function directionLines(series: Series): string {
+  if (!series.guide) return series.guidance.trim() || "(chưa có)";
+  const lines = GUIDE_SLOTS.flatMap((slot) => {
+    const text = series.guide?.lines[slot]?.text.trim();
+    return text ? [`- ${slot} (${GUIDE_SLOT_LABEL[slot]}): ${text}`] : [];
+  });
+  return lines.join("\n") || "(chưa có)";
+}
+
+function leftInApp(ws: Workspace, series: Series): string[] {
+  const left: string[] = [];
+  if (series.guide && !series.guide.confirmedAt) {
+    left.push("Người dùng xem định hướng trên trang series rồi bấm “Đúng rồi”.");
+  }
+  const missing = missingCast(series.guide, series.characterIds.length);
+  if (missing) {
+    left.push(
+      `Định hướng có ${series.guide?.castMentioned} nhân vật, series mới chọn ${series.characterIds.length}: người dùng tạo ${missing} nhân vật còn thiếu trong Thư viện rồi chọn ở Sửa series.`,
+    );
+  }
+  const chosen = [...series.characterIds, ...series.productIds];
+  for (const asset of ws.assets.filter((a) => chosen.includes(a.id) && !a.images.length)) {
+    left.push(`${asset.name} chưa có ảnh: người dùng thêm ảnh trong Thư viện.`);
+  }
+  return left;
+}
+
+async function seriesText(seriesId: string): Promise<string> {
+  const ws = await getWorkspace();
+  const series = seriesArg(ws, seriesId);
+  const pick = (ids: string[]) => ws.assets.filter((a) => ids.includes(a.id));
+  const characters = pick(series.characterIds).map(
+    (a) => `${assetLine(a)}${a.voice ? `\n  Giọng: ${a.voice}` : ""}`,
+  );
+  const products = pick(series.productIds).map(assetLine);
+  const places = pick(series.environmentIds).map(assetLine);
+  const notes = notesText(series.notes);
+  const bookends = [series.bookends?.intro && "intro", series.bookends?.outro && "outro"].filter(
+    Boolean,
+  );
+  const left = leftInApp(ws, series);
+  return [
+    `Series ${series.name} (id ${series.id})`,
+    `Định hướng${series.guide && !series.guide.confirmedAt ? " (chờ người dùng xác nhận)" : ""}:\n${directionLines(series)}`,
+    `Độ dài mặc định: ${seriesTargetSec(series)} giây`,
+    `Cách nhắc sản phẩm: ${PRODUCT_MENTION_LABEL[effectiveMention(series.guide, series.productIds.length)]}`,
+    `Nhân vật:\n${characters.join("\n") || "(chưa có)"}`,
+    `Sản phẩm:\n${products.join("\n") || "(chưa có)"}`,
+    `Bối cảnh:\n${places.join("\n") || "(chưa có)"}`,
+    `Mô hình:\n${modelsText(series)}`,
+    bookends.length ? `Có ${bookends.join(" và ")} (chỉ đặt được trong M5 Studio).` : "",
+    notes ? `Ghi nhớ của series:\n${notes}` : "",
+    left.length ? `Còn làm trong M5 Studio:\n${left.map((l) => `- ${l}`).join("\n")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function changeLines(ws: Workspace, before: Series, after: Series): string[] {
+  const lines: string[] = [];
+  if (before.name !== after.name) lines.push(`Tên: trước "${before.name}"`);
+  const was = guideOf(before);
+  const now = guideOf(after);
+  for (const slot of GUIDE_SLOTS) {
+    const old = was.lines[slot]?.text ?? "";
+    if (old !== (now.lines[slot]?.text ?? "")) {
+      lines.push(`Định hướng ${slot}: trước ${old ? `"${old}"` : "(trống)"}`);
+    }
+  }
+  if (was.productMention !== now.productMention) {
+    lines.push(`Cách nhắc sản phẩm: trước ${was.productMention}`);
+  }
+  if (was.targetSec !== now.targetSec) lines.push(`Độ dài: trước ${was.targetSec} giây`);
+  for (const [kind, field] of Object.entries(SERIES_ASSET_FIELD) as [
+    AssetKind,
+    "characterIds" | "productIds" | "environmentIds",
+  ][]) {
+    if (before[field].join() !== after[field].join()) {
+      lines.push(
+        `${KIND_TITLE[kind]}: trước ${namesOf(ws, before[field])}; nay ${namesOf(ws, after[field])}`,
+      );
+    }
+  }
+  return lines;
+}
+
+const KIND_TITLE: Record<AssetKind, string> = {
+  character: "Nhân vật",
+  product: "Sản phẩm",
+  environment: "Bối cảnh",
+};
 
 const notesText = (notes: Note[] | undefined) =>
   notes?.length ? notes.map((n) => `- (${NOTE_AREA_LABEL[n.area]}) ${n.text}`).join("\n") : "";
@@ -150,7 +329,8 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       return ws.series
         .map((s) => {
           const sessions = ws.sessions.filter((x) => x.seriesId === s.id && !x.archivedAt).length;
-          return `- ${s.name} (id ${s.id}): ${sessions} phiên làm việc`;
+          const direction = summaryLine(s);
+          return `- ${s.name} (id ${s.id}): ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
         })
         .join("\n");
     },
@@ -159,31 +339,112 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "read_series",
     description:
-      "Đọc đầy đủ một series như người dùng thấy: định hướng, độ dài mặc định, cách nhắc sản phẩm, nhân vật (kèm giọng), sản phẩm, bối cảnh, mô hình đã chọn và ghi nhớ của series. series là id hoặc tên.",
+      "Đọc đầy đủ một series như người dùng thấy: định hướng theo từng mục (people, story, tone, closing, look, never, other), độ dài mặc định, cách nhắc sản phẩm, nhân vật (kèm giọng), sản phẩm, bối cảnh, mô hình, ghi nhớ và việc còn phải làm trong M5 Studio. series là id hoặc tên.",
     shape: { series: z.string().min(1) },
-    async run({ series: ref }) {
+    run: ({ series }) => seriesText(series),
+  }),
+
+  define({
+    name: "create_series",
+    description:
+      "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ những gì đã có trong Thư viện (list_library); không tạo được mục Thư viện mới. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Trả về series như read_series, kèm việc còn lại cho người dùng.",
+    shape: {
+      name: NAME_ARG.describe("Tên series"),
+      direction: DIRECTION.optional(),
+      product_mention: PRODUCT_MENTION_ARG.optional(),
+      target_seconds: TARGET_SECONDS_ARG.optional(),
+      characters: ITEMS_ARG("Nhân vật").optional(),
+      products: ITEMS_ARG("Sản phẩm").optional(),
+      places: ITEMS_ARG("Bối cảnh").optional(),
+      characters_described: z
+        .number()
+        .int()
+        .min(0)
+        .max(10)
+        .optional()
+        .describe(
+          "Số nhân vật có lời thoại mà định hướng mô tả, kể cả nhân vật chưa có trong Thư viện",
+        ),
+    },
+    changes: "adds",
+    async run(args) {
       const ws = await getWorkspace();
-      const series = seriesArg(ws, ref);
-      const pick = (ids: string[]) => ws.assets.filter((a) => ids.includes(a.id));
-      const characters = pick(series.characterIds).map(
-        (a) => `${assetLine(a)}${a.voice ? `\n  Giọng: ${a.voice}` : ""}`,
+      const ids = (refs: string[] | undefined, kind: AssetKind) =>
+        libraryItems(ws, refs ?? [], kind).map((a) => a.id);
+      const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
+      const series = await saveNewSeries(
+        {
+          name: args.name,
+          guidance: "",
+          characterIds: ids(args.characters, "character"),
+          productIds: ids(args.products, "product"),
+          environmentIds: ids(args.places, "environment"),
+        },
+        {
+          edit: edit ?? {},
+          ...(args.characters_described ? { castMentioned: args.characters_described } : {}),
+        },
       );
-      const products = pick(series.productIds).map(assetLine);
-      const places = pick(series.environmentIds).map(assetLine);
-      const notes = notesText(series.notes);
-      return [
-        `Series ${series.name} (id ${series.id})`,
-        `Định hướng:\n${directionText(series) || "(chưa có)"}`,
-        `Độ dài mặc định: ${seriesTargetSec(series)} giây`,
-        `Cách nhắc sản phẩm: ${PRODUCT_MENTION_LABEL[effectiveMention(series.guide, series.productIds.length)]}`,
-        `Nhân vật:\n${characters.join("\n") || "(chưa có)"}`,
-        `Sản phẩm:\n${products.join("\n") || "(chưa có)"}`,
-        `Bối cảnh:\n${places.join("\n") || "(chưa có)"}`,
-        `Mô hình:\n${modelsText(series)}`,
-        notes ? `Ghi nhớ của series:\n${notes}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+      return `Đã tạo series. Người dùng thấy ngay trong M5 Studio.\n\n${await seriesText(series.id)}`;
+    },
+  }),
+
+  define({
+    name: "update_series",
+    description:
+      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Kịch bản và video đã có không đổi; chỉ cái làm sau theo. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
+    shape: {
+      series: z.string().min(1).describe("id hoặc tên series"),
+      name: NAME_ARG.optional().describe("Tên mới"),
+      direction: DIRECTION.optional(),
+      product_mention: PRODUCT_MENTION_ARG.optional(),
+      target_seconds: TARGET_SECONDS_ARG.optional(),
+      add: ITEMS_ARG("Mục Thư viện thêm vào series").optional(),
+      remove: ITEMS_ARG("Mục Thư viện bỏ khỏi series").optional(),
+    },
+    changes: "replaces",
+    async run(args) {
+      const ws = await getWorkspace();
+      const target = seriesArg(ws, args.series);
+      const add = libraryItems(ws, args.add ?? []);
+      const remove = libraryItems(ws, args.remove ?? []);
+      const both = add.find((a) => remove.some((r) => r.id === a.id));
+      if (both) throw new Error(`${both.name} vừa thêm vừa bỏ.`);
+      const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
+      if (!args.name && !edit && !add.length && !remove.length) {
+        throw new Error("Chưa có gì để sửa.");
+      }
+      let before: Series | null = null;
+      const saved = await saveSeriesChange(target.id, (current) => {
+        before = current;
+        return {
+          ...(args.name ? { name: args.name } : {}),
+          ...(edit ? { guide: edit } : {}),
+          ...withItems(current, add, remove),
+        };
+      });
+      const changed = before ? changeLines(await getWorkspace(), before, saved) : [];
+      if (!changed.length) return `Series ${saved.name} đã đúng như vậy, không có gì đổi.`;
+      return `Đã sửa series ${saved.name}. Kịch bản và video đã có không đổi. Người dùng đổi lại được ở Sửa series.\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
+    },
+  }),
+
+  define({
+    name: "create_session",
+    description:
+      "Tạo phiên làm việc mới, trống, trong một series. Sau đó thêm kịch bản bằng add_script hoặc add_scripts với session là id trả về.",
+    shape: {
+      series: z.string().min(1).describe("id hoặc tên series"),
+      name: NAME_ARG.optional().describe("Tên phiên; bỏ trống thì đặt theo ngày"),
+    },
+    changes: "adds",
+    async run(args) {
+      const series = seriesArg(await getWorkspace(), args.series);
+      const session = await startSession({
+        seriesId: series.id,
+        ...(args.name ? { name: args.name } : {}),
+      });
+      return `Đã tạo phiên làm việc ${session.name} (id ${session.id}) trong series ${series.name}. Người dùng thấy ngay trong M5 Studio.`;
     },
   }),
 
