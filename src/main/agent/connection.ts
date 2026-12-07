@@ -1,17 +1,14 @@
 import { readFileSync, rmSync } from "node:fs";
-import { chmod, mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { app } from "electron";
 import { type Door, isDoor } from "../../agent-bridge/proof";
+import { withClaim } from "./folder-claim";
 
 export const CONNECTION_FILE = "connection.json";
 export const TOOLS_FILE = "tools.json";
 
 const CLAIM_FILE = "claim.lock";
-const CLAIM_STALE_MS = 30_000;
-const CLAIM_WAIT_MS = 10_000;
-const CLAIM_RETRY_MS = 200;
 
 export const connectionDir = () =>
   join(app.getPath("appData"), app.isPackaged ? "M5 Studio Agent" : "M5 Studio Agent (dev)");
@@ -51,33 +48,11 @@ export function readConnection(): Door | null {
   }
 }
 
-async function takeClaim(path: string): Promise<boolean> {
-  const until = Date.now() + CLAIM_WAIT_MS;
-  for (;;) {
-    try {
-      await (await open(path, "wx", 0o600)).close();
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    const since = await stat(path).then(
-      (s) => Date.now() - s.mtimeMs,
-      () => 0,
-    );
-    if (since > CLAIM_STALE_MS) await rm(path, { force: true });
-    else if (Date.now() > until) return false;
-    else await delay(CLAIM_RETRY_MS);
-  }
-}
-
-export async function withFolderClaim<T>(work: () => Promise<T>): Promise<T | null> {
-  const path = join(await privateDir(), CLAIM_FILE);
-  if (!(await takeClaim(path))) return null;
-  try {
-    return await work();
-  } finally {
-    await rm(path, { force: true });
-  }
+export async function withFolderClaim<T>(
+  work: () => Promise<T>,
+  stillWanted: () => Promise<boolean>,
+): Promise<T | null> {
+  return withClaim(join(await privateDir(), CLAIM_FILE), work, stillWanted);
 }
 
 export const writeConnection = (connection: Door) => writePrivate(CONNECTION_FILE, connection);

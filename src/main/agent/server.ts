@@ -185,9 +185,15 @@ async function openDoor(): Promise<{ port: number; token: string }> {
   return { port, token };
 }
 
-async function claimDoor(): Promise<{ port: number; token: string } | null> {
+let stopping = false;
+
+async function heldByLiveCopy() {
   const held = readConnection();
-  if (held && (await listenerIsApp(held))) return null;
+  return Boolean(held && (await listenerIsApp(held)));
+}
+
+async function claimDoor(): Promise<{ port: number; token: string } | null> {
+  if (stopping || (await heldByLiveCopy())) return null;
   const door = await openDoor();
   await writeConnection(door);
   return door;
@@ -195,7 +201,7 @@ async function claimDoor(): Promise<{ port: number; token: string } | null> {
 
 export async function startAgentAccess(): Promise<void> {
   if (running) return;
-  const door = await withFolderClaim(claimDoor);
+  const door = await withFolderClaim(claimDoor, async () => !stopping && !(await heldByLiveCopy()));
   if (!door) {
     console.log("[agent] another running copy holds the outside connection");
     return;
@@ -208,6 +214,7 @@ export async function startAgentAccess(): Promise<void> {
 }
 
 export function stopAgentAccess() {
+  stopping = true;
   if (!running) return;
   removeConnection(running.token);
   running.server.close();
