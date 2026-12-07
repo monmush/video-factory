@@ -59,7 +59,7 @@ import {
   unstarted,
   videoUntouched,
 } from "../../shared/edit-in-place";
-import type { Asset, Script, Series, Session, Workspace } from "../../shared/ipc";
+import type { Asset, Script, Series, Session, TurnChange, Workspace } from "../../shared/ipc";
 import { finishedVideo, plannedMotion } from "../../shared/material";
 import {
   type MishapKind,
@@ -159,6 +159,7 @@ import {
 } from "../../shared/staging-status";
 import { buildAss, wordCues } from "../../shared/subtitles";
 import { jobTempo, pickedTempo } from "../../shared/tempo";
+import { fieldState } from "../../shared/turn-changes";
 import {
   type BatchNames,
   batchFolderName,
@@ -266,6 +267,7 @@ import {
   guessVoiceTraits,
 } from "../../shared/voices";
 import { record, recordDerived } from "../activity";
+import { asOutsideWork, asOwnerWork, isOutsideWork } from "../agent/outside-work";
 import { getBoard, onBoardChanged } from "../board";
 import { assertRoomFor } from "../disk-space";
 import { type Canceller, falCancel, falCancelUnlessStarted } from "../fal";
@@ -285,6 +287,7 @@ import { providerMode } from "../providers";
 import { saveFolderForBatch } from "../save-folder";
 import { shareFile } from "../share-file";
 import { afterPendingChanges, getWorkspace } from "../store";
+import { recordTurnChange } from "../turn-record";
 import { batchSettled, dockBadge, stayAwakeWhile, watchSleep } from "../unattended";
 import { logUsage, openFalRequests } from "../usage";
 import {
@@ -316,6 +319,7 @@ import {
   speechShotClip,
   stillClip,
 } from "./ffmpeg";
+import { onLatest, unchangedSince } from "./latest";
 import { lookPath, lookStill, readLook, saveLook } from "./look";
 import {
   availabilityIn,
@@ -339,6 +343,7 @@ import {
   submitSwap,
 } from "./speech";
 import { StagingStopped } from "./staging";
+import { groupAsks, joinAsks, type StagingAsk, StagingWaits } from "./staging-waits";
 import {
   cancelFrame,
   cancelShot,
@@ -787,7 +792,7 @@ function schedule() {
   scheduled = true;
   setTimeout(() => {
     scheduled = false;
-    pump();
+    asOwnerWork(pump);
   }, 50);
 }
 
@@ -798,10 +803,17 @@ export async function jobsFor(sessionId: string): Promise<VideoJob[]> {
 
 interface StagingHold {
   holders: number;
-  asked: Map<string, boolean>;
+  asked: Map<string, StagingAsk>;
 }
 
 const stagingHolds = new Map<string, StagingHold>();
+
+const askedNow = (again: boolean): StagingAsk => ({ again, outside: isOutsideWork() });
+
+function stageAs(sessionId: string, scriptIds: string[], ask: StagingAsk): Promise<null> {
+  const run = () => stage(sessionId, scriptIds, ask.again);
+  return ask.outside ? asOutsideWork(run) : asOwnerWork(run);
+}
 
 export function holdStaging(sessionId: string): () => void {
   const hold = stagingHolds.get(sessionId) ?? { holders: 0, asked: new Map() };
@@ -814,11 +826,9 @@ export function holdStaging(sessionId: string): () => void {
     hold.holders -= 1;
     if (hold.holders > 0) return;
     stagingHolds.delete(sessionId);
-    const asked = [...hold.asked];
-    const once = asked.filter(([, again]) => !again).map(([id]) => id);
-    const again = asked.filter(([, again]) => again).map(([id]) => id);
-    void stage(sessionId, once).catch(logStaging);
-    void stage(sessionId, again, true).catch(logStaging);
+    for (const { ids, ask } of groupAsks(hold.asked)) {
+      void stageAs(sessionId, ids, ask).catch(logStaging);
+    }
   };
 }
 
@@ -840,7 +850,7 @@ export async function askToStage(
     await stage(sessionId, scriptIds, again);
     return;
   }
-  for (const id of scriptIds) hold.asked.set(id, again || hold.asked.get(id) === true);
+  for (const id of scriptIds) hold.asked.set(id, joinAsks(hold.asked.get(id), askedNow(again)));
 }
 
 const logStaging = (error: unknown) =>
@@ -1065,6 +1075,13 @@ export async function carryToCopy(
 }
 
 const stagings = new Map<string, AbortController>();
+const stagingWaits = new StagingWaits();
+
+function stageWhatWaited(key: string, sessionId: string, scriptId: string) {
+  if (stagings.has(key) || preparing.has(key)) return;
+  const waited = stagingWaits.take(key);
+  if (waited) void stageAs(sessionId, [scriptId], waited).catch(logStaging);
+}
 
 export const isStaging = () => stagings.size > 0;
 const preparing = new Set<string>();
@@ -1082,7 +1099,9 @@ async function beginStaging(key: string): Promise<void> {
     noticeMaking();
     throw error;
   }
-  void finishStaging(key, planning, staging).catch(logStaging);
+  void finishStaging(key, planning, staging)
+    .catch(logStaging)
+    .finally(() => stageWhatWaited(key, job.sessionId, job.scriptId));
 }
 
 async function finishStaging(key: string, planning: VideoJob | null, staging: AbortController) {
@@ -1108,19 +1127,27 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
   for (const scriptId of new Set(scriptIds)) {
     const key = keyOf(sessionId, scriptId);
     const script = find(scriptId);
-    if (!script || preparing.has(key) || stagings.has(key)) continue;
+    if (!script) continue;
+    if (preparing.has(key) || stagings.has(key)) {
+      stagingWaits.ask(key, askedNow(again));
+      continue;
+    }
     const job = jobs.get(key);
     const status = stagingStatus(job, script);
     if (!stageable(script) || status === "started" || status === "staging") continue;
     if (status === "ready" && !again) continue;
     preparing.add(key);
     try {
-      await jobForStaging(sessionId, script, job, status === "ready");
+      await onLatest(
+        () => jobs.get(key),
+        (seen) => jobForStaging(sessionId, script, seen, stagingStatus(seen, script) === "ready"),
+      );
       await beginStaging(key);
     } catch (error) {
       if (!(error instanceof JobInUse)) logStaging(error);
     } finally {
       preparing.delete(key);
+      stageWhatWaited(key, sessionId, scriptId);
     }
   }
   return null;
@@ -1133,8 +1160,9 @@ async function jobForStaging(
   fromScratch: boolean,
 ) {
   const direction = anchoredDirection(job?.direction, script.lines);
+  const replaces = unchangedSince(job, freeToReplace);
   if (!job || fromScratch || stagedWithoutPlace(job)) {
-    await createJob(sessionId, script.id, true, "idle", direction, freeToReplace);
+    await createJob(sessionId, script.id, true, "idle", direction, replaces);
     return;
   }
   const restageFrom = wishesChanged(job, direction) ? undefined : await restageBasis(job, script);
@@ -1144,7 +1172,7 @@ async function jobForStaging(
     : job.plan
       ? undefined
       : job.rewordedFrom;
-  await createJob(sessionId, script.id, true, "idle", direction, freeToReplace, {
+  await createJob(sessionId, script.id, true, "idle", direction, replaces, {
     restageFrom,
     rewordedFrom: rewordedBasis,
   });
@@ -1175,6 +1203,41 @@ export async function assertStaged(sessionId: string, scriptIds: string[]): Prom
   }
 }
 
+export async function directionOf(
+  sessionId: string,
+  scriptId: string,
+): Promise<DirectionEntry[] | null> {
+  await ensureLoaded();
+  return jobs.get(keyOf(sessionId, scriptId))?.direction ?? null;
+}
+
+export async function directionUndoable(
+  change: Extract<TurnChange, { kind: "direction" }>,
+): Promise<boolean> {
+  await ensureLoaded();
+  const job = jobs.get(keyOf(change.sessionId, change.scriptId));
+  const state = fieldState(change, job?.direction ?? null);
+  if (state === "as-before") return true;
+  return state === "as-left" && Boolean(job) && videoUntouched(job as VideoJob);
+}
+
+export async function undoDirection(
+  change: Extract<TurnChange, { kind: "direction" }>,
+): Promise<boolean> {
+  if (!(await directionUndoable(change))) return false;
+  const { sessionId, scriptId } = change;
+  const key = keyOf(sessionId, scriptId);
+  if (fieldState(change, jobs.get(key)?.direction ?? null) === "as-before") return true;
+  stagings.get(key)?.abort();
+  await update(key, (j) => {
+    if (!videoUntouched(j)) return j;
+    const { direction: _, ...rest } = j;
+    return change.before ? { ...rest, direction: change.before as DirectionEntry[] } : rest;
+  });
+  await askToStage(sessionId, [scriptId]);
+  return true;
+}
+
 export async function direct(
   sessionId: string,
   scriptId: string,
@@ -1184,17 +1247,21 @@ export async function direct(
   const key = keyOf(sessionId, scriptId);
   const current = jobs.get(key);
   if (current && !videoUntouched(current)) throw new Error("Video đã bắt đầu tạo");
+  const noteWish = (before: DirectionEntry[] | undefined, after: DirectionEntry[]) =>
+    recordTurnChange({ kind: "direction", sessionId, scriptId, before: before ?? null, after });
   if (!current) {
     const direction = setDirection(undefined, change, nowIso());
     await createJob(sessionId, scriptId, true, "idle", direction, freeToReplace);
+    noteWish(undefined, direction);
     return null;
   }
   stagings.get(key)?.abort();
-  await update(key, (job) =>
-    videoUntouched(job)
-      ? { ...job, direction: setDirection(job.direction, change, nowIso()) }
-      : job,
-  );
+  await update(key, (job) => {
+    if (!videoUntouched(job)) return job;
+    const direction = setDirection(job.direction, change, nowIso());
+    noteWish(job.direction, direction);
+    return { ...job, direction };
+  });
   return null;
 }
 

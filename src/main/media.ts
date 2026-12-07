@@ -79,7 +79,11 @@ const isFile = (path: string) =>
     () => false,
   );
 
-async function videoFile(videos: string, scriptId: string, file: string): Promise<string | null> {
+export async function videoFile(
+  videos: string,
+  scriptId: string,
+  file: string,
+): Promise<string | null> {
   const full = childPathOrNull(videos, scriptId, file);
   if (!full || (await isFile(full))) return full;
   const small = childPathOrNull(videos, scriptId, SMALL_PICTURES, `${file}.jpg`);

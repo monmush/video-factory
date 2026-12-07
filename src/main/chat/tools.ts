@@ -42,12 +42,21 @@ import {
   jobPhase,
   type VideoJob,
 } from "../../shared/video-job";
+import {
+  inChat,
+  outsideError,
+  type ToolCost,
+  type ToolReach,
+  type ToolTerms,
+} from "../agent/outside-policy";
 import * as board from "../board";
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
 import * as writer from "../script-writer";
 import { getWorkspace, removeNote, saveNote, updateSeries, updateSession } from "../store";
 import * as video from "../video/runner";
+import { withUndo } from "../workspace-undo";
+import { oneAtATime } from "./one-at-a-time";
 
 export interface ToolHost {
   sessionId: string;
@@ -57,6 +66,7 @@ export interface ToolHost {
   proposeFix(fix: Omit<Extract<ChatPart, { type: "fix" }>, "type" | "id">): void;
   request: string;
   stopped: Promise<void>;
+  outside: boolean;
 }
 
 const STOPPED = Symbol("stopped");
@@ -69,26 +79,43 @@ interface ToolDef<S extends z.ZodRawShape> {
   description: string;
   shape: S;
   pending: string;
+  cost: ToolCost;
+  reach?: ToolReach;
+  readOnly?: true;
+  destructive?: true;
   run(args: z.infer<z.ZodObject<S>>, host: ToolHost): Promise<string>;
 }
 
-interface Tool {
+export interface Tool extends ToolTerms {
   name: string;
   description: string;
   shape: z.ZodRawShape;
   pending: string;
+  readOnly?: true;
+  destructive?: true;
   execute(args: unknown, host: ToolHost): Promise<string>;
 }
+
+const sessionChanges = oneAtATime();
 
 const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   name: def.name,
   description: def.description,
   shape: def.shape,
   pending: def.pending,
+  cost: def.cost,
+  ...(def.reach ? { reach: def.reach } : {}),
+  ...(def.readOnly ? { readOnly: def.readOnly } : {}),
+  ...(def.destructive ? { destructive: def.destructive } : {}),
   async execute(args, host) {
     const parsed = z.object(def.shape).safeParse(args ?? {});
     if (!parsed.success) throw new Error(parsed.error.message);
-    return def.run(parsed.data, host);
+    if (def.readOnly) return def.run(parsed.data, host);
+    return sessionChanges(
+      host.sessionId,
+      () => withUndo(host.sessionId, host.log, () => def.run(parsed.data, host)),
+      host.stopped,
+    );
   },
 });
 
@@ -181,7 +208,13 @@ function stagingLine({ status, reasons }: Staging): string {
   }
 }
 
-function describeVideo(number: number, job: VideoJob, assets: Asset[], staging: Staging) {
+function describeVideo(
+  number: number,
+  job: VideoJob,
+  assets: Asset[],
+  staging: Staging,
+  outside: boolean,
+) {
   const name = (id: string | null | undefined) => assets.find((a) => a.id === id)?.name ?? "?";
   const stills = job.frames.map((f) => {
     const what =
@@ -200,7 +233,8 @@ function describeVideo(number: number, job: VideoJob, assets: Asset[], staging: 
     const products = f.kind === "product" ? [] : frameProducts(job, f);
     const shows = products.length ? ` [có sản phẩm ${products.map(name).join(", ")}]` : "";
     const from = f.source === "look" ? " [giữ từ video trước của series]" : "";
-    return `- ${what}${shows}${from}${f.check ? ` [kiểm tra tự động thấy: ${f.check}]` : ""}`;
+    const check = f.check && !outside ? ` [kiểm tra tự động thấy: ${f.check}]` : "";
+    return `- ${what}${shows}${from}${check}`;
   });
   const shots = job.shots.map((s) => {
     const who = s.characterId ? ` ${name(s.characterId)}` : "";
@@ -211,7 +245,7 @@ function describeVideo(number: number, job: VideoJob, assets: Asset[], staging: 
     const hold = s.hold ? ` [lặng ${s.hold}s sau lời]` : "";
     return `${s.index + 1}. ${s.kind}${who}${framing}${product}${seconds}${hold} — câu ${s.lineIndex + 1}: "${s.text}"${
       s.brief ? ` | người xem thấy: ${s.brief}` : ""
-    }${s.visual ? ` | hình: ${s.visual}` : ""}${
+    }${s.visual && !outside ? ` | hình: ${s.visual}` : ""}${
       directionAt(job.direction, s.text)
         ? ` | ý người dùng: ${directionAt(job.direction, s.text)?.want}`
         : ""
@@ -392,6 +426,14 @@ function changeSummary(changed: { replaced: number[]; inserted: number; deleted:
   return text && `${text[0]?.toLocaleUpperCase("vi")}${text.slice(1)}`;
 }
 
+function reasonFor(host: ToolHost, error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return host.outside ? outsideError(message) : message;
+}
+
+const stagingStarts = (host: ToolHost) =>
+  host.outside ? "ngay bây giờ" : "ngay khi bạn trả lời xong";
+
 const FEEDBACK_LINES = 8;
 
 export async function recentFeedback(seriesId: string, skipLatest = false): Promise<string> {
@@ -429,6 +471,9 @@ export const TOOLS = [
       "Danh sách kịch bản trên bảng: số, tiêu đề, hook, độ dài ước tính, trạng thái. [đã có video] là kịch bản đã gửi làm video.",
     shape: {},
     pending: "Xem bảng kịch bản",
+    cost: "free",
+    reach: "chat-and-outside",
+    readOnly: true,
     async run(_args, host) {
       const ordered = await board.orderedScripts(host.sessionId);
       const sent = await board.sentScriptIds(host.sessionId);
@@ -462,6 +507,9 @@ export const TOOLS = [
       "Đọc đầy đủ các kịch bản theo số: tiêu đề, hook, lời thoại, sản phẩm, ghi chú dàn dựng, và khi đã có: dàn dựng của video (cảnh đánh số, người xem thấy gì, lời nghe trong cảnh, ý người dùng đã lưu).",
     shape: { numbers: z.array(z.number().int().min(1)).min(1).max(30) },
     pending: "Đọc kịch bản",
+    cost: "free",
+    reach: "chat-and-outside",
+    readOnly: true,
     async run({ numbers }, host) {
       const { scripts } = await pick(host.sessionId, numbers);
       host.label(`Đọc ${list(numbers)}`);
@@ -498,6 +546,9 @@ export const TOOLS = [
       staging: z.string().max(400).optional(),
     },
     pending: "Sửa kịch bản",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ number, ...patch }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
       const current = scripts[0] as Script;
@@ -552,6 +603,9 @@ export const TOOLS = [
       changes: z.array(lineChangeShape).min(1).max(30),
     },
     pending: "Sửa câu thoại",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ number, changes }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
       const current = scripts[0] as Script;
@@ -587,11 +641,52 @@ export const TOOLS = [
   }),
 
   define({
+    name: "add_script",
+    description:
+      "Thêm một kịch bản do bạn tự viết đầy đủ (tiêu đề, hook, lời thoại) vào cuối bảng của phiên. Người nói là @handle nhân vật của series. Dùng khi đã có sẵn lời (ví dụ chuyển thể một video tham khảo); muốn ứng dụng tự viết lời theo đề tài thì dùng add_scripts. Trả về số của kịch bản và độ dài ước tính.",
+    shape: {
+      title: z.string().min(1).max(80),
+      hook: z.string().min(1).max(160),
+      lines: z.array(lineShape).min(2).max(30),
+      product: z.string().optional().describe('@handle sản phẩm của video này, hoặc "không"'),
+      staging: z.string().max(400).optional(),
+      seconds: z.number().int().min(10).max(180).optional().describe("Độ dài video (giây)"),
+    },
+    pending: "Thêm kịch bản",
+    cost: "free",
+    reach: "outside",
+    async run({ title, hook, lines, product, staging, seconds: targetSec }, host) {
+      const { ws, series } = await seriesOf(host.sessionId);
+      const chosen = product === undefined ? null : productArg(ws.assets, product);
+      if (chosen) await board.joinSeries(series, [chosen.id]);
+      const ctx = await board.writerContext(host.sessionId);
+      const written = writer.normalise(ctx, {
+        title,
+        hook,
+        lines,
+        products: chosen ? [`@${chosen.handle}`] : [],
+        staging: staging ?? "",
+      });
+      host.label(`Thêm kịch bản ${title}`);
+      const saved = await board.agentInsert(host.sessionId, written, targetSec ?? null, host.log);
+      const number = numberOf(await board.orderedScripts(host.sessionId), saved.id);
+      const unknown = saved.lines.filter((l) => !l.characterId && ctx.characters.length);
+      return `Đã thêm #${number}. ${lengthLine(saved, ctx.targetSec)}${
+        unknown.length
+          ? ` Cần sửa: người nói không có trong series: ${[...new Set(unknown.map((l) => l.speaker))].join(", ")}.`
+          : ""
+      }`;
+    },
+  }),
+
+  define({
     name: "copy_script",
     description:
       "Tạo một bản sao y hệt của một kịch bản (lời thoại, tiêu đề, hook, sản phẩm, ghi chú dàn dựng, độ dài), đặt ngay sau kịch bản đó; dùng được cho mọi kịch bản, kể cả [đã có video]. Dùng khi người dùng muốn một kịch bản giống #N với vài thay đổi: copy_script rồi edit_lines trên bản sao. Trả về số của bản sao.",
     shape: { number: z.number().int().min(1) },
     pending: "Sao chép kịch bản",
+    cost: "free",
+    reach: "chat-and-outside",
     async run({ number }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
       host.label(`Sao chép #${number}`);
@@ -610,6 +705,9 @@ export const TOOLS = [
       seconds: z.number().int().min(10).max(180),
     },
     pending: "Đặt độ dài",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ numbers, seconds: targetSec }, host) {
       const { scripts } = await pick(host.sessionId, numbers);
       host.label(`Độ dài ${list(numbers)}: ${targetSec} giây`);
@@ -659,6 +757,8 @@ export const TOOLS = [
       target_seconds: z.number().int().min(10).max(180).optional(),
     },
     pending: "Lập đề tài",
+    cost: "own-ai",
+    reach: "chat-and-outside",
     async run({ topics, direction, target_seconds }, host) {
       const { ws, series } = await seriesOf(host.sessionId);
       const given = topics.map((t) =>
@@ -711,6 +811,9 @@ export const TOOLS = [
       target_seconds: z.number().int().min(10).max(180).optional(),
     },
     pending: "Sửa kịch bản",
+    cost: "own-ai",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ numbers, all, instruction, target_seconds }, host) {
       const ordered = await board.orderedScripts(host.sessionId);
       const scripts = all ? ordered : (await pick(host.sessionId, numbers ?? [])).scripts;
@@ -760,6 +863,9 @@ export const TOOLS = [
         .max(12),
     },
     pending: "Đặt tỉ lệ sản phẩm",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ products }, host) {
       host.label("Đặt tỉ lệ sản phẩm");
       const { assets } = await getWorkspace();
@@ -796,6 +902,9 @@ export const TOOLS = [
         .max(30),
     },
     pending: "Đổi sản phẩm",
+    cost: "own-ai",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ assignments }, host) {
       const { scripts } = await pick(
         host.sessionId,
@@ -823,7 +932,7 @@ export const TOOLS = [
                 ),
               };
             } catch (error) {
-              return { ...t, error: error instanceof Error ? error.message : String(error) };
+              return { ...t, error: reasonFor(host, error) };
             }
           }),
         ),
@@ -853,6 +962,9 @@ export const TOOLS = [
     description: "Xóa kịch bản khỏi bảng (người dùng hoàn tác được).",
     shape: { numbers: z.array(z.number().int().min(1)).min(1) },
     pending: "Xóa kịch bản",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ numbers }, host) {
       const { scripts } = await pick(host.sessionId, numbers);
       host.label(`Xóa ${list(numbers)}`);
@@ -882,6 +994,9 @@ export const TOOLS = [
       "Đọc video (hoặc dàn dựng) của một kịch bản: trạng thái, lời thoại đánh số câu, khung hình, và từng cảnh (loại cảnh, ai trên hình, phần lời thoại, người xem thấy gì, mô tả hình, ý người dùng đã lưu). Luôn gọi trước khi đề xuất sửa video.",
     shape: { number: z.number().int().min(1) },
     pending: "Xem video",
+    cost: "free",
+    reach: "chat-and-outside",
+    readOnly: true,
     async run({ number }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
       host.label(`Xem video #${number}`);
@@ -892,6 +1007,7 @@ export const TOOLS = [
         job,
         (await getWorkspace()).assets,
         await video.stagingOf(host.sessionId, (scripts[0] as Script).id),
+        host.outside,
       );
     },
   }),
@@ -905,6 +1021,9 @@ export const TOOLS = [
       want: z.string().min(1).max(300).describe("Ý người dùng cho lúc đó, bằng lời của họ"),
     },
     pending: "Lưu ý dàn dựng",
+    cost: "own-ai",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ number, shot, want }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
       const script = scripts[0] as Script;
@@ -929,7 +1048,7 @@ export const TOOLS = [
         }
         throw error;
       }
-      return `Đã lưu. #${number} sẽ được dàn dựng lại theo ý này ngay khi bạn trả lời xong (miễn phí, khoảng một phút). Trả lời một câu ngắn và chỉ chỗ xem, ví dụ: "Đang dàn dựng lại #${number}, xem ở bước Dàn dựng."`;
+      return `Đã lưu. #${number} sẽ được dàn dựng lại theo ý này ${stagingStarts(host)} (miễn phí, khoảng một phút). Trả lời một câu ngắn và chỉ chỗ xem, ví dụ: "Đang dàn dựng lại #${number}, xem ở bước Dàn dựng."`;
     },
   }),
 
@@ -942,6 +1061,9 @@ export const TOOLS = [
       again: z.boolean().optional().describe("true: dàn dựng lại từ đầu cả khi đã đúng"),
     },
     pending: "Dàn dựng",
+    cost: "own-ai",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ numbers, again }, host) {
       const { scripts } = await pick(host.sessionId, numbers);
       host.label(`Dàn dựng ${list(numbers)}`);
@@ -966,7 +1088,7 @@ export const TOOLS = [
       );
       return [
         asked.length
-          ? `${numbersOf(asked)} sẽ được dàn dựng ngay khi bạn trả lời xong (miễn phí, khoảng một phút mỗi kịch bản).`
+          ? `${numbersOf(asked)} sẽ được dàn dựng ${stagingStarts(host)} (miễn phí, khoảng một phút mỗi kịch bản).`
           : "",
         current.length ? `${numbersOf(current)} đã có dàn dựng đúng với lời hiện tại.` : "",
         started.length ? `${numbersOf(started)} đã bắt đầu tạo video nên không dàn dựng lại.` : "",
@@ -991,6 +1113,7 @@ export const TOOLS = [
       changes: z.array(changeShape).min(1).max(8),
     },
     pending: "Tính cách sửa",
+    cost: "spends",
     async run({ number, summary, changes }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
       const script = scripts[0] as Script;
@@ -1047,6 +1170,9 @@ export const TOOLS = [
       "Danh sách ghi nhớ (sở thích người dùng đã lưu cho video sau) của series này và của mọi series, kèm id và lĩnh vực, cùng các góp ý sửa video gần đây trong series. Luôn gọi trước save_note để thay ghi nhớ trùng hoặc trái ý thay vì thêm mới.",
     shape: {},
     pending: "Xem ghi nhớ",
+    cost: "free",
+    reach: "chat-and-outside",
+    readOnly: true,
     async run(_args, host) {
       host.label("Xem ghi nhớ");
       const { ws, series } = await seriesOf(host.sessionId);
@@ -1084,6 +1210,9 @@ export const TOOLS = [
       words: z.string().max(400).optional().describe("Nguyên văn góp ý của người dùng, nếu có"),
     },
     pending: "Ghi nhớ",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ text, area, scope, replace_id, script, words }, host) {
       const { series } = await seriesOf(host.sessionId);
       const scriptId = script
@@ -1117,6 +1246,9 @@ export const TOOLS = [
       target_seconds: z.number().int().min(10).max(180).optional(),
     },
     pending: "Lưu vào series",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ slot, text, product, target_seconds }, host) {
       if ((slot === undefined) !== (text === undefined)) {
         throw new Error("slot và text phải đi cùng nhau");
@@ -1144,6 +1276,9 @@ ${directionText(saved) || "(Chưa có định hướng.)"}`;
     description: "Bỏ một ghi nhớ theo id (lấy từ list_notes) khi người dùng muốn quên nó.",
     shape: { id: z.string().min(1) },
     pending: "Bỏ ghi nhớ",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
     async run({ id }, host) {
       host.label("Bỏ ghi nhớ");
       await removeNote(id);
@@ -1160,6 +1295,7 @@ ${directionText(saved) || "(Chưa có định hướng.)"}`;
       options: z.array(z.string().min(1).max(80)).min(2).max(6),
     },
     pending: "",
+    cost: "free",
     async run({ question, options }, host) {
       host.offerChoices(question, options);
       return "Đã hiện các lựa chọn. Kết thúc lượt này, không viết thêm.";
@@ -1168,6 +1304,8 @@ ${directionText(saved) || "(Chưa có định hướng.)"}`;
 ] as const;
 
 export type ToolName = (typeof TOOLS)[number]["name"];
+
+export const CHAT_TOOLS = TOOLS.filter(inChat);
 
 export const SILENT_TOOLS = new Set<string>(["offer_choices"]);
 
@@ -1179,7 +1317,7 @@ export async function runTool(
   args: unknown,
   host: ToolHost,
 ): Promise<{ text: string; isError: boolean }> {
-  const def = TOOLS.find((t) => t.name === name);
+  const def = CHAT_TOOLS.find((t) => t.name === name);
   if (!def) return { text: `Không có công cụ ${name}`, isError: true };
   try {
     return { text: await def.execute(args, host), isError: false };

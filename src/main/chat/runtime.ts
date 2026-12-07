@@ -13,6 +13,7 @@ import {
   resolveChoice,
 } from "../../shared/ipc";
 import { NOTE_AREAS } from "../../shared/notes";
+import { undoCount } from "../../shared/turn-changes";
 import { record } from "../activity";
 import * as board from "../board";
 import * as writer from "../script-writer";
@@ -431,6 +432,7 @@ async function runTurn(sessionId: string, user: ChatMessage, touched: Set<string
       });
     },
     request: user.text,
+    outside: false,
   };
 
   let result: Awaited<ReturnType<Runner["run"]>>;
@@ -493,7 +495,7 @@ async function runTurn(sessionId: string, user: ChatMessage, touched: Set<string
           part.status = result.outcome === "failed" ? "error" : "done";
         }
       }
-      if (m.undo && !m.undo.before.length && !m.undo.added?.length) delete m.undo;
+      if (m.undo && !undoCount(m)) delete m.undo;
     })
     .catch(() => {});
   board.runningRequests.delete(reply.id);

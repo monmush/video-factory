@@ -16,6 +16,7 @@ import {
   unitPriceFrom,
 } from "./fal-queue";
 import { duringBlockingPaidCall } from "./paid-calls";
+import { submitPaid } from "./paid-submit";
 import { type falClient, getKey } from "./providers";
 import { logUsage, recordFailed, recordSubmitted } from "./usage";
 
@@ -127,7 +128,7 @@ export function falCall<T>(
 ): Promise<FalCallResult<T>> {
   return duringBlockingPaidCall(async () => {
     const { cost: _, costIsEstimate: __, purpose, ...extra } = log;
-    const { request_id: requestId } = await fal.queue.submit(endpoint, { input });
+    const requestId = await submitPaid(fal, endpoint, { input });
     onSubmitted?.(requestId);
     void recordSubmitted({ provider: "fal", endpoint, purpose, requestId, ...extra }).catch(
       (error) => console.error("[fal] could not record request", error),
@@ -176,7 +177,7 @@ export async function falSubmit(
   input: Record<string, unknown>,
   log: { purpose: string } & Record<string, unknown>,
 ): Promise<string> {
-  const { request_id: requestId } = await fal.queue.submit(endpoint, {
+  const requestId = await submitPaid(fal, endpoint, {
     input,
     headers: RESUBMITTING_IS_OUR_DECISION_NOT_FALS,
   });

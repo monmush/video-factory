@@ -1,8 +1,10 @@
+import { stopAgentAccess } from "./agent/server";
 import { closeAll as closeChats } from "./chat/runtime";
 import { stopClaudeProcesses } from "./claude-code";
 import { finishRunner, flushRunner } from "./video/runner";
 
 function stopServices() {
+  stopAgentAccess();
   closeChats();
   stopClaudeProcesses();
 }

@@ -2,12 +2,13 @@ import { askClaudeCode } from "./claude-code";
 import { falCall } from "./fal";
 import { falClient, providerMode } from "./providers";
 import { readSettings } from "./settings";
+import { type TextAiMode, type TextAsk, textAsker } from "./text-route";
 import { logUsage } from "./usage";
 
 const FAL_ENDPOINT = "openrouter/router";
 const FAL_MODEL = "google/gemini-2.5-flash";
 
-export type TextAiMode = "claude-code" | "fal" | "fixture";
+export type { TextAiMode } from "./text-route";
 
 export function textAiMode(): TextAiMode {
   if (readSettings().textProvider === "claude-code") return "claude-code";
@@ -58,43 +59,29 @@ const pictureChecks = limiter(PICTURE_CHECKS_AT_ONCE);
 export const askClaudeToLook = (input: Parameters<typeof askClaudeCode>[0]) =>
   pictureChecks(() => askClaudeCode(input));
 
-export async function askText(input: {
-  system: string;
-  prompt: string;
-  purpose: string;
-  sessionId?: string;
-  temperature?: number;
-  model?: string;
-  effort?: string;
-  onText?: (soFar: string) => void;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-}): Promise<string> {
-  const mode = textAiMode();
-  if (mode === "fixture") throw new Error("Text AI is not available in fixture mode");
+function askOwnClaude(input: TextAsk): Promise<string> {
+  return queues["claude-code"](async () => {
+    const answer = await askClaudeCode({
+      system: input.system,
+      prompt: input.prompt,
+      ...(input.model ? { model: input.model } : {}),
+      ...(input.effort ? { effort: input.effort } : {}),
+      ...(input.onText ? { onText: input.onText } : {}),
+      ...(input.signal ? { signal: input.signal } : {}),
+      timeoutMs: input.timeoutMs ?? CLAUDE_CODE_TIMEOUT_MS,
+    });
+    await logUsage({
+      provider: "claude-code",
+      purpose: input.purpose,
+      sessionId: input.sessionId,
+      notionalCostUsd: answer.notionalCostUsd,
+      durationMs: answer.durationMs,
+    });
+    return answer.text;
+  }, input.signal);
+}
 
-  if (mode === "claude-code") {
-    return queues["claude-code"](async () => {
-      const answer = await askClaudeCode({
-        system: input.system,
-        prompt: input.prompt,
-        ...(input.model ? { model: input.model } : {}),
-        ...(input.effort ? { effort: input.effort } : {}),
-        ...(input.onText ? { onText: input.onText } : {}),
-        ...(input.signal ? { signal: input.signal } : {}),
-        timeoutMs: input.timeoutMs ?? CLAUDE_CODE_TIMEOUT_MS,
-      });
-      await logUsage({
-        provider: "claude-code",
-        purpose: input.purpose,
-        sessionId: input.sessionId,
-        notionalCostUsd: answer.notionalCostUsd,
-        durationMs: answer.durationMs,
-      });
-      return answer.text;
-    }, input.signal);
-  }
-
+function askPaidText(input: TextAsk): Promise<string> {
   return queues.fal(async () => {
     const fal = await falClient();
     const { data } = await falCall<{ output: string; usage?: { cost?: number } }>(
@@ -117,6 +104,8 @@ export async function askText(input: {
     return data.output;
   }, input.signal);
 }
+
+export const askText = textAsker({ mode: textAiMode, own: askOwnClaude, paid: askPaidText });
 
 export function parseJsonObject<T>(text: string): T {
   const start = text.indexOf("{");

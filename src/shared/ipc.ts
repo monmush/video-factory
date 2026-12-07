@@ -137,6 +137,14 @@ export interface ChatError {
   resetsAt?: string;
 }
 
+export type TurnChange =
+  | { kind: "series-product"; seriesId: string; productId: string }
+  | { kind: "note-added"; seriesId: string | null; note: Note }
+  | { kind: "note-removed"; seriesId: string | null; note: Note; index: number }
+  | { kind: "guide"; seriesId: string; field: string; before: unknown; after: unknown }
+  | { kind: "product-mix"; sessionId: string; before: unknown; after: unknown }
+  | { kind: "direction"; sessionId: string; scriptId: string; before: unknown; after: unknown };
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -149,7 +157,7 @@ export interface ChatMessage {
   pending?: boolean;
   outcome?: "done" | "stopped" | "failed";
   error?: ChatError;
-  undo?: { before: Script[]; added?: string[]; undone: boolean };
+  undo?: { before: Script[]; added?: string[]; changes?: TurnChange[]; undone: boolean };
   model?: string;
   at: string;
 }
@@ -536,6 +544,7 @@ export interface IpcContract {
   "app:open-data-dir": { args: []; result: null };
   "storage:usage": { args: []; result: StorageUsage };
   "app:problem-report": { args: []; result: { file: string } };
+  "agent:connect-claude": { args: []; result: null };
   "setup:export": { args: []; result: { file: string } };
   "setup:import": { args: []; result: ImportOutcome | null };
   "data-copy:size": { args: []; result: { files: number; bytes: number } };
@@ -789,6 +798,7 @@ export const IPC_CHANNELS = [
   "app:open-data-dir",
   "storage:usage",
   "app:problem-report",
+  "agent:connect-claude",
   "setup:export",
   "setup:import",
   "data-copy:size",

@@ -14,6 +14,7 @@ import {
   type Script,
 } from "@shared/ipc";
 import { findHash, matchScripts } from "@shared/mentions";
+import { undoCount } from "@shared/turn-changes";
 import { canFix } from "@shared/video-fix";
 import { useMatches } from "@tanstack/react-router";
 import {
@@ -386,14 +387,12 @@ interface MessageContext {
   act: (run: () => Promise<unknown>) => void;
 }
 
-const undoChanges = (m: ChatMessage) => (m.undo?.before.length ?? 0) + (m.undo?.added?.length ?? 0);
-
 const canUndo = (m: ChatMessage) =>
   m.role === "assistant" &&
   !m.pending &&
   Boolean(m.undo) &&
   !m.undo?.undone &&
-  (!m.parts || undoChanges(m) > 0);
+  (!m.parts || undoCount(m) > 0);
 
 function useStickToBottom() {
   const ref = useRef<HTMLDivElement>(null);
@@ -669,7 +668,7 @@ function AssistantMessage({
   const toolRunning = parts.some((p) => p.type === "tool" && p.status === "running");
   const thinking = message.pending && !liveText && !toolRunning;
   const undo = message.undo;
-  const changes = undoChanges(message);
+  const changes = undoCount(message);
 
   return (
     <div className="flex flex-col gap-1.5 leading-relaxed">

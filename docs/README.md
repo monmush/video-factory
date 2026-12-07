@@ -21,6 +21,7 @@ These documents are the lasting product reference and are tracked in git. Privat
 | [Series material](SERIES_MATERIAL_DECISIONS.md) | What a series keeps from its videos ("Tư liệu"), the shared scene, when a later video reuses a picture or a moving clip, the operator's controls | Built 25 November; fixture mode and one real staging |
 | [Voices](VOICE_DECISIONS.md) | A character's voice as text, default and suggestions, the voice sample by content, the voices step, unverified points | Built 25 Nov; fixture mode only |
 | [Disk space](STORAGE_DECISIONS.md) | What the app keeps on the Mac and what it deletes: shared copies, what a finished video gives up, the pass every six hours, room before paid work, "Dung lượng" in Cài đặt, archiving a batch (pictures and clips deleted 14 days later) | Built 4 December, fixture mode on a copy of real data, reviewed once; not yet run on the data folder in use |
+| [Outside agents](AGENT_ACCESS_DECISIONS.md) | What an AI agent outside the app (Claude Desktop) may read and edit, the paid rule, the local server's security, the connection file, the bridge and the bundle | Built 7 December; fixture mode only, not yet installed in Claude Desktop |
 | [Design lessons](DESIGN_LESSONS.md) | What repeated feedback teaches: no dead ends, primary colour, prices, holds | Current rules |
 
 ## Reading rules
