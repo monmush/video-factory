@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { asOutsideWork } from "./agent/outside-work";
+import { asOutsideWork, asQuotedWork } from "./agent/outside-work";
 import { submitPaid } from "./paid-submit";
 
 function fakeQueue() {
@@ -40,6 +40,22 @@ describe("paid submissions", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fal.sent).toEqual([]);
+  });
+
+  it("reach it for quoted outside work, and a free step inside it still cannot spend", async () => {
+    const fal = fakeQueue();
+    await asQuotedWork(async () => {
+      await submitPaid(fal, "picture", { input: {} });
+      await expect(asOutsideWork(() => submitPaid(fal, "voice", { input: {} }))).rejects.toThrow();
+    });
+    expect(fal.sent).toEqual(["picture"]);
+  });
+
+  it("are allowed from outside only where a redeemed quote starts the work", () => {
+    const opening = sourceFiles(join(__dirname))
+      .filter((file) => /asQuotedWork\(/.test(readFileSync(file, "utf8")))
+      .map((file) => file.slice(__dirname.length + 1));
+    expect(opening).toEqual(["agent/outside-dispatch.ts"]);
   });
 
   it("reach it for the operator's own work", async () => {

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { ChatEffort, TextProvider, ThemePreference } from "../shared/ipc";
+import { DEFAULT_DAILY_LIMIT_USD } from "./agent/spend-limit";
 import { devFeatures } from "./dev";
 import { dataFile, writeJsonAtomic } from "./paths";
 import { providerMode } from "./providers";
@@ -11,6 +12,7 @@ interface Settings {
   chatEffort: ChatEffort | null;
   onboarded: boolean;
   saveFolder: string | null;
+  agentDailyLimitUsd: number;
 }
 
 const FILE = "settings.json";
@@ -24,6 +26,7 @@ const defaultSettings = (): Settings => ({
   chatEffort: "medium",
   onboarded: false,
   saveFolder: null,
+  agentDailyLimitUsd: DEFAULT_DAILY_LIMIT_USD,
 });
 
 function storedSettings(): Settings {

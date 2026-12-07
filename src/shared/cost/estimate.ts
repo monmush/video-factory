@@ -14,6 +14,7 @@ import {
   jobSoundSource,
   madeByProvider,
   soundModelOf,
+  stopsForPreview,
   type VideoJob,
 } from "../video-job";
 import { motionSide } from "../video-models";
@@ -109,6 +110,9 @@ export function costToFinishUsd(job: VideoJob): number | null {
 
 export const costToPreviewUsd = (job: VideoJob): number | null =>
   job.plan ? stillsToMakeUsd(job) + voicesToMakeUsd(job) : null;
+
+export const holdPriceUsd = (job: VideoJob): number =>
+  (stopsForPreview(job) ? costToPreviewUsd(job) : costToFinishUsd(job)) ?? 0;
 
 export const stagedToMake = (job: VideoJob | null | undefined): job is VideoJob =>
   Boolean(job?.plan && !job.planning && !stagedWithoutPlace(job));

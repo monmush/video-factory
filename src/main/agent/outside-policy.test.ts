@@ -10,15 +10,9 @@ import {
 } from "./outside-policy";
 
 describe("which tools an outside agent gets", () => {
-  it("never offers a tool that spends money, even when it is marked for outside", () => {
-    for (const reach of ["chat", "chat-and-outside", "outside"] as const) {
-      expect(offeredOutside({ cost: "spends", reach })).toBe(false);
-      expect(outsideRefusal({ cost: "spends", reach }, true)).toBe(NOT_OFFERED_OUTSIDE);
-    }
-  });
-
   it("keeps a tool inside the app unless it says otherwise", () => {
     expect(offeredOutside({ cost: "free" })).toBe(false);
+    expect(outsideRefusal({ cost: "spends", reach: "chat" }, true)).toBe(NOT_OFFERED_OUTSIDE);
     expect(offeredOutside({ cost: "free", reach: "chat" })).toBe(false);
     expect(offeredOutside({ cost: "free", reach: "chat-and-outside" })).toBe(true);
   });

@@ -15,7 +15,7 @@ export const NEEDS_OWN_AI =
 export const inChat = (terms: ToolTerms) => (terms.reach ?? "chat") !== "outside";
 
 export const offeredOutside = (terms: ToolTerms) =>
-  (terms.reach === "outside" || terms.reach === "chat-and-outside") && terms.cost !== "spends";
+  terms.reach === "outside" || terms.reach === "chat-and-outside";
 
 export function outsideRefusal(terms: ToolTerms, ownTextAi: boolean): string | null {
   if (!offeredOutside(terms)) return NOT_OFFERED_OUTSIDE;

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export const PAID_FROM_OUTSIDE =
-  "Việc tốn tiền chỉ người dùng tự bấm trong M5 Studio. Báo người dùng cần bấm gì.";
+  "Việc tốn tiền từ ngoài chỉ bắt đầu được qua công cụ có báo giá, sau khi người dùng đồng ý giá.";
 
 export class PaidFromOutside extends Error {
   constructor() {
@@ -9,14 +9,18 @@ export class PaidFromOutside extends Error {
   }
 }
 
-const outside = new AsyncLocalStorage<true>();
+type OutsideKind = "free" | "quoted";
 
-export const asOutsideWork = <T>(work: () => T): T => outside.run(true, work);
+const outside = new AsyncLocalStorage<OutsideKind>();
+
+export const asOutsideWork = <T>(work: () => T): T => outside.run("free", work);
+
+export const asQuotedWork = <T>(work: () => T): T => outside.run("quoted", work);
 
 export const asOwnerWork = <T>(work: () => T): T => outside.exit(work);
 
-export const isOutsideWork = () => outside.getStore() === true;
+export const isOutsideWork = () => outside.getStore() !== undefined;
 
 export function refusePaidFromOutside(): void {
-  if (isOutsideWork()) throw new PaidFromOutside();
+  if (outside.getStore() === "free") throw new PaidFromOutside();
 }

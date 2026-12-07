@@ -27,7 +27,9 @@ import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
+import { agentSpending, setDailyLimit } from "./agent/agent-spending";
 import { connectClaude } from "./agent/claude-bundle";
+import { afterAssetSaved, followVoices } from "./asset-saved";
 import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./assets";
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
@@ -37,6 +39,7 @@ import { chatInfo, rememberChoice } from "./chat/models";
 import * as chat from "./chat/runtime";
 import { claudeCodeStatus, findClaude, installClaude } from "./claude-code";
 import { advanceFakeClaude, fakeClaudeActive } from "./claude-fake";
+import { commitToVideos } from "./commit-videos";
 import {
   type CopyProgress,
   dataCopyManifestIn,
@@ -59,7 +62,6 @@ import { makePicture } from "./picture-maker";
 import { pictureRefPath } from "./picture-path";
 import {
   acceptPlaceFinding,
-  checkPlace,
   checkPlaceImages,
   cleanPlacePhoto,
   estimateClean,
@@ -158,6 +160,8 @@ export function registerIpc() {
   });
   handle("storage:usage", () => storageUsage());
   handle("agent:connect-claude", connectClaude);
+  handle("agent:spending", agentSpending);
+  handle("agent:set-daily-limit", setDailyLimit);
   handle("app:problem-report", async () => {
     const file = await writeProblemReport({
       dataDir: dataDir(),
@@ -279,14 +283,7 @@ export function registerIpc() {
     await video.abandonSessions([id]);
     return deleteSession(id);
   });
-  const staged = async (sessionId: string, scriptIds?: string[]) => {
-    const ids = await board.scriptsToCommit(sessionId, scriptIds);
-    await video.assertStaged(sessionId, ids);
-    return ids;
-  };
-  handle("session:approve", async (sessionId, scriptIds) =>
-    approveSession(sessionId, await staged(sessionId, scriptIds)),
-  );
+  handle("session:approve", (sessionId, scriptIds) => commitToVideos(sessionId, scriptIds));
 
   handle("board:get", board.getBoard);
   handle("chat:send", chat.send);
@@ -385,16 +382,7 @@ export function registerIpc() {
     return result.canceled ? [] : stageImages(result.filePaths);
   });
   handle("assets:stage-paths", stageImages);
-  const followVoices = () =>
-    void video.followVoices().catch((e) => console.warn("[video] voices:", e.message));
-  const checkSaved = <T extends { id: string; kind: string }>(asset: T): T => {
-    if (asset.kind === "environment") {
-      void checkPlace(asset.id).catch((e) => console.warn("[place] check failed:", e));
-    }
-    if (asset.kind === "character") followVoices();
-    return asset;
-  };
-  handle("assets:create", async (input) => checkSaved(await createAsset(input)));
+  handle("assets:create", async (input) => afterAssetSaved(await createAsset(input)));
   handle("assets:create-batch", createProductBatch);
   handle("products:group", ({ stagedIds }) => {
     if (stagedIds.length > MAX_IMPORT_PHOTOS) {
@@ -402,7 +390,7 @@ export function registerIpc() {
     }
     return groupProducts(stagedIds.map((id) => imageRefPath({ source: "staged", id })));
   });
-  handle("assets:update", async (id, input) => checkSaved(await updateAsset(id, input)));
+  handle("assets:update", async (id, input) => afterAssetSaved(await updateAsset(id, input)));
   handle("assets:delete", async (id) => {
     const using = await board.approvedSessionsUsing(id);
     if (using.length) {
@@ -518,9 +506,7 @@ export function registerIpc() {
     }),
   );
   handle("video:make-all", async ({ sessionId, scriptIds }) => {
-    if (scriptIds.length) {
-      await approveSession(sessionId, await staged(sessionId, scriptIds));
-    }
+    if (scriptIds.length) await commitToVideos(sessionId, scriptIds);
     return video.runAll(sessionId);
   });
   handle("video:stop", ({ sessionId, scriptId }) => video.stop(sessionId, scriptId));

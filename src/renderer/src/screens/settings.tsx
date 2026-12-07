@@ -1,5 +1,7 @@
+import { formatCost } from "@shared/credits";
 import { formatBytes } from "@shared/disk-room";
 import type {
+  AgentSpending,
   AiStatus,
   AppInfo,
   ClaudeCodeStatus,
@@ -267,8 +269,67 @@ function ClaudeDesktopSection() {
       <Button variant="outline" size="sm" disabled={opening} onClick={() => void connect()}>
         Kết nối với Claude
       </Button>
+      <AgentDailyLimit />
       {error && <p className="mt-2 text-xs text-destructive-foreground">{error}</p>}
     </Section>
+  );
+}
+
+const usdField = (usd: number) => String(Math.round(usd * 100) / 100);
+
+function AgentDailyLimit() {
+  const [spending, setSpending] = useState<AgentSpending | null>(null);
+  const [draft, setDraft] = useState("");
+  const { error, run } = useAction();
+
+  useEffect(() => {
+    void run(async () => {
+      const read = await api.invoke("agent:spending");
+      setSpending(read);
+      setDraft(usdField(read.limitUsd));
+    });
+  }, [run]);
+
+  const save = () => {
+    const limitUsd = Number(draft.replace(",", "."));
+    if (!spending || !Number.isFinite(limitUsd) || limitUsd < 0) {
+      if (spending) setDraft(usdField(spending.limitUsd));
+      return;
+    }
+    if (limitUsd === spending.limitUsd) return;
+    void run(async () => {
+      const saved = await api.invoke("agent:set-daily-limit", limitUsd);
+      setSpending(saved);
+      setDraft(usdField(saved.limitUsd));
+    });
+  };
+
+  if (!spending) return null;
+  return (
+    <form
+      className="mt-3 flex items-center gap-2 text-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <label htmlFor="agent-daily-limit">Claude chi tối đa mỗi ngày $</label>
+      <Input
+        id="agent-daily-limit"
+        size="sm"
+        inputMode="decimal"
+        className="w-20"
+        value={draft}
+        onValueChange={setDraft}
+        onBlur={save}
+      />
+      {spending.spentUsd > 0 && (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          hôm nay {formatCost(spending.spentUsd)}
+        </span>
+      )}
+      {error && <span className="text-xs text-destructive-foreground">{error}</span>}
+    </form>
   );
 }
 

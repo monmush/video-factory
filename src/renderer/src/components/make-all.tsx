@@ -1,15 +1,10 @@
 import { boardOrder } from "@shared/board";
-import {
-  batchToMake,
-  costToFinishUsd,
-  costToPreviewUsd,
-  unknownPriceSteps,
-} from "@shared/cost/estimate";
+import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estimate";
 import { estimateText } from "@shared/cost/table";
 import type { Script } from "@shared/ipc";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { readyToMake } from "@shared/staging-status";
-import { followSeriesModels, stopsForPreview, type VideoJob } from "@shared/video-job";
+import { followSeriesModels, type VideoJob } from "@shared/video-job";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
 import { stagingOf } from "@/lib/staging";
@@ -32,8 +27,7 @@ export function sentVideosBatchAlsoFinishes(
 }
 
 export function priceOfThisHold(job: VideoJob): string {
-  const usd = (stopsForPreview(job) ? costToPreviewUsd(job) : costToFinishUsd(job)) ?? 0;
-  return `${estimateText(usd)}${unknownPriceSteps(job) ? " +?" : ""}`;
+  return `${estimateText(holdPriceUsd(job))}${unknownPriceSteps(job) ? " +?" : ""}`;
 }
 
 export function useBatch(sessionId: string) {

@@ -1040,18 +1040,24 @@ export async function agentDelete(
   });
 }
 
-export async function assertApprovable(sessionId: string): Promise<void> {
+export async function assertApprovable(sessionId: string, askingTurn?: string): Promise<void> {
   const board = await load(sessionId);
-  if (board.messages.some((m) => m.pending)) throw new Error("Đang làm yêu cầu trong khung chat");
+  if (board.messages.some((m) => m.pending && m.id !== askingTurn)) {
+    throw new Error("Đang làm yêu cầu trong khung chat");
+  }
   const scripts = boardOrder(board.scripts);
   if (scripts.length === 0) throw new Error("Chưa có kịch bản");
   if (scripts.some((s) => s.status === "writing")) throw new Error("Đang viết kịch bản");
   if (!scripts.some((s) => s.status === "ready")) throw new Error("Chưa có kịch bản viết xong");
 }
 
-export async function scriptsToCommit(sessionId: string, ids?: string[]): Promise<string[]> {
+export async function scriptsToCommit(
+  sessionId: string,
+  ids?: string[],
+  askingTurn?: string,
+): Promise<string[]> {
   const { ws, session } = await findSession(sessionId);
-  if (!session.approvedAt) await assertApprovable(sessionId);
+  if (!session.approvedAt) await assertApprovable(sessionId, askingTurn);
   const board = await load(sessionId);
   const done = committedIds(session, board.scripts);
   const open = finishedScripts(board.scripts).filter((s) => !done.includes(s.id));

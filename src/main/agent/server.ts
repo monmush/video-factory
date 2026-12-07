@@ -22,6 +22,7 @@ import { listenerIsApp, nonceOf, proofFor } from "../../agent-bridge/proof";
 import { TOOLS, type Tool } from "../chat/tools";
 import { dataDir } from "../paths";
 import { textAiIsOwn } from "../text-ai";
+import { spendGuard } from "./agent-spending";
 import {
   readConnection,
   removeConnection,
@@ -29,37 +30,57 @@ import {
   writeConnection,
   writeToolList,
 } from "./connection";
+import { LIBRARY_TOOLS } from "./library-tools";
 import { callOutside, listed, type OutsideEntry, offered } from "./outside-dispatch";
 import { OUTSIDE_TOOLS, type OutsideTool } from "./outside-tools";
-import { runFromOutside } from "./outside-turn";
+import { priceFromOutside, runFromOutside } from "./outside-turn";
 import { AGENT_PATH, isHello, refusal } from "./request-guard";
 
 const INSTRUCTIONS = `M5 Studio là ứng dụng làm hàng loạt video ngắn dọc có nhân vật nói chuyện.
 Cách sắp xếp: mỗi series có định hướng, nhân vật, sản phẩm và bối cảnh từ Thư viện. Trong series có các phiên làm việc; mỗi phiên có một bảng kịch bản đánh số #1, #2… Mỗi kịch bản được dàn dựng (chia cảnh, người xem thấy gì) rồi mới thành video.
-Thứ tự: series (create_series, update_series), rồi phiên làm việc (create_session), rồi kịch bản (add_script, add_scripts), rồi dàn dựng. Nhân vật, sản phẩm, bối cảnh chỉ chọn từ Thư viện đã có.
-Bạn chuẩn bị và rà soát: đọc và tạo series, viết và sửa kịch bản, dàn dựng, xem khung hình, lưu ghi nhớ. Mọi thay đổi hiện ngay trong ứng dụng; thay đổi trong phiên làm việc người dùng hoàn tác được.
-Ảnh, giọng và video chỉ người dùng tự làm trong M5 Studio, cũng như mọi bước tốn tiền. Bạn không bắt đầu được và không xác nhận được bước nào tốn tiền. Khi đã sẵn sàng, nói rõ việc gì đã xong và người dùng cần làm gì.
+Thứ tự: Thư viện (create_library_item, make_library_picture, make_voice), series (create_series, update_series), phiên làm việc (create_session), kịch bản (add_script, add_scripts), dàn dựng (stage_scripts), video (make_videos, list_videos, fix_video). Sản phẩm cần ảnh gốc nên người dùng thêm trong M5 Studio.
+Bạn làm được ảnh, giọng và video, nhưng đó là việc tốn tiền: lần gọi đầu chỉ báo giá. Luôn báo người dùng việc sẽ làm và giá, chỉ khi họ đồng ý mới gọi lại với quote. Không tự đồng ý thay người dùng. Người dùng đặt giới hạn chi mỗi ngày cho bạn trong M5 Studio.
+Mọi thay đổi hiện ngay trong ứng dụng; thay đổi trong phiên làm việc người dùng hoàn tác được, và dừng được video ở đó.
 Bắt đầu bằng list_series; list_sessions cho id phiên.`;
 
 const SESSION_ARG = {
   session: z.string().min(1).describe("id phiên làm việc (list_sessions)"),
 };
 
+const termsOf = (tool: Tool | OutsideTool) => ({
+  name: tool.name,
+  description: tool.description,
+  cost: tool.cost,
+  ...(tool.reach ? { reach: tool.reach } : {}),
+  ...(tool.readOnly ? { readOnly: tool.readOnly } : {}),
+  ...(tool.destructive ? { destructive: tool.destructive } : {}),
+});
+
 const sessionEntry = (tool: Tool): OutsideEntry => ({
-  ...tool,
+  ...termsOf(tool),
   shape: { ...SESSION_ARG, ...tool.shape },
+  ...(tool.price
+    ? { price: ({ session, ...args }) => priceFromOutside(tool, String(session), args) }
+    : {}),
   async call({ session, ...args }) {
-    return { kind: "text", text: await runFromOutside(tool, String(session), args) };
+    const turn = await runFromOutside(tool, String(session), args);
+    return { kind: "text", text: turn.text, unspentUsd: turn.unspentUsd };
   },
 });
 
 const plainEntry = (tool: OutsideTool): OutsideEntry => ({
-  ...tool,
+  ...termsOf(tool),
+  shape: tool.shape,
+  ...(tool.price ? { price: tool.price } : {}),
   call: (args) => tool.execute(args),
 });
 
 export const outsideEntries = (): OutsideEntry[] =>
-  offered([...OUTSIDE_TOOLS.map(plainEntry), ...TOOLS.map(sessionEntry)]);
+  offered([
+    ...OUTSIDE_TOOLS.map(plainEntry),
+    ...LIBRARY_TOOLS.map(plainEntry),
+    ...TOOLS.map(sessionEntry),
+  ]);
 
 const privateRoots = () =>
   [homedir(), tmpdir(), app.getPath("userData"), app.getPath("appData"), dataDir()].map((path) =>
@@ -83,12 +104,16 @@ function buildServer(): Server {
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed(entries) }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const roots = privateRoots();
-    const result: CallToolResult = await callOutside(entries, {
-      name: request.params.name,
-      args: request.params.arguments,
-      ownTextAi: textAiIsOwn(),
-      roots: [...new Set([...roots, ...roots.map((r) => r.replace(/^\/private/, ""))])],
-    });
+    const result: CallToolResult = await callOutside(
+      entries,
+      {
+        name: request.params.name,
+        args: request.params.arguments,
+        ownTextAi: textAiIsOwn(),
+        roots: [...new Set([...roots, ...roots.map((r) => r.replace(/^\/private/, ""))])],
+      },
+      spendGuard(),
+    );
     return result;
   });
   return server;
