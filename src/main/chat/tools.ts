@@ -42,7 +42,13 @@ import {
   jobPhase,
   type VideoJob,
 } from "../../shared/video-job";
-import { inChat, type ToolCost, type ToolReach, type ToolTerms } from "../agent/outside-policy";
+import {
+  inChat,
+  outsideError,
+  type ToolCost,
+  type ToolReach,
+  type ToolTerms,
+} from "../agent/outside-policy";
 import * as board from "../board";
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
@@ -74,6 +80,7 @@ interface ToolDef<S extends z.ZodRawShape> {
   cost: ToolCost;
   reach?: ToolReach;
   readOnly?: true;
+  destructive?: true;
   run(args: z.infer<z.ZodObject<S>>, host: ToolHost): Promise<string>;
 }
 
@@ -83,6 +90,7 @@ export interface Tool extends ToolTerms {
   shape: z.ZodRawShape;
   pending: string;
   readOnly?: true;
+  destructive?: true;
   execute(args: unknown, host: ToolHost): Promise<string>;
 }
 
@@ -94,6 +102,7 @@ const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   cost: def.cost,
   ...(def.reach ? { reach: def.reach } : {}),
   ...(def.readOnly ? { readOnly: def.readOnly } : {}),
+  ...(def.destructive ? { destructive: def.destructive } : {}),
   async execute(args, host) {
     const parsed = z.object(def.shape).safeParse(args ?? {});
     if (!parsed.success) throw new Error(parsed.error.message);
@@ -408,6 +417,11 @@ function changeSummary(changed: { replaced: number[]; inserted: number; deleted:
   return text && `${text[0]?.toLocaleUpperCase("vi")}${text.slice(1)}`;
 }
 
+function reasonFor(host: ToolHost, error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return host.outside ? outsideError(message) : message;
+}
+
 const stagingStarts = (host: ToolHost) =>
   host.outside ? "ngay bây giờ" : "ngay khi bạn trả lời xong";
 
@@ -524,6 +538,7 @@ export const TOOLS = [
     },
     pending: "Sửa kịch bản",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ number, ...patch }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
@@ -580,6 +595,7 @@ export const TOOLS = [
     },
     pending: "Sửa câu thoại",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ number, changes }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
@@ -681,6 +697,7 @@ export const TOOLS = [
     },
     pending: "Đặt độ dài",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ numbers, seconds: targetSec }, host) {
       const { scripts } = await pick(host.sessionId, numbers);
@@ -786,6 +803,7 @@ export const TOOLS = [
     },
     pending: "Sửa kịch bản",
     cost: "own-ai",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ numbers, all, instruction, target_seconds }, host) {
       const ordered = await board.orderedScripts(host.sessionId);
@@ -837,6 +855,7 @@ export const TOOLS = [
     },
     pending: "Đặt tỉ lệ sản phẩm",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ products }, host) {
       host.label("Đặt tỉ lệ sản phẩm");
@@ -875,6 +894,7 @@ export const TOOLS = [
     },
     pending: "Đổi sản phẩm",
     cost: "own-ai",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ assignments }, host) {
       const { scripts } = await pick(
@@ -903,7 +923,7 @@ export const TOOLS = [
                 ),
               };
             } catch (error) {
-              return { ...t, error: error instanceof Error ? error.message : String(error) };
+              return { ...t, error: reasonFor(host, error) };
             }
           }),
         ),
@@ -934,6 +954,7 @@ export const TOOLS = [
     shape: { numbers: z.array(z.number().int().min(1)).min(1) },
     pending: "Xóa kịch bản",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ numbers }, host) {
       const { scripts } = await pick(host.sessionId, numbers);
@@ -992,6 +1013,7 @@ export const TOOLS = [
     },
     pending: "Lưu ý dàn dựng",
     cost: "own-ai",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ number, shot, want }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
@@ -1031,6 +1053,7 @@ export const TOOLS = [
     },
     pending: "Dàn dựng",
     cost: "own-ai",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ numbers, again }, host) {
       const { scripts } = await pick(host.sessionId, numbers);
@@ -1179,6 +1202,7 @@ export const TOOLS = [
     },
     pending: "Ghi nhớ",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ text, area, scope, replace_id, script, words }, host) {
       const { series } = await seriesOf(host.sessionId);
@@ -1214,6 +1238,7 @@ export const TOOLS = [
     },
     pending: "Lưu vào series",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ slot, text, product, target_seconds }, host) {
       if ((slot === undefined) !== (text === undefined)) {
@@ -1243,6 +1268,7 @@ ${directionText(saved) || "(Chưa có định hướng.)"}`;
     shape: { id: z.string().min(1) },
     pending: "Bỏ ghi nhớ",
     cost: "free",
+    destructive: true,
     reach: "chat-and-outside",
     async run({ id }, host) {
       host.label("Bỏ ghi nhớ");

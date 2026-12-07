@@ -5,6 +5,7 @@ import {
   resultCost,
 } from "../shared/cost/rates";
 import { isNetworkError } from "../shared/net-error";
+import { refusePaidFromOutside } from "./agent/outside-work";
 import { refreshMediaBalanceSoon } from "./balances";
 import {
   billableUnits,
@@ -126,6 +127,7 @@ export function falCall<T>(
   onSubmitted?: (requestId: string) => void,
 ): Promise<FalCallResult<T>> {
   return duringBlockingPaidCall(async () => {
+    refusePaidFromOutside();
     const { cost: _, costIsEstimate: __, purpose, ...extra } = log;
     const { request_id: requestId } = await fal.queue.submit(endpoint, { input });
     onSubmitted?.(requestId);

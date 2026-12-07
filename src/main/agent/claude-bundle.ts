@@ -5,7 +5,7 @@ import { app, nativeImage, shell } from "electron";
 import { zipSync } from "fflate";
 import iconPath from "../../../build/icon.png?asset";
 import { connectionDir } from "./connection";
-import { plainTools, sessionTools } from "./server";
+import { outsideEntries } from "./server";
 
 const BRIDGE_FILE = "agent-bridge.js";
 const ICON_SIDE = 512;
@@ -35,7 +35,7 @@ function manifest() {
         env: {},
       },
     },
-    tools: [...plainTools(), ...sessionTools()].map((t) => ({
+    tools: outsideEntries().map((t) => ({
       name: t.name,
       description: t.description,
     })),

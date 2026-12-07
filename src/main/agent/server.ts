@@ -1,19 +1,26 @@
 import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import {
   createServer,
+  type Server as HttpServer,
   request as httpRequest,
   type IncomingMessage,
-  type Server,
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { homedir, tmpdir } from "node:os";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { app } from "electron";
 import { z } from "zod";
 import { listenerIsApp, nonceOf, proofFor } from "../../agent-bridge/proof";
 import { TOOLS, type Tool } from "../chat/tools";
+import { dataDir } from "../paths";
 import { textAiIsOwn } from "../text-ai";
 import {
   readConnection,
@@ -22,8 +29,8 @@ import {
   writeConnection,
   writeToolList,
 } from "./connection";
-import { offeredOutside, outsideError, outsideRefusal, outsideText } from "./outside-policy";
-import { OUTSIDE_TOOLS, type OutsideResult, type OutsideTool } from "./outside-tools";
+import { callOutside, listed, type OutsideEntry, offered } from "./outside-dispatch";
+import { OUTSIDE_TOOLS, type OutsideTool } from "./outside-tools";
 import { runFromOutside } from "./outside-turn";
 import { AGENT_PATH, isHello, refusal } from "./request-guard";
 
@@ -37,71 +44,52 @@ const SESSION_ARG = {
   session: z.string().min(1).describe("id phiên làm việc (list_sessions)"),
 };
 
-const text = (value: string, isError = false): CallToolResult => ({
-  content: [{ type: "text", text: isError ? outsideError(value) : outsideText(value) }],
-  ...(isError ? { isError: true } : {}),
+const sessionEntry = (tool: Tool): OutsideEntry => ({
+  ...tool,
+  shape: { ...SESSION_ARG, ...tool.shape },
+  async call({ session, ...args }) {
+    return { kind: "text", text: await runFromOutside(tool, String(session), args) };
+  },
 });
 
-const shown = (result: OutsideResult): CallToolResult =>
-  result.kind === "text"
-    ? text(result.text)
-    : {
-        content: [
-          { type: "text", text: outsideText(result.text) },
-          { type: "image", data: result.data, mimeType: result.mimeType },
-        ],
-      };
-
-async function answer(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
-  try {
-    return await work();
-  } catch (error) {
-    console.warn("[agent] tool failed:", error);
-    return text(error instanceof Error ? error.message : String(error), true);
-  }
-}
-
-function refused(tool: Tool | OutsideTool): CallToolResult | null {
-  const why = outsideRefusal(tool, textAiIsOwn());
-  return why ? text(why, true) : null;
-}
-
-const annotations = (tool: { readOnly?: true }) => ({
-  readOnlyHint: tool.readOnly === true,
-  destructiveHint: false,
-  openWorldHint: false,
+const plainEntry = (tool: OutsideTool): OutsideEntry => ({
+  ...tool,
+  call: (args) => tool.execute(args),
 });
 
-export const sessionTools = () => TOOLS.filter(offeredOutside);
-export const plainTools = () => OUTSIDE_TOOLS.filter(offeredOutside);
+export const outsideEntries = (): OutsideEntry[] =>
+  offered([...OUTSIDE_TOOLS.map(plainEntry), ...TOOLS.map(sessionEntry)]);
 
-function buildServer(): McpServer {
-  const server = new McpServer(
-    { name: "m5-studio", version: app.getVersion() },
-    { instructions: INSTRUCTIONS },
+const privateRoots = () =>
+  [homedir(), tmpdir(), app.getPath("userData"), app.getPath("appData"), dataDir()].map((path) =>
+    realpathOr(path),
   );
-  for (const tool of plainTools()) {
-    server.registerTool(
-      tool.name,
-      { description: tool.description, inputSchema: tool.shape, annotations: annotations(tool) },
-      (args: Record<string, unknown>) =>
-        answer(async () => refused(tool) ?? shown(await tool.execute(args))),
-    );
+
+function realpathOr(path: string) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
   }
-  for (const tool of sessionTools()) {
-    server.registerTool(
-      tool.name,
-      {
-        description: tool.description,
-        inputSchema: { ...SESSION_ARG, ...tool.shape },
-        annotations: annotations(tool),
-      },
-      ({ session, ...args }: Record<string, unknown>) =>
-        answer(
-          async () => refused(tool) ?? text(await runFromOutside(tool, String(session), args)),
-        ),
-    );
-  }
+}
+
+function buildServer(): Server {
+  const entries = outsideEntries();
+  const server = new Server(
+    { name: "m5-studio", version: app.getVersion() },
+    { capabilities: { tools: { listChanged: true } }, instructions: INSTRUCTIONS },
+  );
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed(entries) }));
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const roots = privateRoots();
+    const result: CallToolResult = await callOutside(entries, {
+      name: request.params.name,
+      args: request.params.arguments,
+      ownTextAi: textAiIsOwn(),
+      roots: [...new Set([...roots, ...roots.map((r) => r.replace(/^\/private/, ""))])],
+    });
+    return result;
+  });
   return server;
 }
 
@@ -140,7 +128,7 @@ async function serve(req: IncomingMessage, res: ServerResponse, token: string, p
   await transport.handleRequest(req, res);
 }
 
-let running: { server: Server; token: string } | null = null;
+let running: { server: HttpServer; token: string } | null = null;
 
 function listTools(port: number, token: string): Promise<unknown[]> {
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });

@@ -44,6 +44,15 @@ describe("what an outside agent may read", () => {
     expect(text).toContain("Lưu ở");
   });
 
+  it("hides a path with spaces, a known private folder and stack lines", () => {
+    const text = outsideText(
+      "Không mở được /Users/someone/Library/Application Support/M5 Studio/a.png\n    at read (x.js:1:2)\nẢnh ở /data/m5/b.png",
+      ["/data/m5"],
+    );
+    expect(text).not.toMatch(/someone|Application Support|M5 Studio\/|at read|\/data\/m5/);
+    expect(text).toContain("Không mở được");
+  });
+
   it("keeps model names", () => {
     expect(outsideText("Mô hình Wan 3.0 và GPT Image 2.6")).toBe(
       "Mô hình Wan 3.0 và GPT Image 2.6",

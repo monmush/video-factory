@@ -266,6 +266,7 @@ import {
   guessVoiceTraits,
 } from "../../shared/voices";
 import { record, recordDerived } from "../activity";
+import { asOutsideWork, asOwnerWork, isOutsideWork } from "../agent/outside-work";
 import { getBoard, onBoardChanged } from "../board";
 import { assertRoomFor } from "../disk-space";
 import { type Canceller, falCancel, falCancelUnlessStarted } from "../fal";
@@ -339,6 +340,7 @@ import {
   submitSwap,
 } from "./speech";
 import { StagingStopped } from "./staging";
+import { groupAsks, joinAsks, type StagingAsk, StagingWaits } from "./staging-waits";
 import {
   cancelFrame,
   cancelShot,
@@ -787,7 +789,7 @@ function schedule() {
   scheduled = true;
   setTimeout(() => {
     scheduled = false;
-    pump();
+    asOwnerWork(pump);
   }, 50);
 }
 
@@ -798,10 +800,17 @@ export async function jobsFor(sessionId: string): Promise<VideoJob[]> {
 
 interface StagingHold {
   holders: number;
-  asked: Map<string, boolean>;
+  asked: Map<string, StagingAsk>;
 }
 
 const stagingHolds = new Map<string, StagingHold>();
+
+const askedNow = (again: boolean): StagingAsk => ({ again, outside: isOutsideWork() });
+
+function stageAs(sessionId: string, scriptIds: string[], ask: StagingAsk): Promise<null> {
+  const run = () => stage(sessionId, scriptIds, ask.again);
+  return ask.outside ? asOutsideWork(run) : asOwnerWork(run);
+}
 
 export function holdStaging(sessionId: string): () => void {
   const hold = stagingHolds.get(sessionId) ?? { holders: 0, asked: new Map() };
@@ -814,11 +823,9 @@ export function holdStaging(sessionId: string): () => void {
     hold.holders -= 1;
     if (hold.holders > 0) return;
     stagingHolds.delete(sessionId);
-    const asked = [...hold.asked];
-    const once = asked.filter(([, again]) => !again).map(([id]) => id);
-    const again = asked.filter(([, again]) => again).map(([id]) => id);
-    void stage(sessionId, once).catch(logStaging);
-    void stage(sessionId, again, true).catch(logStaging);
+    for (const { ids, ask } of groupAsks(hold.asked)) {
+      void stageAs(sessionId, ids, ask).catch(logStaging);
+    }
   };
 }
 
@@ -840,7 +847,7 @@ export async function askToStage(
     await stage(sessionId, scriptIds, again);
     return;
   }
-  for (const id of scriptIds) hold.asked.set(id, again || hold.asked.get(id) === true);
+  for (const id of scriptIds) hold.asked.set(id, joinAsks(hold.asked.get(id), askedNow(again)));
 }
 
 const logStaging = (error: unknown) =>
@@ -1065,6 +1072,13 @@ export async function carryToCopy(
 }
 
 const stagings = new Map<string, AbortController>();
+const stagingWaits = new StagingWaits();
+
+function stageWhatWaited(key: string, sessionId: string, scriptId: string) {
+  if (stagings.has(key) || preparing.has(key)) return;
+  const waited = stagingWaits.take(key);
+  if (waited) void stageAs(sessionId, [scriptId], waited).catch(logStaging);
+}
 
 export const isStaging = () => stagings.size > 0;
 const preparing = new Set<string>();
@@ -1082,7 +1096,9 @@ async function beginStaging(key: string): Promise<void> {
     noticeMaking();
     throw error;
   }
-  void finishStaging(key, planning, staging).catch(logStaging);
+  void finishStaging(key, planning, staging)
+    .catch(logStaging)
+    .finally(() => stageWhatWaited(key, job.sessionId, job.scriptId));
 }
 
 async function finishStaging(key: string, planning: VideoJob | null, staging: AbortController) {
@@ -1108,7 +1124,11 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
   for (const scriptId of new Set(scriptIds)) {
     const key = keyOf(sessionId, scriptId);
     const script = find(scriptId);
-    if (!script || preparing.has(key) || stagings.has(key)) continue;
+    if (!script) continue;
+    if (preparing.has(key) || stagings.has(key)) {
+      stagingWaits.ask(key, askedNow(again));
+      continue;
+    }
     const job = jobs.get(key);
     const status = stagingStatus(job, script);
     if (!stageable(script) || status === "started" || status === "staging") continue;
@@ -1121,6 +1141,7 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
       if (!(error instanceof JobInUse)) logStaging(error);
     } finally {
       preparing.delete(key);
+      stageWhatWaited(key, sessionId, scriptId);
     }
   }
   return null;
