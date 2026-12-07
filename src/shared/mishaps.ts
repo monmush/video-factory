@@ -5,6 +5,8 @@ export const MISHAP_KINDS = [
   "gaze",
   "cut",
   "cut-kept",
+  "lips",
+  "lips-kept",
   "silent",
   "too-long",
   "long-prompt",

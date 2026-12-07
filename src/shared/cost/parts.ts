@@ -2,6 +2,7 @@ import type { JobCut, VideoJob } from "../video-job";
 import type { PaidItem } from "./charges";
 import type { StepEstimate } from "./estimate";
 import { speechCost } from "./speech-cost";
+import { swapCost } from "./swap-cost";
 import { voiceCost } from "./voice-cost";
 
 export interface CostPart {
@@ -12,4 +13,4 @@ export interface CostPart {
   stepLabel: (step: string) => string | null;
 }
 
-export const COST_PARTS: readonly CostPart[] = [voiceCost, speechCost];
+export const COST_PARTS: readonly CostPart[] = [voiceCost, speechCost, swapCost];

@@ -1,17 +1,29 @@
 import type { Mishap, MishapKind } from "./mishaps";
 import { type ModelKind, modelName } from "./models";
 import { frameFor, type JobShot, segmentAnchor, type VideoJob } from "./video-job";
+import { isVoiceModelId, voiceModel } from "./voice-models";
+import { SWAP_MODEL } from "./voice-swap";
 
 type Made = "still" | "clip";
 type Outcome = "made" | "making" | "failed";
 
 const REDRAWN_KINDS: readonly MishapKind[] = ["lettering", "packaging", "people", "gaze"];
-const NOTHING_REDONE_KINDS: readonly MishapKind[] = ["still-instead", "simpler", "cut-kept"];
+const NOTHING_REDONE_KINDS: readonly MishapKind[] = [
+  "still-instead",
+  "simpler",
+  "cut-kept",
+  "lips-kept",
+];
 
 const MODEL_KIND: Record<Made, ModelKind> = { still: "image", clip: "motion" };
 
+function nameOf(made: Made, model: string): string {
+  if (model === SWAP_MODEL.id) return SWAP_MODEL.name;
+  return isVoiceModelId(model) ? voiceModel(model).name : modelName(MODEL_KIND[made], model);
+}
+
 function who(made: Made, model: string | undefined): string {
-  const name = model ? modelName(MODEL_KIND[made], model) : undefined;
+  const name = model ? nameOf(made, model) : undefined;
   return name && name !== model ? name : "mô hình";
 }
 
@@ -31,6 +43,10 @@ function cause(kind: MishapKind, made: Made, model: string | undefined): string 
       return "Lời nói bị cắt ở cuối";
     case "cut-kept":
       return "Lời nói có thể bị cắt ở cuối, hãy nghe lại cảnh này";
+    case "lips":
+      return "Giọng mới lệch khẩu hình";
+    case "lips-kept":
+      return "Giọng có thể lệch khẩu hình, hãy xem lại cảnh này";
     case "silent":
       return `${by} không nói lời thoại`;
     case "too-long":
@@ -58,6 +74,7 @@ function consequence(kind: MishapKind, made: Made, outcome: Exclude<Outcome, "fa
   if (NOTHING_REDONE_KINDS.includes(kind)) return "";
   const tense = outcome === "made" ? "đã" : "đang";
   if (kind === "cut") return ` nên ${tense} tạo lại dài hơn`;
+  if (kind === "lips") return ` nên ${tense} thay giọng lại`;
   if (REDRAWN_KINDS.includes(kind)) return ` nên ${tense} ${made === "still" ? "vẽ" : "tạo"} lại`;
   return `, ${tense} thử lại`;
 }

@@ -73,7 +73,8 @@ export async function voiceChoice(
   text: string,
   character: VoiceTraits,
 ): Promise<VoiceChoice> {
-  const file = sampleFile(text, character);
+  const plan = automaticPlan(text, character);
+  const file = fileOf(plan);
   return {
     characterId,
     text,
@@ -81,6 +82,7 @@ export async function voiceChoice(
     file,
     ready: await sampleExists(file),
     model: DEFAULT_VOICE_MODEL,
+    preset: plan.preset,
   };
 }
 

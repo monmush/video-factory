@@ -1,10 +1,12 @@
 import { frameUsd, inFlightUsd, shotEstimateUsd, soundAskUsd } from "./cost/estimate";
 import { VOICE_SAMPLE_USD } from "./cost/rates";
+import { swapEstimateUsd } from "./cost/swap-cost";
 import { formatCost } from "./credits";
 import { segmentEstimateUsd } from "./model-requests";
 import { soundInFlight } from "./sound";
 import { actionKey, type JobStep, requestWithdrawn, stopJob, type VideoJob } from "./video-job";
 import { voiceInFlight } from "./voice-step";
+import { swapping } from "./voice-swap";
 
 export interface PaidWork {
   videos: number;
@@ -52,6 +54,14 @@ export const sentRequests = (job: VideoJob): SentRequest[] => [
     (s) => segmentEstimateUsd(job, s),
   ),
   ...sent(
+    (job.segments ?? [])
+      .filter(swapping)
+      .filter((s) => s.swap.state === "rendering")
+      .map((segment) => ({ segment, ...segment.swap })),
+    ({ segment }) => ({ swap: segment.id }),
+    ({ segment }) => swapEstimateUsd(job, segment),
+  ),
+  ...sent(
     (job.sounds ?? []).filter(soundInFlight),
     (s) => ({ sound: s.id }),
     (s) => soundAskUsd(job, s),
@@ -71,9 +81,11 @@ export const stepKey = (step: JobStep) =>
         ? { kind: "poll-shot", index: step.shot }
         : "segment" in step
           ? { kind: "poll-segment", segment: step.segment }
-          : "voice" in step
-            ? { kind: "poll-voice", voice: step.voice }
-            : { kind: "poll-sound", sound: step.sound },
+          : "swap" in step
+            ? { kind: "poll-swap", segment: step.swap }
+            : "voice" in step
+              ? { kind: "poll-voice", voice: step.voice }
+              : { kind: "poll-sound", sound: step.sound },
   );
 
 const beingSent = <T extends { sending?: string }>(
@@ -87,6 +99,7 @@ export function stepsOut(job: VideoJob): JobStep[] {
     ...beingSent(job.frames, (f) => ({ frame: f.id })),
     ...beingSent(job.shots, (s) => ({ shot: s.index })),
     ...beingSent(job.segments ?? [], (s) => ({ segment: s.id })),
+    ...(job.segments ?? []).filter((s) => s.swap?.sending).map((s) => ({ swap: s.id })),
     ...beingSent(job.sounds ?? [], (s) => ({ sound: s.id })),
     ...beingSent(job.voices ?? [], (v) => ({ voice: v.characterId })),
   ];

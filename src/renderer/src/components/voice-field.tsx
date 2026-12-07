@@ -4,7 +4,9 @@ import {
   cleanSpoken,
   DEFAULT_VOICE_MODEL,
   MAX_SPOKEN_CHARS,
+  RECOMMENDED_VOICE_MODELS,
   VOICE_MODELS,
+  type VoiceModel,
   type VoiceModelId,
   voiceModel,
   voiceSampleUsd,
@@ -40,15 +42,24 @@ const MODEL_GROUPS = [
 const priceText = (model: VoiceModelId, spoken: string) =>
   `~${formatSmallCost(voiceSampleUsd(model, spoken))}`;
 
+const RECOMMENDED = "Đề xuất";
+
 function pickerGroups(spoken: string): PickerGroup[] {
-  return MODEL_GROUPS.map(({ label, group }) => ({
-    label,
-    models: VOICE_MODELS.filter((m) => m.group === group).map((m) => ({
-      id: m.id,
-      name: m.name,
-      price: priceText(m.id, spoken),
-    })),
-  }));
+  const row = (m: VoiceModel) => ({
+    id: m.id,
+    name: m.name,
+    price: priceText(m.id, spoken),
+    ...(RECOMMENDED_VOICE_MODELS.includes(m.id) ? { note: RECOMMENDED } : {}),
+  });
+  const recommended = RECOMMENDED_VOICE_MODELS.map(voiceModel);
+  const others = VOICE_MODELS.filter((m) => !RECOMMENDED_VOICE_MODELS.includes(m.id));
+  return [
+    { models: recommended.map(row) },
+    ...MODEL_GROUPS.map(({ label, group }) => ({
+      label,
+      models: others.filter((m) => m.group === group).map(row),
+    })).filter((g) => g.models.length > 0),
+  ];
 }
 
 export function VoiceField({

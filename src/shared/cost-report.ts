@@ -2,7 +2,9 @@ import { type ActivityRecord, videoDoneEvent } from "./activity";
 import type { ChargeKind } from "./cost/charges";
 import type { Workspace } from "./ipc";
 import { MISHAP_KINDS } from "./mishaps";
+import { READ_PURPOSE } from "./speech-reading";
 import type { TimedPhase, VideoJob } from "./video-job";
+import { SWAP_PURPOSE } from "./voice-swap";
 
 export type CostKind =
   | Exclude<ChargeKind, "cutout" | "motion">
@@ -27,6 +29,8 @@ const PURPOSE_KIND: Partial<Record<string, CostKind>> = {
   "video-shot": "clip",
   "video-sound": "sound",
   "character-voice": "voice",
+  [READ_PURPOSE]: "voice",
+  [SWAP_PURPOSE]: "voice",
   "video-voice": "voice",
   "video-abandoned": "abandoned",
   "generate-angle": "library",

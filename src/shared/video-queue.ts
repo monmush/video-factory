@@ -18,6 +18,7 @@ const shotMadeByProvider = (job: Pick<VideoJob, "shots">, index: number) => {
 export const sendsRequest = (job: Pick<VideoJob, "shots">, action: JobAction) =>
   action.kind === "frame" ||
   action.kind === "submit-segment" ||
+  action.kind === "submit-swap" ||
   action.kind === "submit-sound" ||
   action.kind === "submit-voice" ||
   (action.kind === "submit-shot" && shotMadeByProvider(job, action.index));

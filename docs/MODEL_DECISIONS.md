@@ -36,6 +36,12 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 | Seedance 2.5 | 4–30 s | $0.47 |
 | Seedance 2.5 Flash | 4–30 s | $0.30 |
 | Vidu Q4 | 3–16 s | $0.10 |
+| Veo 3.1 | 4, 6 or 8 s | $0.43 |
+| Veo 3.1 Fast | 4, 6 or 8 s | $0.18 |
+| Veo 3.1 Lite | 4, 6 or 8 s | $0.08 |
+| Gemini Omni Flash 1.2 | 4–15 s | $0.06 |
+
+Since 7 December 2026 the last four speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and $0.0273 a second) plus $0.03 a second for the replacement, an estimate (`VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED`). They are never asked for less than 4 seconds, the shortest video the replacement takes. "Tự động" and the fallback models do not change.
 
 **Video cảnh quay.** The seven above (MiniMax H3 Max Turbo costs $0.04 here), and:
 
@@ -59,7 +65,7 @@ Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot'
 
 ### Names on the marketing page that are not offered, and why
 
-- **Veo 3.1, Kling Video v3, OmniHuman 1.5 for speaking.** Veo 3.1 has no voice input. Kling Video v3 speaks Chinese and English only and translates other languages into English. OmniHuman only moves a face to a finished recording, which is the way of making videos removed on 25 November. Veo 3.1 is offered for scenes without speech; the other two are not offered.
+- **Kling Video v3, OmniHuman 1.5 for speaking.** Kling Video v3 speaks Chinese and English only and translates other languages into English. OmniHuman only moves a face to a finished recording, which is the way of making videos removed on 25 November. Neither is offered. (Veo 3.1 was in this list until 7 December 2026; it now speaks with its voice replaced.)
 - **Kling 4.0 for speaking.** It can use a voice, but through an extra paid call that registers the voice first, and it may turn Vietnamese into English as version 3 does. Offered for scenes without speech; speaking waits for a paid test.
 - **Nano Banana 2, GPT Image 2.5, GPT Image 2.** The provider marks the first two as replaced by 2.1 and 2.6; GPT Image 2 costs about four times GPT Image 2.6 for the same picture.
 - **FLUX.2 Pro for a video's pictures.** It limits all reference photos together to 9 megapixels and bills by megapixel, which does not fit eight references. It stays in the library, where a picture has one reference.
@@ -72,14 +78,16 @@ Looked at and left out: HeyGen Video (five times cheaper than Wan 3.0, at least 
 1. **The series.** "Sửa series", "Series mới", the chip on the series page's prompt box and the "Mô hình" chip beside "Phụ đề" on the Video page all change the same setting. A video follows its series until its first paid request, then keeps what it was made with. So a change applies to every video made after it and never to a video already made. The Video-page chip edits the series, not one batch: a choice that silently went back to the default in the next batch would make paid videos on a model the operator did not want.
 2. **One video**, before it starts paying: "Mô hình" on its card, per kind "Theo series" or a model. When the video is staged, each model shows what this video costs with it.
 3. **Another take**: "Tạo bản khác" lists the speaking models and makes a copy of the script on the chosen one, beside the first video.
-4. **One scene**: the redo bar chooses what to make again, "Video" (the clip, from the same picture) or "Hình ảnh" (the picture and what is made from it), and a model for it, with the price of that redo. A failed scene's "Thử lại" goes through the same bar. The choice is for that scene only and never changes the video's models.
+4. **One scene**: the redo bar chooses what to make again, "Video" (the clip, from the same picture) or "Hình ảnh" (the picture and what is made from it), and a model for it, with the price of that redo. A failed scene's "Thử lại" goes through the same bar. The choice is for that scene only and never changes the video's models. Since 7 December 2026 the bar starts with the muted word "Làm lại", and a scene whose line is read by a voice model offers "Giọng" first: it reads the line again with the character's voice, with no model choice and no wish field; a failed reading's "Thử lại" has neither either. A scene whose voice was replaced offers "Giọng" too: it replaces the voice again from the clip the model made, without making the clip again; "Video" makes the clip and then its replacement again.
 
 A speaking clip of a finished video can be made again since this change; before, anything that touched speech was refused. Only that clip is paid. The rest of the video is kept, the dialogue track is rebuilt around the new clip, and "Bản trước" switches back.
 
 ## What a video shows
 
 - Its card names its speaking model, its scene model when that differs, and its picture model.
-- Clicking that line lists every model the video really used, per kind, including the voice model.
+- Clicking that line lists every model the video really used, per kind, including the voice model; a voice model that read a line is listed under "Giọng nói" too (HeyGen Voice when it read an uploaded voice).
+- The operator never picks how a line is voiced: a line whose speaker is on screen is spoken by the video model, a line whose speaker is off screen is read by the voice model of the character's voice ("Lồng tiếng" on its scenes), see [video generation](VIDEO_GENERATION_DECISIONS.md).
+- A video whose voices were replaced lists "Thay giọng" with Seed Audio 1.5.
 - A scene made by a model other than the video's own carries that model's name on its tile.
 
 ## When a model cannot take a request
@@ -109,7 +117,7 @@ What this change does so that none of the three is closed off:
 - **Every made thing records its maker and can carry its own choice**: pictures, clips, speaking clips, sounds, the voice. A narration track is one more such thing, so "make this again on another model" and "Bản trước" apply to it unchanged.
 - **A saved voice already records the model and the preset that made it**, so the same voice can read any text later. An uploaded voice has only a recording and would need a model that copies a voice.
 
-### Letting a model speak that takes no voice sample (looked up 4 December 2026, not built, not tested)
+### Letting a model speak that takes no voice sample (looked up 4 December 2026; "Voice after" built 7 December 2026 for Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite and Gemini Omni Flash 1.2)
 
 Today this cannot go wrong: "Video nhân vật nói" lists only models that take the voice sample, and a scene without speech needs no sound from its model (the clip's own sound is dropped; room and spot sounds come from the sound model). To offer more models for speaking, the step "make a speaking clip" gets more than one way to do its job. The operator still only picks a model; the app knows which way that model needs, prices the extra call, and lists both models under what the video used. Every way hands back the same thing, a clip in which the character says the line in their voice, so nothing after that step changes.
 

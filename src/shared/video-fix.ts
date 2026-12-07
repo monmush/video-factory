@@ -1,5 +1,6 @@
 import { PACKED_NO_FIX } from "./archive";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
+import { swapEstimateUsd, swapsTheVoice } from "./cost/swap-cost";
 import { withoutCutMarks } from "./download";
 import { segmentEstimateUsd } from "./model-requests";
 import { isModel, type ModelKind } from "./models";
@@ -7,10 +8,13 @@ import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./s
 import {
   type DialogueSource,
   heardOf,
+  isRead,
   type JobSegment,
+  resultKept,
   segmentRemade,
   speechTimeline,
 } from "./speech";
+import { voiceRedoable } from "./speech-reading";
 import {
   cutOf,
   failedSegmentAt,
@@ -28,10 +32,12 @@ import {
   withPick,
   withSpeech,
 } from "./video-job";
+import { swapFailed, swapping, swapRemade } from "./voice-swap";
 
 export type FixChange =
   | { op: "redo_shot"; shot: number; visual?: string; note?: string; model?: string }
   | { op: "redo_still"; frame: string; note?: string; model?: string }
+  | { op: "redo_voice"; shot: number }
   | { op: "replace_line"; line: number; shots: PlannedShot[] };
 
 export const canFix = (job: VideoJob) =>
@@ -148,7 +154,7 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
 
 const SPEECH_FIXED = "Chưa sửa được phần lời nói của video";
 
-const FIX_OPS: readonly string[] = ["redo_shot", "redo_still", "replace_line"];
+const FIX_OPS: readonly string[] = ["redo_shot", "redo_still", "redo_voice", "replace_line"];
 
 export const MADE_THE_OLD_WAY = "Video làm theo cách cũ";
 
@@ -209,7 +215,25 @@ const toPlaceAgain = (s: JobShot): JobShot => ({
 });
 
 const remakeSegmentsOf = (segments: JobSegment[] | undefined, frameId: string) =>
-  segments?.map((g) => (g.frame === frameId && segmentDone(g) ? segmentRemade(g) : g));
+  segments?.map((g) =>
+    g.frame === frameId && !isRead(g) && segmentDone(g) ? segmentRemade(g) : g,
+  );
+
+export const voiceSegmentAt = (job: Pick<VideoJob, "segments">, index: number) =>
+  job.segments?.find((g) => g.shots.includes(index) && voiceRedoable(g));
+
+const NO_VOICE_TO_REDO = "Cảnh này không có giọng làm lại riêng được";
+
+function redoVoice(job: VideoJob, index: number): VideoJob {
+  const segment = voiceSegmentAt(job, index);
+  if (!segment) throw new FixError(NO_VOICE_TO_REDO);
+  return {
+    ...job,
+    segments: job.segments?.map((g) =>
+      g.id !== segment.id ? g : swapping(g) ? swapRemade(g) : segmentRemade(g),
+    ),
+  };
+}
 
 const joinedWishes = (...wishes: (string | undefined)[]) =>
   wishes
@@ -239,6 +263,8 @@ function applyChange(job: VideoJob, change: FixChange): VideoJob {
       return redoShot(job, change.shot, change.visual, change.note, change.model);
     case "redo_still":
       return redoStill(job, change.frame, change.note, change.model);
+    case "redo_voice":
+      return redoVoice(job, change.shot);
     case "replace_line":
       return replaceLine(job, change.line, change.shots);
   }
@@ -486,7 +512,12 @@ export function fixScope(job: VideoJob, changes: FixChange[], now: string) {
 export const settled = (job: VideoJob) =>
   !job.shots.some((s) => s.state === "rendering") &&
   !job.frames.some((f) => !f.file && f.requestId) &&
-  !(job.segments ?? []).some((s) => s.state === "rendering" || s.sending);
+  !(job.segments ?? []).some(segmentAtWork);
+
+const segmentAtWork = (s: JobSegment) =>
+  swapping(s)
+    ? s.swap.state === "queued" || s.swap.state === "rendering" || Boolean(s.swap.sending)
+    : s.state === "rendering" || Boolean(s.sending);
 
 export const previousIsNewer = (job: VideoJob) => (job.previous?.cutRev ?? 0) > (job.cutRev ?? 0);
 
@@ -511,6 +542,12 @@ export function restorePrevious(job: VideoJob, now: string): VideoJob {
   };
 }
 
+function clipAndSwapUsd(job: VideoJob, segment: JobSegment): number | null {
+  const clip = segmentEstimateUsd(job, segment);
+  if (clip === null || !swapsTheVoice(job, segment)) return clip;
+  return clip + swapEstimateUsd(job, segment);
+}
+
 export function retryPriceUsd(
   job: VideoJob,
   index: number,
@@ -520,7 +557,10 @@ export function retryPriceUsd(
   const next = retryShot(job, index, new Date().toISOString(), note, model);
   const segment = failedSegmentAt(job, index);
   const retried = segment && next.segments?.find((s) => s.id === segment.id);
-  if (retried) return segmentEstimateUsd(next, retried);
+  if (retried && swapping(retried) && swapFailed(segment)) {
+    return resultKept(retried.swap) ? 0 : swapEstimateUsd(next, retried);
+  }
+  if (retried) return resultKept(retried) ? 0 : clipAndSwapUsd(next, retried);
   const shot = next.shots[index];
   return shot && madeByProvider(shot) ? shotEstimateUsd(next, shot) : null;
 }

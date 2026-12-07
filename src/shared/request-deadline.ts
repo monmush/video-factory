@@ -35,6 +35,9 @@ export const timedOutMessage = (kind: RequestKind) =>
 
 const GONE_STATUS = new Set([401, 403, 404, 410]);
 
+export const resultLinkGone = (status: unknown) =>
+  typeof status === "number" && GONE_STATUS.has(status);
+
 export function downloadFailedMessage(status: number | undefined): string {
   if (status !== undefined && GONE_STATUS.has(status)) {
     return "Kết quả đã trả tiền nhưng liên kết tải đã hết hạn, không tải được nữa";

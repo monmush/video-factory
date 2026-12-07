@@ -24,7 +24,7 @@ import {
   worthTelling,
 } from "../../shared/batch-outcome";
 import { BOOKEND_SLOTS, type BookendSlot } from "../../shared/bookends";
-import { rejectClip, rejectSegmentClip } from "../../shared/clip-check";
+import { rejectClip, rejectSegmentClip, swapHeard } from "../../shared/clip-check";
 import { copyCarries } from "../../shared/copy-job";
 import {
   type ChargeKind,
@@ -41,7 +41,8 @@ import {
   withFirstPass,
 } from "../../shared/cost/estimate";
 import { type ResultCost, VOICE_SAMPLE_USD } from "../../shared/cost/rates";
-import { segmentStep } from "../../shared/cost/speech-cost";
+import { segmentChargeKind, segmentStep } from "../../shared/cost/speech-cost";
+import { swapEstimateUsd, swapStep } from "../../shared/cost/swap-cost";
 import { voiceStep } from "../../shared/cost/voice-cost";
 import {
   anchoredDirection,
@@ -71,6 +72,7 @@ import {
   motionAttempt,
   segmentEstimateUsd,
   segmentPrompt,
+  segmentSwapPrompt,
   shotAskedSec,
   speechAttempt,
   withModelsPassedOver,
@@ -115,6 +117,7 @@ import {
 import {
   downloadFailedMessage,
   gaveNoAnswerInTime,
+  resultLinkGone,
   timedOutMessage,
   unreadableResultMessage,
 } from "../../shared/request-deadline";
@@ -137,10 +140,12 @@ import type { JobSegment } from "../../shared/speech";
 import {
   cutOffAskedAgainLonger,
   dialogueCuts,
+  isRead,
   speechCutOff,
   speechTimeline,
   wantedSec,
 } from "../../shared/speech";
+import { readerModel, readerOf } from "../../shared/speech-reading";
 import {
   freeSettle,
   type OutdatedReason,
@@ -190,6 +195,7 @@ import {
   jobSoundSource,
   keepModels,
   liveSeconds,
+  localWorkFailed,
   madeByProvider,
   migrateJob,
   modelsOf,
@@ -212,6 +218,7 @@ import {
   settle,
   speechChoice,
   spokenLines,
+  stepGaveUp,
   stepReportedFailure,
   stepThrew,
   stillToDrawAgain,
@@ -222,8 +229,16 @@ import {
   withDialogue,
   withOwnModel,
   withSpeech,
+  withVoicesChosen,
+  withVoicesKept,
 } from "../../shared/video-job";
-import { askedSec, speechModelToTry, speechSide, type VideoModel } from "../../shared/video-models";
+import {
+  speechAskedSec,
+  speechModelToTry,
+  speechSide,
+  type VideoModel,
+  videoModel,
+} from "../../shared/video-models";
 import {
   PROVIDER_REQUESTS_AT_ONCE,
   pollEveryMs,
@@ -235,15 +250,14 @@ import {
 import { packable, SMALL_PICTURES, trimmable } from "../../shared/video-storage";
 import {
   type JobVoice,
-  keptVoices,
   type VoiceChoice,
   voiceMade,
   voiceOf,
   voicesNeeded,
   voicesToRecord,
   voiceToSend,
-  withVoiceChoices,
 } from "../../shared/voice-step";
+import { type SwappingSegment, swapping, type VoiceSwap } from "../../shared/voice-swap";
 import { pinnedVoiceChoice } from "../../shared/voice-takes";
 import {
   characterVoice,
@@ -311,7 +325,19 @@ import {
   storedPicture,
 } from "./material-staging";
 import { soundMaker } from "./sounds";
-import { cancelSegment, downloadSegment, heardSpeech, pollSegment, submitSegment } from "./speech";
+import {
+  cancelSegment,
+  cancelSwap,
+  downloadReading,
+  downloadSegment,
+  downloadSwap,
+  heardSpeech,
+  pollSegment,
+  pollSwap,
+  submitReading,
+  submitSegment,
+  submitSwap,
+} from "./speech";
 import { StagingStopped } from "./staging";
 import {
   cancelFrame,
@@ -928,7 +954,7 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
     videoUntouched(job) && !(script && readyToMake(job, script))
       ? job
       : resumeJob(
-          spendingStarts(withVoiceChoices(available(job), voiced), series, nowIso()),
+          spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
           nowIso(),
         ),
   );
@@ -957,6 +983,15 @@ function charged(
     ...(requestId ? { requestId } : {}),
   });
 }
+
+const endedPastTheDeadline = (
+  outcome: CancelOutcome,
+  job: VideoJob,
+  step: { segment: string } | { swap: string },
+) =>
+  mayStillBeBilled(outcome)
+    ? stepGaveUp(job, step, timedOutMessage("clip"))
+    : stepReportedFailure(job, step, timedOutMessage("clip"));
 
 const chargedIfStillBilled = (
   outcome: CancelOutcome,
@@ -1311,7 +1346,7 @@ export async function runAll(sessionId: string): Promise<null> {
     await update(key, (job) =>
       toMake(scriptId, job)
         ? runThrough(
-            spendingStarts(withVoiceChoices(available(job), voiced), series, nowIso()),
+            spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
             nowIso(),
           )
         : job,
@@ -1461,6 +1496,10 @@ function cancelSent(job: VideoJob, step: JobStep, cancel: Canceller): Promise<Ca
   if ("segment" in step) {
     const segment = job.segments?.find((s) => s.id === step.segment);
     return segment ? cancelSegment(segment, cancel) : nothingSent;
+  }
+  if ("swap" in step) {
+    const segment = job.segments?.find((s) => s.id === step.swap);
+    return segment && swapping(segment) ? cancelSwap(segment, cancel) : nothingSent;
   }
   if ("voice" in step) {
     const voice = voiceOf(job, step.voice);
@@ -1769,6 +1808,7 @@ const isPoll = (action: JobAction) =>
   action.kind === "poll-frame" ||
   action.kind === "poll-sound" ||
   action.kind === "poll-segment" ||
+  action.kind === "poll-swap" ||
   action.kind === "poll-voice";
 
 const isAssembly = (action: JobAction) => action.kind === "assemble" || action.kind === "recut";
@@ -1894,6 +1934,10 @@ async function perform(key: string, action: JobAction): Promise<void> {
       return runSubmitSegment(key, job, action.segment);
     case "poll-segment":
       return runPollSegment(key, job, action.segment);
+    case "submit-swap":
+      return runSubmitSwap(key, job, action.segment);
+    case "poll-swap":
+      return runPollSwap(key, job, action.segment);
     case "voices":
       return runVoices(key, job);
     case "submit-voice":
@@ -2404,6 +2448,21 @@ async function pollThrew(key: string, step: JobStep, error: unknown) {
   );
 }
 
+async function keptResultFailed(
+  key: string,
+  step: { segment: string } | { swap: string },
+  url: string,
+  error: unknown,
+) {
+  if (await offline(key, error)) return;
+  if (resultLinkGone((error as { status?: unknown }).status)) {
+    await update(key, (j) => stepReportedFailure(j, step, resultFailure(error)));
+    return;
+  }
+  console.warn("[video] work on a paid result:", error);
+  await update(key, (j) => localWorkFailed(j, step, url, resultFailure(error)));
+}
+
 function resultFailure(error: unknown): string {
   const status = (error as { status?: unknown }).status;
   if (typeof status === "number") return downloadFailedMessage(status);
@@ -2658,6 +2717,10 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
   const job = initial.modelsKept ? initial : await keptModels(key);
   if (!job) return;
   const segment = job.segments?.find((s) => s.id === id);
+  if (segment && isRead(segment)) {
+    await runSubmitReading(key, job, segment);
+    return;
+  }
   const frame = job.frames.find((f) => f.id === segment?.frame);
   if (segment?.state !== "queued" || segment.requestId || !frame?.file) return;
   if (jobs.get(key)?.status !== "running") return;
@@ -2670,7 +2733,7 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
       await update(key, (j) => withSegmentModelsPassedOver(j, id, longPrompt, "long-prompt"));
       return;
     }
-    const seconds = model ? askedSec(model, wantedSec(segment)) : null;
+    const seconds = model ? speechAskedSec(model, wantedSec(segment)) : null;
     if (!model || !seconds) {
       const tooLong = speechModelToTry(speechChoice(job, segment), [], wantedSec(segment)) === null;
       await update(key, (j) =>
@@ -2718,6 +2781,68 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
   }
 }
 
+async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment) {
+  const id = segment.id;
+  if (segment.state !== "queued" || segment.requestId) return;
+  if (jobs.get(key)?.status !== "running") return;
+  try {
+    await assertFfmpegBeforeAnyPaidStep();
+    const reader = readerOf(voiceOf(job, segment.characterId));
+    if (!reader) {
+      await update(key, (j) => stepReportedFailure(j, { segment: id }, NO_MODEL_TAKES_IT));
+      return;
+    }
+    const sending = await markSending(key, { segment: id });
+    const marked = sending?.segments?.find((s) => s.id === id);
+    if (!sending || !marked) return;
+    if (sending.status !== "running" || marked.state !== "queued") {
+      await patchSegmentOf(key, id)({ sending: undefined });
+      return;
+    }
+    const requestId = await submitReading({ job, segment: marked, reader });
+    await patchSegmentOf(
+      key,
+      id,
+    )({
+      state: "rendering",
+      model: readerModel(reader),
+      requestId,
+      submittedAt: nowIso(),
+      sending: undefined,
+    });
+    await online(key);
+  } catch (error) {
+    if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
+    else await update(key, (j) => stepThrew(j, { segment: id }, error, Date.now()));
+  }
+}
+
+async function keepReading(key: string, job: VideoJob, segment: JobSegment, url: string) {
+  const id = segment.id;
+  const dir = jobDir(job);
+  const clip = revFile(job, `speech-${id}`, "mp3");
+  let clipSec: number;
+  let speech: Awaited<ReturnType<typeof heardSpeech>>;
+  try {
+    await downloadReading({ url, segment, out: join(dir, clip) });
+    await online(key);
+    clipSec = await probeSeconds(join(dir, clip));
+    speech = await heardSpeech(join(dir, clip), clipSec);
+  } catch (error) {
+    await keptResultFailed(key, { segment: id }, url, error);
+    return;
+  }
+  if (!speech) {
+    await update(key, (j) => stepReportedFailure(j, { segment: id }, NO_SPEECH_HEARD));
+    return;
+  }
+  const heard = { clip, clipSec, speech, cutOff: false };
+  await update(key, (j) => {
+    const next = segmentHeard(j, id, url, heard);
+    return jobPhase(next) === "voice" ? { ...next, phaseStartedAt: nowIso() } : next;
+  });
+}
+
 async function runPollSegment(key: string, job: VideoJob, id: string) {
   const segment = job.segments?.find((s) => s.id === id);
   if (!segment?.requestId) return;
@@ -2736,17 +2861,17 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
       const outcome = await cancelSegment(segment);
       if (finishedBeforeTheCancel(outcome)) return;
       await update(key, (j) =>
-        stepReportedFailure(
+        endedPastTheDeadline(
+          outcome,
           chargedIfStillBilled(
             outcome,
             j,
-            "speech",
+            segmentChargeKind(segment),
             segmentStep(id),
             segmentEstimateUsd(j, segment),
             segment.requestId,
           ),
           { segment: id },
-          timedOutMessage("clip"),
         ),
       );
       return;
@@ -2759,12 +2884,16 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     url = result.url;
     const { cost } = result;
     await update(key, (j) => ({
-      ...charged(j, "speech", segmentStep(id), cost, segment.requestId),
+      ...charged(j, segmentChargeKind(segment), segmentStep(id), cost, segment.requestId),
       segments: j.segments?.map((s) =>
         s.id === id ? { ...s, resultUrl: url, costUsd: cost.usd, costBilled: cost.billed } : s,
       ),
     }));
     measuredSince("shot", Date.parse(segment.submittedAt ?? ""));
+  }
+  if (isRead(segment)) {
+    await keepReading(key, job, segment, url);
+    return;
   }
   const frame = job.frames.find((f) => f.id === segment.frame);
   const clip = revFile(job, `speech-${id}`, "mp4");
@@ -2827,6 +2956,148 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
   });
 }
 
+const SAMPLE_TOO_SHORT_TO_SWAP = "Mẫu giọng ngắn quá để thay giọng";
+
+async function runSubmitSwap(key: string, job: VideoJob, id: string) {
+  const segment = job.segments?.find((s) => s.id === id);
+  if (!segment || !swapping(segment) || segment.swap.state !== "queued") return;
+  if (segment.swap.requestId || jobs.get(key)?.status !== "running") return;
+  try {
+    await assertFfmpegBeforeAnyPaidStep();
+    const voice = voiceOf(job, segment.characterId);
+    if (!voice?.ready) return;
+    const sample = await voiceSampleFor(job, videoModel(segment.model), samplePath(voice.file));
+    if (!sample) {
+      await update(key, (j) => stepReportedFailure(j, { swap: id }, SAMPLE_TOO_SHORT_TO_SWAP));
+      return;
+    }
+    const sampleSec = await probeSeconds(sample);
+    const sending = await markSending(key, { swap: id });
+    const marked = sending?.segments?.find((s) => s.id === id);
+    if (!sending || !marked || !swapping(marked)) return;
+    if (sending.status !== "running" || marked.swap.state !== "queued") {
+      await patchSwapOf(key, id)({ sending: undefined });
+      return;
+    }
+    const requestId = await submitSwap({
+      job,
+      segment: marked,
+      clipPath: join(jobDir(job), marked.swap.own.clip),
+      samplePath: sample,
+      sampleSec,
+      prompt: segmentSwapPrompt(job, marked),
+    });
+    await patchSwapOf(
+      key,
+      id,
+    )({
+      state: "rendering",
+      requestId,
+      submittedAt: nowIso(),
+      sampleSec,
+      sending: undefined,
+    });
+    await online(key);
+  } catch (error) {
+    if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
+    else await update(key, (j) => stepThrew(j, { swap: id }, error, Date.now()));
+  }
+}
+
+const patchSwapOf = (key: string, id: string) => (patch: Partial<VoiceSwap>) =>
+  update(key, (j) => ({
+    ...j,
+    segments: j.segments?.map((s) =>
+      s.id === id && s.swap ? { ...s, swap: { ...s.swap, ...patch } } : s,
+    ),
+  }));
+
+async function runPollSwap(key: string, job: VideoJob, id: string) {
+  const segment = job.segments?.find((s) => s.id === id);
+  if (!segment || !swapping(segment) || !segment.swap.requestId) return;
+  const { swap } = segment;
+  let url = swap.resultUrl;
+  if (!url) {
+    let result: StepPoll;
+    try {
+      result = await pollSwap(job, segment);
+    } catch (error) {
+      await pollThrew(key, { swap: id }, error);
+      return;
+    }
+    await online(key);
+    if (gaveNoAnswerInTime("clip", swap.submittedAt, Date.now(), result.state)) {
+      const outcome = await cancelSwap(segment);
+      if (finishedBeforeTheCancel(outcome)) return;
+      await update(key, (j) =>
+        endedPastTheDeadline(
+          outcome,
+          chargedIfStillBilled(
+            outcome,
+            j,
+            "voice",
+            swapStep(id),
+            swapEstimateUsd(j, segment),
+            swap.requestId,
+          ),
+          { swap: id },
+        ),
+      );
+      return;
+    }
+    if (result.state === "pending") return;
+    if (result.state === "failed") {
+      await update(key, (j) => stepReportedFailure(j, { swap: id }, result.message));
+      return;
+    }
+    url = result.url;
+    const { cost } = result;
+    await update(key, (j) => ({
+      ...charged(j, "voice", swapStep(id), cost, swap.requestId),
+      segments: j.segments?.map((s) =>
+        s.id === id && s.swap
+          ? {
+              ...s,
+              swap: { ...s.swap, resultUrl: url, costUsd: cost.usd, costBilled: cost.billed },
+            }
+          : s,
+      ),
+    }));
+  }
+  await keepSwap(key, job, segment, url);
+}
+
+async function keepSwap(key: string, job: VideoJob, segment: SwappingSegment, url: string) {
+  const id = segment.id;
+  const dir = jobDir(job);
+  const clip = revFile(job, `speech-${id}-voice`, "mp4");
+  let clipSec: number;
+  let speech: Awaited<ReturnType<typeof heardSpeech>>;
+  try {
+    await downloadSwap({
+      url,
+      segment,
+      clipPath: join(dir, segment.swap.own.clip),
+      out: join(dir, clip),
+    });
+    await online(key);
+    clipSec = await probeSeconds(join(dir, clip));
+    speech = await heardSpeech(join(dir, clip), clipSec);
+  } catch (error) {
+    await keptResultFailed(key, { swap: id }, url, error);
+    return;
+  }
+  if (!speech) {
+    await update(key, (j) => stepReportedFailure(j, { swap: id }, NO_SPEECH_HEARD));
+    return;
+  }
+  const heard = { clip, clipSec, speech };
+  await update(key, (j) => {
+    const next = swapHeard(j, id, url, heard);
+    return jobPhase(next) === "voice" ? { ...next, phaseStartedAt: nowIso() } : next;
+  });
+}
+
 const UNKNOWN_CHARACTER_VOICE = defaultVoiceText(characterVoiceTraits("", ""));
 
 async function characterVoiceChoice(character: Asset, all: readonly Asset[]): Promise<VoiceChoice> {
@@ -2852,8 +3123,8 @@ async function followVoicesOf(key: string, all: readonly Asset[]): Promise<void>
   const job = jobs.get(key);
   if (!job || job.voicesKept || job.dubbed || !voicesNeeded(job).length) return;
   const choices = await voiceChoicesOf(job, all);
-  if (withVoiceChoices(job, choices) === job) return;
-  await update(key, (j) => withVoiceChoices(j, choices));
+  if (withVoicesChosen(job, choices) === job) return;
+  await update(key, (j) => withVoicesChosen(j, choices));
 }
 
 export async function followVoices(): Promise<void> {
@@ -2865,7 +3136,7 @@ export async function followVoices(): Promise<void> {
 async function runVoices(key: string, job: VideoJob) {
   if (!voicesToRecord(job) || job.status !== "running") return;
   const choices = await voiceChoicesOf(job, await assets());
-  await update(key, (j) => (voicesToRecord(j) ? keptVoices(j, choices) : j));
+  await update(key, (j) => (voicesToRecord(j) ? withVoicesKept(j, choices) : j));
 }
 
 const patchVoiceOf = (key: string, id: string, change: (v: JobVoice) => JobVoice) =>

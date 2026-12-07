@@ -26,6 +26,7 @@ const FLUX_2_PRO_TEXT = "fal-ai/flux-2-pro";
 const FLUX_2_PRO_EDIT = "fal-ai/flux-2-pro/edit";
 const FLUX_3_TEXT = "blackforestlabs/flux-3/text-to-image";
 const FLUX_3_EDIT = "blackforestlabs/flux-3/edit-image";
+export const VOICE_SWAP_ENDPOINT = "bytedance/seed-audio-1.5/video-dubbing";
 
 export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [GPT_IMAGE_EDIT]: 1,
@@ -54,6 +55,7 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [FLUX_2_PRO_EDIT]: 0.03,
   [FLUX_3_TEXT]: 0.048,
   [FLUX_3_EDIT]: 0.048,
+  [VOICE_SWAP_ENDPOINT]: 0.6 / 60,
 };
 
 export const UNVERIFIED_UNIT_PRICE_ENDPOINTS: ReadonlySet<string> = new Set([
@@ -180,6 +182,15 @@ export const spokenTextUsd = (endpoint: string, spoken: string) =>
 export const VOICE_SAMPLE_USD = spokenTextUsd(SPEECH_FROM_TEXT, VOICE_PREVIEW_TEXT);
 
 export const SOUND_EFFECT_USD_PER_SEC = unitPrice(SOUND_EFFECTS);
+
+const VOICE_SWAP_BILLED_UNITS_PER_CLIP_SAMPLE_AND_RESULT_SEC_UNMEASURED = 1;
+
+export const VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED = 0.03;
+
+export const voiceSwapUsd = (seconds: { clip: number; sample: number; result: number }) =>
+  (seconds.clip + seconds.sample + seconds.result) *
+  VOICE_SWAP_BILLED_UNITS_PER_CLIP_SAMPLE_AND_RESULT_SEC_UNMEASURED *
+  unitPrice(VOICE_SWAP_ENDPOINT);
 
 export interface ResultCost {
   usd: number | null;

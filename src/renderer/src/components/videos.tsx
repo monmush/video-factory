@@ -1,5 +1,6 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
 import { inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
+import { swapsTheVoice } from "@shared/cost/swap-cost";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
 import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
@@ -21,7 +22,17 @@ import { stillOwedHint } from "@shared/paid-work";
 import { phaseSecNow, timed, totalSec } from "@shared/phase-clock";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { subtitlesBeingMade, subtitlesWanted } from "@shared/recut";
+import {
+  asksForWishAndModel,
+  failedVoiceAt,
+  type RedoTarget,
+  readSegmentOf,
+  redoChange,
+  redoKind,
+  redoTargets,
+} from "@shared/redo-targets";
 import { sceneNotes } from "@shared/scene-notes";
+import { READ_LABEL } from "@shared/speech-reading";
 import { OUTDATED_TEXT, readyToMake } from "@shared/staging-status";
 import { finishedLength, jobTempo } from "@shared/tempo";
 import { costWithModel, usedModels } from "@shared/used-models";
@@ -54,6 +65,7 @@ import {
   type VideoJob,
 } from "@shared/video-job";
 import { roleModels, type VideoModelId } from "@shared/video-models";
+import { SWAP_LABEL } from "@shared/voice-swap";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Check,
@@ -511,6 +523,7 @@ function stages(job: VideoJob, subtitles: boolean): Stage[] {
     phases: ["speech", "voice"],
     count: `${spoken}/${segments.length}${speaking && state("speech") === "now" ? ` · ${speaking} đang tạo` : ""}`,
   };
+  const swapped = voiceSwapStage(job, voice.state);
   const frames: Stage = {
     label: "Vẽ khung hình",
     state: state("frames"),
@@ -522,6 +535,7 @@ function stages(job: VideoJob, subtitles: boolean): Stage[] {
     frames,
     ...voices,
     voice,
+    ...swapped,
     {
       label: "Quay cảnh",
       state: state("shots"),
@@ -538,6 +552,21 @@ function stages(job: VideoJob, subtitles: boolean): Stage[] {
     },
   ];
   return stopsAfterStills(job) ? list.slice(0, 1 + voices.length) : list;
+}
+
+function voiceSwapStage(job: VideoJob, speech: Stage["state"]): Stage[] {
+  const swaps = (job.segments ?? []).filter((s) => swapsTheVoice(job, s));
+  if (!swaps.length) return [];
+  const done = swaps.filter((s) => s.swap?.state === "done").length;
+  const making = swaps.filter((s) => s.swap?.state === "rendering").length;
+  return [
+    {
+      label: SWAP_LABEL,
+      state: done === swaps.length ? "done" : speech,
+      phases: [],
+      count: `${done}/${swaps.length}${making ? ` · ${making} đang tạo` : ""}`,
+    },
+  ];
 }
 
 function characterVoicesStage(job: VideoJob): Stage[] {
@@ -942,22 +971,14 @@ function DialogueButton({ job }: { job: VideoJob }) {
   );
 }
 
-type RedoTarget = "clip" | "picture";
+const REDO_TARGET_LABEL: Record<RedoTarget, string> = {
+  voice: "Giọng",
+  clip: "Video",
+  picture: "Hình ảnh",
+};
 
-const madeByAModel = (shot: JobShot) => madeByProvider(shot) || Boolean(shot.speech);
-
-function redoTargets(job: VideoJob, shot: JobShot): RedoTarget[] {
-  const frame = frameFor(job, shot);
-  const picture = Boolean(frame?.file && isGenerated(job));
-  const clip = job.status !== "review" && madeByAModel(shot);
-  if (picture && clip) return ["clip", "picture"];
-  return [clip ? "clip" : "picture"];
-}
-
-function redoKind(shot: JobShot, target: RedoTarget): ModelKind {
-  if (target === "picture") return "image";
-  return shot.speech ? "speech" : "motion";
-}
+const isRedoTarget = (value: unknown): value is RedoTarget =>
+  typeof value === "string" && value in REDO_TARGET_LABEL;
 
 const segmentOfShot = (job: VideoJob, shot: JobShot) =>
   job.segments?.find((s) => s.id === shot.speech) ?? failedSegmentAt(job, shot.index);
@@ -974,26 +995,14 @@ function madeWith(job: VideoJob, shot: JobShot, kind: ModelKind): string {
   return shotModelId(job, shot);
 }
 
-function redoChange(
-  job: VideoJob,
-  shot: JobShot,
-  target: RedoTarget,
-  note = "",
-  model?: string,
-): FixChange {
-  const frame = frameFor(job, shot);
-  const extra = { ...(note.trim() ? { note: note.trim() } : {}), ...(model ? { model } : {}) };
-  if (target === "picture" && frame && madeByAModel(shot)) {
-    return { op: "redo_still", frame: frame.id, ...extra };
-  }
-  return { op: "redo_shot", shot: shot.index, ...extra };
-}
-
 const failedAt = (job: VideoJob, shot: JobShot) =>
   shot.state === "failed" || Boolean(failedSegmentAt(job, shot.index));
 
 const retriedByAModel = (job: VideoJob, shot: JobShot) =>
-  Boolean(failedSegmentAt(job, shot.index)) || madeByProvider(shot);
+  !failedVoiceAt(job, shot.index) &&
+  (Boolean(failedSegmentAt(job, shot.index)) || madeByProvider(shot));
+
+const retriesAReading = (job: VideoJob, shot: JobShot) => Boolean(failedVoiceAt(job, shot.index));
 
 function otherModelOf(job: VideoJob, shot: JobShot): string | null {
   const models = modelsOf(job);
@@ -1163,22 +1172,24 @@ function RedoBar({
 }) {
   const [note, setNote] = useState("");
   const retry = failedAt(job, shot);
+  const reading = retry && retriesAReading(job, shot);
   const targets = retry ? (["clip"] as RedoTarget[]) : redoTargets(job, shot);
   const [target, setTarget] = useState<RedoTarget>(targets[0] ?? "clip");
   const kind = retry && failedSegmentAt(job, shot.index) ? "speech" : redoKind(shot, target);
-  const choosesModel = !retry || retriedByAModel(job, shot);
+  const asksWish = retry ? !reading : asksForWishAndModel(target);
+  const choosesModel = retry ? retriedByAModel(job, shot) : asksForWishAndModel(target);
   const [model, setModel] = useState<string>(() => madeWith(job, shot, kind));
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => field.current?.focus(), []);
   const ids = { sessionId: job.sessionId, scriptId: job.scriptId };
-  const typed = note.trim();
-  const priceWith = (id: string) =>
+  const typed = asksWish ? note.trim() : "";
+  const priceWith = (id?: string) =>
     retry
-      ? retriedByAModel(job, shot)
+      ? retriedByAModel(job, shot) || reading
         ? retryPriceUsd(job, shot.index, typed, id)
         : null
       : priceOf(job, redoChange(job, shot, target, typed, id));
-  const price = choosesModel ? priceWith(model) : null;
+  const price = choosesModel ? priceWith(model) : reading || !retry ? priceWith() : null;
   const pickTarget = (next: RedoTarget) => {
     setTarget(next);
     setModel(madeWith(job, shot, redoKind(shot, next)));
@@ -1212,31 +1223,39 @@ function RedoBar({
         onClose();
       }}
     >
-      <Input
-        ref={field}
-        size="sm"
-        value={note}
-        onChange={(e) => setNote(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.preventDefault();
-        }}
-        placeholder="Muốn đổi gì? (không bắt buộc)"
-        aria-label={`Cảnh ${shot.index + 1}: muốn đổi gì`}
-      />
-      {(targets.length > 1 || choosesModel) && (
+      {asksWish && (
+        <Input
+          ref={field}
+          size="sm"
+          value={note}
+          onChange={(e) => setNote(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+          }}
+          placeholder="Muốn đổi gì? (không bắt buộc)"
+          aria-label={`Cảnh ${shot.index + 1}: muốn đổi gì`}
+        />
+      )}
+      {(!retry || choosesModel) && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {targets.length > 1 && (
-            <Tabs
-              value={target}
-              onValueChange={(next) => {
-                if (next === "clip" || next === "picture") pickTarget(next);
-              }}
-            >
-              <TabsList aria-label="Làm lại phần nào">
-                <TabsTab value="clip">Video</TabsTab>
-                <TabsTab value="picture">Hình ảnh</TabsTab>
-              </TabsList>
-            </Tabs>
+          {!retry && (
+            <div className="flex items-center gap-1.5 pl-1">
+              <span className="text-xs whitespace-nowrap text-muted-foreground">Làm lại</span>
+              <Tabs
+                value={target}
+                onValueChange={(next) => {
+                  if (isRedoTarget(next)) pickTarget(next);
+                }}
+              >
+                <TabsList aria-label="Làm lại phần nào">
+                  {targets.map((t) => (
+                    <TabsTab key={t} value={t}>
+                      {REDO_TARGET_LABEL[t]}
+                    </TabsTab>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
           )}
           {choosesModel && (
             <Menu>
@@ -1374,7 +1393,8 @@ function ShotTile({
   const drawing = !frame?.file && job.status === "running" && jobPhase(job) === "frames";
   const speechFailed = Boolean(failedSegmentAt(job, shot.index));
   const speaking = (job.segments ?? []).some(
-    (s) => s.state === "rendering" && segmentAnchor(s) === shot.index,
+    (s) =>
+      s.state === "rendering" && s.swap?.state !== "stopped" && segmentAnchor(s) === shot.index,
   );
   const rendering = shot.state === "rendering" || speaking;
   const shotWork = `shot:${job.scriptId}:${shot.index}`;
@@ -1392,15 +1412,25 @@ function ShotTile({
   );
   const notes = sceneNotes(job, shot);
   const other = otherModelOf(job, shot);
-  const otherMark = other && (
+  const labels = [readSegmentOf(job, shot) ? READ_LABEL : null, other].filter(
+    (label): label is string => Boolean(label),
+  );
+  const topMarks = labels.length > 0 && (
     <span
-      title={other}
       className={cn(
-        "absolute top-5 left-1 max-w-[calc(100%-0.5rem)] truncate rounded-full bg-black/60 px-1.5 py-0.5 text-2xs leading-none text-white",
+        "absolute top-5 left-1 flex max-w-[calc(100%-0.5rem)] flex-col items-start gap-0.5",
         image && "group-focus-within/view:opacity-0 group-hover/view:opacity-0",
       )}
     >
-      {other}
+      {labels.map((label) => (
+        <span
+          key={label}
+          title={label}
+          className="max-w-full truncate rounded-full bg-black/60 px-1.5 py-0.5 text-2xs leading-none text-white"
+        >
+          {label}
+        </span>
+      ))}
     </span>
   );
   const notesMark = notes.length > 0 && <NotesMark notes={notes} />;
@@ -1445,6 +1475,7 @@ function ShotTile({
         <div className={base}>
           <img ref={thumbRef} src={image} alt="" className="size-full object-cover" />
           {number}
+          {topMarks}
           {reusedMark}
           {caption}
         </div>
@@ -1480,7 +1511,7 @@ function ShotTile({
           className="size-full object-cover"
         />
         {number}
-        {otherMark}
+        {topMarks}
         {reusedMark}
         {redoMark}
         {caption}
@@ -1526,6 +1557,7 @@ function ShotTile({
         >
           <img ref={thumbRef} src={image} alt="" className="size-full object-cover" />
           {number}
+          {topMarks}
           {reusedMark}
           {redoMark}
           {caption}
@@ -1551,7 +1583,7 @@ function ShotTile({
           <span className="absolute inset-0 animate-[shimmer_1.6s_linear_infinite] bg-[length:250%_100%] bg-[linear-gradient(100deg,transparent_30%,rgb(255_255_255/0.45)_50%,transparent_70%)]" />
         )}
         {number}
-        {otherMark}
+        {topMarks}
         {reusedMark}
         {caption}
         {(shot.state === "failed" || speechFailed) && onPick && (

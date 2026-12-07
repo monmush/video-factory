@@ -701,6 +701,92 @@ export async function fixtureSpeechClip(input: {
   ]);
 }
 
+export async function fixtureReading(input: {
+  voice: string;
+  leadSec: number;
+  speechSec: number;
+  tailSec: number;
+  silent: boolean;
+  out: string;
+}): Promise<void> {
+  const total = (input.leadSec + input.speechSec + input.tailSec).toFixed(3);
+  const delay = Math.round(input.leadSec * 1000);
+  await ffmpeg([
+    "-stream_loop",
+    "-1",
+    "-i",
+    input.voice,
+    "-filter_complex",
+    `[0:a]atrim=0:${input.speechSec.toFixed(3)},asetpts=PTS-STARTPTS,` +
+      `${input.silent ? "volume=0," : ""}adelay=${delay}|${delay},apad=whole_dur=${total},atrim=0:${total}[a]`,
+    "-map",
+    "[a]",
+    "-c:a",
+    "libmp3lame",
+    "-b:a",
+    "160k",
+    input.out,
+  ]);
+}
+
+export async function heldTo(video: string, seconds: number, out: string): Promise<void> {
+  const total = seconds.toFixed(3);
+  await ffmpeg([
+    "-i",
+    video,
+    "-filter_complex",
+    `[0:v]tpad=stop_mode=clone:stop_duration=${total}[v];` +
+      `[0:a]aresample=${OUTPUT.sampleRate},apad=whole_dur=${total}[a]`,
+    "-map",
+    "[v]",
+    "-map",
+    "[a]",
+    "-t",
+    total,
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "19",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    out,
+  ]);
+}
+
+export async function withNewSound(input: {
+  video: string;
+  sound: string;
+  seconds: number;
+  out: string;
+}): Promise<void> {
+  const total = input.seconds.toFixed(3);
+  await ffmpeg([
+    "-i",
+    input.video,
+    "-i",
+    input.sound,
+    "-filter_complex",
+    `[1:a]aresample=${OUTPUT.sampleRate},apad=whole_dur=${total},atrim=0:${total}[a]`,
+    "-map",
+    "0:v:0",
+    "-map",
+    "[a]",
+    "-t",
+    total,
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-movflags",
+    "+faststart",
+    input.out,
+  ]);
+}
+
 export async function audioPart(source: string, seconds: number, out: string): Promise<void> {
   await ffmpeg([
     "-i",

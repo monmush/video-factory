@@ -8,7 +8,8 @@ import {
   withCleanFrame,
   withCorrection,
 } from "./prompt-text";
-import { type JobSegment, segmentSentOrMade, wantedSec } from "./speech";
+import { isRead, type JobSegment, segmentSentOrMade, wantedSec } from "./speech";
+import { readingEstimateUsd } from "./speech-reading";
 import {
   frameFor,
   frameProducts,
@@ -25,6 +26,7 @@ import {
   motionSec,
   motionSide,
   promptFits,
+  speechAskedSec,
   speechSide,
   speechUsd,
   type VideoModel,
@@ -32,6 +34,7 @@ import {
   videoModel,
 } from "./video-models";
 import { type JobVoice, voiceOf } from "./voice-step";
+import { swapPrompt } from "./voice-swap";
 
 export const KEYFRAME_SLOT = "{{keyframe}}";
 
@@ -86,6 +89,12 @@ export function segmentPrompt(job: VideoJob, segment: JobSegment, model: VideoMo
   return withCorrection(prompt, job.shots[segmentAnchor(segment)]?.note);
 }
 
+export const segmentSwapPrompt = (job: VideoJob, segment: JobSegment) =>
+  swapPrompt(
+    splitTrailingCue(segment.text).words,
+    spokenDescriptionOf(voiceOf(job, segment.characterId)),
+  );
+
 export interface Attempt {
   model: VideoModel | null;
   longPrompt: string[];
@@ -130,7 +139,7 @@ export function speechAttempt(job: VideoJob, segment: JobSegment): Attempt {
     "speech",
     speechChoice(job, segment),
     segment.rejectedModels ?? [],
-    (model) => askedSec(model, wanted) !== null,
+    (model) => speechAskedSec(model, wanted) !== null,
     (model) => segmentPrompt(job, segment, model),
   );
 }
@@ -147,6 +156,7 @@ export function shotAskedSec(job: VideoJob, shot: JobShot): number | null {
 }
 
 export function segmentModelOf(job: VideoJob, segment: JobSegment): VideoModel | null {
+  if (isRead(segment)) return null;
   if (segment.model && segmentSentOrMade(segment)) return videoModel(segment.model);
   return speechAttempt(job, segment).model;
 }
@@ -154,10 +164,11 @@ export function segmentModelOf(job: VideoJob, segment: JobSegment): VideoModel |
 export function segmentAskedSec(job: VideoJob, segment: JobSegment): number | null {
   if (segment.seconds && segmentSentOrMade(segment)) return segment.seconds;
   const model = segmentModelOf(job, segment);
-  return model ? askedSec(model, wantedSec(segment)) : null;
+  return model ? speechAskedSec(model, wantedSec(segment)) : null;
 }
 
 export function segmentEstimateUsd(job: VideoJob, segment: JobSegment): number | null {
+  if (isRead(segment)) return readingEstimateUsd(job, segment);
   const model = segmentModelOf(job, segment);
   const asked = segmentAskedSec(job, segment);
   return model && asked ? speechUsd(model, asked) : null;

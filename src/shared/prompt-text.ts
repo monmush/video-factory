@@ -122,13 +122,15 @@ const voiceOfAudio = (audio: string) =>
 
 export interface SpeechInputNames {
   image: string;
-  audio: string;
+  audio?: string;
 }
 
 const NUMBERED_INPUTS: SpeechInputNames = { image: "Image 1", audio: "Audio 1" };
 
-const voiceDescribed = (voice: string) =>
-  voice.trim() ? `That voice is described as: "${voice.replace(/"/g, "'").trim()}".` : "";
+const voiceDescribed = (voice: string, heard: boolean) =>
+  voice.trim()
+    ? `${heard ? "That voice" : "The speaker's voice"} is described as: "${voice.replace(/"/g, "'").trim()}".`
+    : "";
 
 export interface SpeechPromptInput {
   people: number;
@@ -166,8 +168,8 @@ export function speechPrompt(input: SpeechPromptInput): string {
     said,
     SAYS_ONLY_THAT,
     delivery(input.pace),
-    voiceOfAudio(names.audio),
-    voiceDescribed(input.voice),
+    names.audio ? voiceOfAudio(names.audio) : "",
+    voiceDescribed(input.voice, Boolean(names.audio)),
     background(input.ambient),
     SPEECH_SOUND,
     SPEECH_FAITHFUL,

@@ -29,7 +29,7 @@ Not through `shareFile`: files brought in from the user's own folders, and saved
 
 ## A finished video gives up what nothing reads
 
-Rule (`spentEntries`): for a video that is finished (status done with a finished file) and not being re-cut, an entry of its folder is removed when no text anywhere in `job.json` names it (the cut in use and "Bản trước" both count; the raw clip of a speaking segment does not count as being named) and it is either a media file or one of the work folders `assembly`, `recut`, `speech-work`, `*.check`. Records (`.json`, `.md`, anything unknown) always stay.
+Rule (`spentEntries`): for a video that is finished (status done with a finished file) and not being re-cut, an entry of its folder is removed when no text anywhere in `job.json` names it (the cut in use and "Bản trước" both count; the raw clip of a speaking segment does not count as being named, and neither does the recording of a line read by a voice model, `speech-<id>.mp3`, since 7 December 2026: both are needed only until the dialogue file is made; a clip whose voice was replaced is the segment's clip too, while the clip the model made with its own voice stays named under `swap.own` and is kept, because "Giọng" replaces the voice again from it) and it is either a media file or one of the work folders `assembly`, `recut`, `speech-work`, `*.check`. Records (`.json`, `.md`, anything unknown) always stay.
 
 Reading every text in the record, instead of a list of known fields, means a file field added later is kept without touching this rule.
 

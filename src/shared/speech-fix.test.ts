@@ -112,7 +112,7 @@ describe("remaking the speech of one speaking scene of a finished video", () => 
       speechUsd(videoModel("seedance-2-5"), segmentEstimateSec(fixed, remade)),
     );
     expect(fixed.models).toEqual(job.models);
-    expect(() => applyFix(job, [{ ...redo, model: "veo-3-1" }], NOW)).toThrow(FixError);
+    expect(() => applyFix(job, [{ ...redo, model: "kling-4" }], NOW)).toThrow(FixError);
   });
 
   it("asks the model again with the operator's correction and a clean slate", () => {

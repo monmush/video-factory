@@ -49,7 +49,7 @@ export function plannedJob(
     models,
     now: NOW,
   });
-  return withVoices(withSpeech(applyLivePlan({ ...job, status: "idle" }, live)));
+  return withSpeech(withVoices(withSpeech(applyLivePlan({ ...job, status: "idle" }, live))));
 }
 
 export const withVoices = (job: VideoJob, ready = true): VideoJob => ({

@@ -1,4 +1,4 @@
-import { VIDEO_USD_PER_SEC } from "./cost/rates";
+import { VIDEO_USD_PER_SEC, VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED } from "./cost/rates";
 
 export interface VideoRequest {
   prompt: string;
@@ -16,16 +16,27 @@ export type Lengths = { min: number; max: number } | { values: readonly number[]
 
 export interface InputNames {
   image: string;
-  audio: string;
+  audio?: string;
 }
 
-export interface SpeechSide {
+interface SpeechSideBase {
   endpoint: string;
   usdPerSec: number;
   voiceSec: { min: number; max: number };
   names: InputNames;
+}
+
+export interface SampledSpeechSide extends SpeechSideBase {
+  swapsVoice?: false;
   input: (r: SpeechRequest) => Record<string, unknown>;
 }
+
+export interface SwappedSpeechSide extends SpeechSideBase {
+  swapsVoice: true;
+  input: (r: VideoRequest) => Record<string, unknown>;
+}
+
+export type SpeechSide = SampledSpeechSide | SwappedSpeechSide;
 
 export interface MotionSide {
   endpoint: string;
@@ -59,6 +70,7 @@ const withS = (seconds: number) => `${seconds}s`;
 const NUMBERED: InputNames = { image: "Image 1", audio: "Audio 1" };
 const TAGGED: InputNames = { image: "@Image1", audio: "@Audio1" };
 const VIDU_NAMES: InputNames = { image: "[@reference_image_1]", audio: "[reference_audio_1]" };
+const START_FRAME: InputNames = { image: "the first frame" };
 
 const wanSpeech = (r: SpeechRequest) => ({
   prompt: r.prompt,
@@ -136,23 +148,53 @@ const viduMotion = (r: VideoRequest) => ({
   resolution: HD,
 });
 
-const veoMotion = (r: VideoRequest) => ({
+const veoInput = (sound: boolean) => (r: VideoRequest) => ({
   prompt: r.prompt,
   image_url: r.imageUrl,
   duration: withS(r.seconds),
   resolution: HD,
   aspect_ratio: VERTICAL,
-  generate_audio: false,
+  generate_audio: sound,
+});
+
+const veoMotion = veoInput(false);
+const veoSpeech = veoInput(true);
+
+const omniInput = (r: VideoRequest) => ({
+  prompt: r.prompt,
+  image_url: r.imageUrl,
+  aspect_ratio: VERTICAL,
+  resolution: HD,
+  duration: r.seconds,
 });
 
 const WAN_VOICE = { min: 0, max: 15 };
 const MINIMAX_VOICE = { min: 2, max: 15 };
 const SEEDANCE_VOICE = { min: 1.8, max: 30.2 };
 const VIDU_VOICE = { min: 3, max: 12 };
+export const SWAP_VOICE_SEC = { min: 2, max: 30 };
+export const SWAP_CLIP_MIN_SEC = 4;
 
 const SEEDANCE_USD_PER_SEC = 0.473;
 const SEEDANCE_FLASH_USD_PER_SEC = 0.302;
 const VIDU_USD_PER_SEC = 0.095;
+const VEO_WITH_SOUND_USD_PER_SEC = 0.4;
+const VEO_FAST_WITH_SOUND_USD_PER_SEC = 0.15;
+const VEO_LITE_WITH_SOUND_USD_PER_SEC = 0.05;
+const OMNI_FLASH_WITH_SOUND_USD_PER_SEC = 0.0273;
+
+const swappedSpeech = (
+  endpoint: string,
+  usdPerSec: number,
+  input: (r: VideoRequest) => Record<string, unknown>,
+): SwappedSpeechSide => ({
+  endpoint,
+  usdPerSec,
+  voiceSec: SWAP_VOICE_SEC,
+  names: START_FRAME,
+  swapsVoice: true,
+  input,
+});
 
 export const VIDEO_MODELS = [
   {
@@ -321,6 +363,7 @@ export const VIDEO_MODELS = [
     name: "Veo 3.1",
     lengths: { values: [4, 6, 8] },
     encodeSec: withS,
+    speech: swappedSpeech("fal-ai/veo3.1/image-to-video", VEO_WITH_SOUND_USD_PER_SEC, veoSpeech),
     motion: { endpoint: "fal-ai/veo3.1/image-to-video", usdPerSec: 0.2, input: veoMotion },
   },
   {
@@ -328,6 +371,11 @@ export const VIDEO_MODELS = [
     name: "Veo 3.1 Fast",
     lengths: { values: [4, 6, 8] },
     encodeSec: withS,
+    speech: swappedSpeech(
+      "fal-ai/veo3.1/fast/image-to-video",
+      VEO_FAST_WITH_SOUND_USD_PER_SEC,
+      veoSpeech,
+    ),
     motion: { endpoint: "fal-ai/veo3.1/fast/image-to-video", usdPerSec: 0.1, input: veoMotion },
   },
   {
@@ -335,6 +383,11 @@ export const VIDEO_MODELS = [
     name: "Veo 3.1 Lite",
     lengths: { values: [4, 6, 8] },
     encodeSec: withS,
+    speech: swappedSpeech(
+      "fal-ai/veo3.1/lite/image-to-video",
+      VEO_LITE_WITH_SOUND_USD_PER_SEC,
+      veoSpeech,
+    ),
     motion: { endpoint: "fal-ai/veo3.1/lite/image-to-video", usdPerSec: 0.05, input: veoMotion },
   },
   {
@@ -342,16 +395,15 @@ export const VIDEO_MODELS = [
     name: "Gemini Omni Flash 1.2",
     lengths: { min: 3, max: 15 },
     encodeSec: whole,
+    speech: swappedSpeech(
+      "google/gemini-omni-flash/v1.2/image-to-video",
+      OMNI_FLASH_WITH_SOUND_USD_PER_SEC,
+      omniInput,
+    ),
     motion: {
       endpoint: "google/gemini-omni-flash/v1.2/image-to-video",
       usdPerSec: 0.082,
-      input: (r: VideoRequest) => ({
-        prompt: r.prompt,
-        image_url: r.imageUrl,
-        aspect_ratio: VERTICAL,
-        resolution: HD,
-        duration: r.seconds,
-      }),
+      input: omniInput,
     },
   },
   {
@@ -490,8 +542,13 @@ export function modelToTry(
   return modelsInTurn(role, chosen).find((m) => !rejected.includes(m.id) && canTake(m)) ?? null;
 }
 
+export const swapsVoice = (model: VideoModel) => Boolean(speechSide(model).swapsVoice);
+
+export const speechAskedSec = (model: VideoModel, wantedSec: number) =>
+  askedSec(model, swapsVoice(model) ? Math.max(wantedSec, SWAP_CLIP_MIN_SEC) : wantedSec);
+
 export const speechModelToTry = (chosen: string, rejected: readonly string[], wantedSec: number) =>
-  modelToTry("speech", chosen, rejected, (m) => askedSec(m, wantedSec) !== null);
+  modelToTry("speech", chosen, rejected, (m) => speechAskedSec(m, wantedSec) !== null);
 
 export const speechUsd = (model: VideoModel, asked: number) => asked * speechSide(model).usdPerSec;
 
@@ -502,7 +559,9 @@ export const motionUsd = (model: VideoModel, shotSec: number) =>
   motionSec(model, shotSec) * motionSide(model).usdPerSec;
 
 export const unitUsdPerSec = (model: VideoModel, role: VideoRole) =>
-  role === "speech" ? speechSide(model).usdPerSec : motionSide(model).usdPerSec;
+  role === "speech"
+    ? speechSide(model).usdPerSec + (swapsVoice(model) ? VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED : 0)
+    : motionSide(model).usdPerSec;
 
 export const endpointOf = (model: VideoModel, role: VideoRole) =>
   role === "speech" ? speechSide(model).endpoint : motionSide(model).endpoint;

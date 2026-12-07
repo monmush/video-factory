@@ -4,7 +4,12 @@ export interface Release {
   changes: string[];
 }
 
-export const nextBuildChanges: string[] = [];
+export const nextBuildChanges: string[] = [
+  "Câu thoại của nhân vật không có mặt trong cảnh giờ được lồng tiếng, nhanh hơn và rẻ hơn.",
+  "Có thể làm lại riêng giọng của một cảnh.",
+  "Gemini và Eleven được đề xuất khi chọn giọng cho nhân vật.",
+  "Thêm Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite và Gemini Omni Flash 1.2 cho cảnh nhân vật nói.",
+];
 
 const RELEASES: Release[] = [
   {

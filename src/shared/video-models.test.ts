@@ -92,7 +92,7 @@ describe("when the chosen model cannot make a clip", () => {
   });
 
   it("a model that only makes moving shots is never asked to speak", () => {
-    expect(modelsInTurn("speech", "veo-3-1").map((m) => m.id)).toEqual(["wan-3", "minimax-h3-max"]);
+    expect(modelsInTurn("speech", "kling-4").map((m) => m.id)).toEqual(["wan-3", "minimax-h3-max"]);
   });
 });
 

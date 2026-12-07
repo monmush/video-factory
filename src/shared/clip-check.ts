@@ -2,6 +2,7 @@ import { withMishaps } from "./mishaps";
 import { speechAttempt } from "./model-requests";
 import type { JobSegment } from "./speech";
 import { type JobShot, shotMakerId, type VideoJob } from "./video-job";
+import { type SpokenTake, swapJudged, swapping } from "./voice-swap";
 
 export const MAX_AUTO_REDOS_PER_SHOT = 2;
 export const MAX_AUTO_REDOS_PER_VIDEO = 4;
@@ -121,4 +122,18 @@ export function rejectSegmentClip(
     segments: job.segments?.map((s) => (s.id === id ? next : s)),
     ...(redo ? { autoRedos: (job.autoRedos ?? 0) + 1 } : {}),
   };
+}
+
+export function swapHeard(
+  job: VideoJob,
+  id: string,
+  resultUrl: string,
+  heard: SpokenTake,
+  at = new Date().toISOString(),
+): VideoJob {
+  const sent = job.segments?.find((s) => s.id === id);
+  if (!sent || !swapping(sent) || sent.swap.state !== "rendering") return job;
+  if (sent.swap.resultUrl !== resultUrl) return job;
+  const segment = swapJudged(sent, heard, stillMaking(job) ? "queued" : "stopped", at);
+  return { ...job, segments: job.segments?.map((s) => (s.id === id ? segment : s)) };
 }

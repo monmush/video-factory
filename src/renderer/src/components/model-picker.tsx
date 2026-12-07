@@ -17,6 +17,7 @@ export interface PickerModel {
   id: string;
   name: string;
   price: string;
+  note?: string;
 }
 
 export interface PickerGroup {
@@ -69,7 +70,7 @@ export function ModelPicker({
               {group.label && <MenuGroupLabel>{group.label}</MenuGroupLabel>}
               {group.models.map((model) => (
                 <MenuRadioItem key={model.id} value={model.id}>
-                  <PickerRow name={model.name} price={model.price} />
+                  <PickerRow name={model.name} note={model.note} price={model.price} />
                 </MenuRadioItem>
               ))}
             </MenuGroup>

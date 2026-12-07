@@ -100,7 +100,7 @@ describe("a speaking line that the chosen model refused", () => {
     expect(again.atLeastSec).toBeUndefined();
     const onSeedance = firstSegment(retryShot(failed, index, NOW, undefined, "seedance-2-5"));
     expect(speechChoice(failed, onSeedance)).toBe("seedance-2-5");
-    expect(() => retryShot(failed, index, NOW, undefined, "veo-3-1")).toThrow();
+    expect(() => retryShot(failed, index, NOW, undefined, "kling-4")).toThrow();
   });
 });
 

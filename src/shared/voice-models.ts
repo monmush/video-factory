@@ -90,6 +90,10 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
 
 export const DEFAULT_VOICE_MODEL: VoiceModelId = "gemini-flash";
 
+export const RECOMMENDED_VOICE_MODELS: readonly VoiceModelId[] = ["gemini-flash", "eleven-v4"];
+
+export const UPLOADED_VOICE_READER: VoiceModelId = "heygen";
+
 export const isVoiceModelId = (id: unknown): id is VoiceModelId =>
   VOICE_MODEL_IDS.includes(id as VoiceModelId);
 
@@ -254,6 +258,27 @@ export function voicePlan(ask: VoiceAsk): VoicePlan {
     identity,
   };
 }
+
+export interface MadeVoiceReading {
+  model: VoiceModelId;
+  preset: string;
+  text: string;
+  character: VoiceTraits;
+}
+
+export function madeVoiceReadingInput(
+  reading: MadeVoiceReading,
+  words: string,
+): Record<string, unknown> {
+  const style = voiceStyle(reading.text, reading.character);
+  return inputFor(voiceModel(reading.model).family, words, reading.preset, style.instructions);
+}
+
+export const uploadedVoiceReadingInput = (words: string, sampleUrl: string) => ({
+  text: words,
+  language: "vi",
+  reference_audio_url: sampleUrl,
+});
 
 export const automaticVoiceAsk = (text: string, character: VoiceTraits): VoiceAsk => ({
   text,

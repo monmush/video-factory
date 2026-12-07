@@ -1,7 +1,8 @@
 import { segmentAskedSec, segmentEstimateUsd } from "../model-requests";
-import type { JobSegment } from "../speech";
+import { isRead, type JobSegment, resultKept } from "../speech";
+import { READ_LABEL } from "../speech-reading";
 import type { JobCut, VideoJob } from "../video-job";
-import type { PaidItem } from "./charges";
+import type { ChargeKind, PaidItem } from "./charges";
 import type { StepEstimate } from "./estimate";
 import { SPEAKING_SCENES } from "./group-names";
 import type { CostPart } from "./parts";
@@ -11,6 +12,9 @@ const SEGMENT_STEP = "segment:";
 export const segmentStep = (id: string) => `${SEGMENT_STEP}${id}`;
 
 const SPEECH = "Nói";
+
+export const segmentChargeKind = (s: Pick<JobSegment, "way">): ChargeKind =>
+  isRead(s) ? "voice" : "speech";
 
 const segmentUsd = (job: VideoJob, s: JobSegment) => segmentEstimateUsd(job, s) ?? 0;
 
@@ -23,7 +27,7 @@ function inUse(cut: JobCut): PaidItem[] {
       : [
           {
             step: segmentStep(s.id),
-            kind: "speech",
+            kind: segmentChargeKind(s),
             usd: s.costUsd,
             billed: Boolean(s.costBilled),
             ...(s.requestId ? { requestId: s.requestId } : {}),
@@ -38,7 +42,7 @@ function steps(job: VideoJob): StepEstimate[] {
     return {
       key: segmentStep(s.id),
       group: SPEAKING_SCENES,
-      label: `Đoạn ${k + 1} · ${SPEECH}`,
+      label: `Đoạn ${k + 1} · ${isRead(s) ? READ_LABEL : SPEECH}`,
       quantity: asked ? `${asked} giây` : "",
       usd: reusedOrFree(s) ? 0 : segmentEstimateUsd(job, s),
     };
@@ -47,7 +51,7 @@ function steps(job: VideoJob): StepEstimate[] {
 
 const toMakeUsd = (job: VideoJob) =>
   (job.segments ?? [])
-    .filter((s) => s.state !== "done" && s.state !== "rendering")
+    .filter((s) => s.state !== "done" && s.state !== "rendering" && !s.swap && !resultKept(s))
     .reduce((n, s) => n + segmentUsd(job, s), 0);
 
 const inFlightUsd = (job: VideoJob) =>

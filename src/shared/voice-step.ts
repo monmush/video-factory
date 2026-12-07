@@ -8,6 +8,7 @@ export interface JobVoice {
   ready: boolean;
   uploaded?: true;
   model?: string;
+  preset?: string;
   toMake?: true;
   requestId?: string;
   submittedAt?: string;
@@ -22,7 +23,7 @@ export interface JobVoice {
 
 export type VoiceChoice = Pick<
   JobVoice,
-  "characterId" | "text" | "file" | "ready" | "uploaded" | "model"
+  "characterId" | "text" | "file" | "ready" | "uploaded" | "model" | "preset"
 > & {
   character: VoiceTraits;
 };
@@ -69,6 +70,8 @@ export function withVoiceChoices<J extends VoicedJob>(job: J, choices: readonly 
         was?.file === v.file &&
         was.ready === v.ready &&
         was.text === v.text &&
+        was.model === v.model &&
+        was.preset === v.preset &&
         sameTraits(characterTraitsOf(was), characterTraitsOf(v))
       );
     });

@@ -1,5 +1,6 @@
 import type { JobSound } from "./sound";
-import type { JobSegment } from "./speech";
+import { isRead, type JobSegment } from "./speech";
+import { READ_PURPOSE } from "./speech-reading";
 import {
   type JobFrame,
   type JobShot,
@@ -8,6 +9,7 @@ import {
   type VideoJob,
 } from "./video-job";
 import type { JobVoice } from "./voice-step";
+import { SWAP_PURPOSE, type VoiceSwap } from "./voice-swap";
 
 export interface RequestRecord {
   at: string;
@@ -25,6 +27,7 @@ export interface RequestRecord {
   attempt?: string;
   model?: string;
   seconds?: number;
+  sampleSec?: number;
   failed?: boolean;
 }
 
@@ -73,6 +76,14 @@ export function withSending(job: VideoJob, step: JobStep, attempt: string): Vide
       segments: job.segments?.map((s) => (s.id === step.segment ? { ...s, sending: attempt } : s)),
     };
   }
+  if ("swap" in step) {
+    return {
+      ...job,
+      segments: job.segments?.map((s) =>
+        s.id === step.swap && s.swap ? { ...s, swap: { ...s.swap, sending: attempt } } : s,
+      ),
+    };
+  }
   if ("sound" in step) {
     return {
       ...job,
@@ -106,6 +117,7 @@ export function reconcileJob(job: VideoJob, open: readonly RequestRecord[]): Rec
   for (const s of job.shots) if (s.requestId) known.add(s.requestId);
   for (const s of job.sounds ?? []) if (s.requestId) known.add(s.requestId);
   for (const s of job.segments ?? []) if (s.requestId) known.add(s.requestId);
+  for (const s of job.segments ?? []) if (s.swap?.requestId) known.add(s.swap.requestId);
   for (const v of job.voices ?? []) if (v.requestId) known.add(v.requestId);
   const carriesAnAttemptMark = (r: RequestRecord) => Boolean(r.attempt);
   const mine = open.filter(
@@ -178,7 +190,30 @@ export function reconcileJob(job: VideoJob, open: readonly RequestRecord[]): Rec
     };
   });
 
+  const swapOf = (s: JobSegment): VoiceSwap | undefined => {
+    const swap = s.swap;
+    if (!swap?.sending) return swap;
+    changed = true;
+    const { sending, ...rest } = swap;
+    if (swap.requestId || swap.resultUrl || (swap.state !== "queued" && swap.state !== "stopped"))
+      return rest;
+    const record = latest(
+      mine.filter((r) => r.purpose === SWAP_PURPOSE && r.segment === s.id && r.attempt === sending),
+    );
+    if (!record) return rest;
+    attached.push(`voice swap ${s.id} ← ${record.requestId}`);
+    return {
+      ...rest,
+      state: "rendering",
+      requestId: record.requestId,
+      submittedAt: record.at,
+      ...(record.sampleSec ? { sampleSec: record.sampleSec } : {}),
+    };
+  };
+
   const segments = job.segments?.map((s): JobSegment => {
+    const swap = swapOf(s);
+    if (swap !== s.swap) return { ...s, swap };
     if (!s.sending) return s;
     changed = true;
     const { sending, ...rest } = s;
@@ -186,7 +221,10 @@ export function reconcileJob(job: VideoJob, open: readonly RequestRecord[]): Rec
       return rest;
     const record = latest(
       mine.filter(
-        (r) => r.purpose === "video-speech" && r.segment === s.id && r.attempt === sending,
+        (r) =>
+          r.purpose === (isRead(s) ? READ_PURPOSE : "video-speech") &&
+          r.segment === s.id &&
+          r.attempt === sending,
       ),
     );
     if (!record?.model) return rest;

@@ -4,8 +4,11 @@ import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { type Alignment, estimatePartSec, type LineChars } from "./shot-plan";
 import type { JobShot } from "./video-job";
 import { longerSpeechSec, SPEECH_MARGIN_SEC, videoModel } from "./video-models";
+import type { VoiceSwap } from "./voice-swap";
 
 export type SegmentState = "queued" | "rendering" | "done" | "failed" | "stopped";
+
+export type SegmentWay = "read";
 
 export interface SpeechSegment {
   id: string;
@@ -17,6 +20,7 @@ export interface SpeechSegment {
   frame: string;
   hold: number;
   pace?: number;
+  way?: SegmentWay;
 }
 
 export interface SpeechBounds {
@@ -46,6 +50,7 @@ export interface JobSegment extends SpeechSegment {
   clip?: string;
   clipSec?: number;
   speech?: SpeechBounds;
+  swap?: VoiceSwap;
   mishaps?: Mishap[];
   error?: string;
 }
@@ -57,12 +62,15 @@ export type GroupedShot = Pick<
 
 const norm = (text: string) => text.replace(/\s+/g, " ").trim();
 
+const hasWordsToRead = (text: string) => splitTrailingCue(text).words.trim().length > 0;
+
 export function speechSegments<S extends GroupedShot>(
   lines: readonly { characterId: string | null }[],
   shots: readonly S[],
   frameOf: (shot: S) => string,
   pictureOfSpeaker: (characterId: string) => string | null,
   pace: number | undefined,
+  readable: (segment: { id: string; characterId: string }) => boolean = () => false,
 ): SpeechSegment[] {
   const segments: SpeechSegment[] = [];
   lines.forEach((line, lineIndex) => {
@@ -76,17 +84,21 @@ export function speechSegments<S extends GroupedShot>(
     groups.forEach((group, k) => {
       const speakerShot = group.find((s) => s.kind === "speaker") ?? null;
       const frame = speakerShot ? frameOf(speakerShot) : pictureOfSpeaker(speaker);
-      if (!frame) return;
+      const id = `line-${lineIndex + 1}-${k + 1}`;
+      const text = norm(group.map((s) => s.text).join(" "));
+      const read = !speakerShot && hasWordsToRead(text) && readable({ id, characterId: speaker });
+      if (!frame && !read) return;
       segments.push({
-        id: `line-${lineIndex + 1}-${k + 1}`,
+        id,
         line: lineIndex,
         shots: group.map((s) => s.index),
         speakerShot: speakerShot?.index ?? null,
         characterId: speaker,
-        text: norm(group.map((s) => s.text).join(" ")),
-        frame,
+        text,
+        frame: frame ?? "",
         hold: group.at(-1)?.hold ?? 0,
         ...(pace === undefined ? {} : { pace }),
+        ...(read ? { way: "read" as const } : {}),
       });
     });
   });
@@ -109,12 +121,27 @@ const samePlan = (a: SpeechSegment, b: SpeechSegment) =>
   a.pace === b.pace &&
   a.shots.join() === b.shots.join();
 
+export const wayKept = (seg: JobSegment) =>
+  Boolean(seg.sending) || seg.failures > 0 || segmentSentOrMade(seg);
+
+function withWayOf(seg: JobSegment, planned: SpeechSegment): JobSegment {
+  if (seg.way === planned.way) return seg;
+  const { way: _, ...rest } = seg;
+  return planned.way ? { ...rest, way: planned.way } : rest;
+}
+
 export function withSegments(
   made: readonly JobSegment[] | undefined,
   planned: readonly SpeechSegment[],
 ): JobSegment[] {
-  return planned.map((p) => made?.find((m) => samePlan(m, p)) ?? newSegment(p));
+  return planned.map((p) => {
+    const kept = made?.find((m) => samePlan(m, p));
+    if (!kept) return newSegment(p);
+    return wayKept(kept) ? kept : withWayOf(kept, p);
+  });
 }
+
+export const isRead = (seg: Pick<SpeechSegment, "way">) => seg.way === "read";
 
 export const CUE_SEC = 1;
 
@@ -148,6 +175,28 @@ export function segmentAttemptFailed(seg: JobSegment, message: string): JobSegme
     : { ...base, state: "queued", retried: true, error: undefined };
 }
 
+export const segmentGaveUp = (seg: JobSegment, message: string): JobSegment => ({
+  ...clearedRequest(seg),
+  failures: seg.failures + 1,
+  state: "failed",
+  error: message,
+});
+
+export const resultKept = (item: { requestId?: string; resultUrl?: string }) =>
+  Boolean(item.requestId && item.resultUrl);
+
+export function segmentLocalWorkFailed(seg: JobSegment, message: string): JobSegment {
+  const failures = seg.failures + 1;
+  return seg.retried
+    ? { ...seg, failures, state: "failed", error: message }
+    : { ...seg, failures, retried: true };
+}
+
+export const segmentRetried = (seg: JobSegment): JobSegment =>
+  resultKept(seg)
+    ? { ...seg, state: "rendering", retried: false, error: undefined }
+    : segmentTriedAfresh(seg);
+
 export const segmentWithdrawn = (seg: JobSegment, state: "queued" | "stopped"): JobSegment => ({
   ...clearedRequest(seg),
   state,
@@ -159,6 +208,7 @@ export const segmentRemade = (seg: JobSegment, pick?: string): JobSegment => ({
   clip: undefined,
   clipSec: undefined,
   speech: undefined,
+  swap: undefined,
   costUsd: undefined,
   costBilled: undefined,
   failures: 0,
