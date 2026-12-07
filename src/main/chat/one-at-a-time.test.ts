@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { oneAtATime } from "./one-at-a-time";
+import { oneAtATime, STOPPED_WHILE_WAITING } from "./one-at-a-time";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -51,5 +51,43 @@ describe("changing a session's scripts one call at a time", () => {
     await expect(changes("b", async () => "b")).resolves.toBe("b");
     release();
     await held;
+  });
+
+  it("never runs a waiting change once the operator pressed Stop", async () => {
+    const changes = oneAtATime();
+    let releaseLong = () => {};
+    const long = changes("session", () => new Promise<void>((r) => (releaseLong = r)));
+    let stop = () => {};
+    const stopped = new Promise<void>((r) => (stop = r));
+    let ran = false;
+    const waiting = changes(
+      "session",
+      async () => {
+        ran = true;
+      },
+      stopped,
+    );
+    stop();
+    await expect(waiting).rejects.toThrow(STOPPED_WHILE_WAITING);
+    releaseLong();
+    await long;
+    expect(ran).toBe(false);
+    await expect(changes("session", async () => "next")).resolves.toBe("next");
+  });
+
+  it("does not start a change asked after Stop, even with the session free", async () => {
+    const changes = oneAtATime();
+    let ran = false;
+    const stopped = Promise.resolve();
+    await expect(
+      changes(
+        "session",
+        async () => {
+          ran = true;
+        },
+        stopped,
+      ),
+    ).rejects.toThrow(STOPPED_WHILE_WAITING);
+    expect(ran).toBe(false);
   });
 });

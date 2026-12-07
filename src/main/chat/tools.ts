@@ -111,8 +111,10 @@ const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
     const parsed = z.object(def.shape).safeParse(args ?? {});
     if (!parsed.success) throw new Error(parsed.error.message);
     if (def.readOnly) return def.run(parsed.data, host);
-    return sessionChanges(host.sessionId, () =>
-      withUndo(host.sessionId, host.log, () => def.run(parsed.data, host)),
+    return sessionChanges(
+      host.sessionId,
+      () => withUndo(host.sessionId, host.log, () => def.run(parsed.data, host)),
+      host.stopped,
     );
   },
 });
