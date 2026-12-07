@@ -21,6 +21,7 @@ Work is tracked in `local/TODO.md` (a private local file). Read it at the start 
 - No workaround explained by a comment. Implement it the correct way, even when that is more effort.
 - Tests sit beside pure, Electron-free modules (`*.test.ts`). Each test must catch a real regression in behaviour that matters; never restate constants, test the language or cover dead code.
 - Every paid fal call goes through `falCall` (`src/main/fal.ts`); provider clients refuse to exist in fixture mode.
+- A new or changed feature also gets its tools for outside agents in the same piece of work. Tools live in `src/main/chat/tools.ts` (`reach: "chat-and-outside"` or `"outside"`) and `src/main/agent/outside-tools.ts` (reads that need no session); the MCP server offers only those. No outside tool may start or confirm a paid step: mark it `cost: "spends"` and it is never offered. See `docs/AGENT_ACCESS_DECISIONS.md`.
 - Renderer code never imports Node or Electron. Add a channel to `src/shared/ipc.ts`, handle it in `src/main/ipc.ts`; the preload allow-list comes from the same file.
 - Use the semantic tokens in `src/renderer/src/styles.css` and the `components/ui` primitives; port further primitives from `references/t3code/` rather than restyling ad hoc. UI copy is Vietnamese.
 - A change an operator can see or feel gets one line in `nextBuildChanges` in `src/shared/changelog.ts` (shown under the "Tính năng mới" icon): Vietnamese, one short plain sentence, no technical or provider words. Never add a line to an entry that already has a version; that build has gone out.
