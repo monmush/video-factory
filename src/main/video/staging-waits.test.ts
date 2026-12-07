@@ -9,11 +9,18 @@ describe("a dàn dựng asked while another is still settling", () => {
     expect(waits.take("s|1")).toBeNull();
   });
 
-  it("keeps the strongest request when several arrive meanwhile", () => {
+  it("runs as the operator's own work when the operator asked too", () => {
     const waits = new StagingWaits();
     waits.ask("s|1", { again: true, outside: false });
     waits.ask("s|1", { again: false, outside: true });
-    expect(waits.take("s|1")).toEqual({ again: true, outside: true });
+    expect(waits.take("s|1")).toEqual({ again: true, outside: false });
+  });
+
+  it("stays outside work only when every request came from outside", () => {
+    const waits = new StagingWaits();
+    waits.ask("s|1", { again: false, outside: true });
+    waits.ask("s|1", { again: false, outside: true });
+    expect(waits.take("s|1")).toEqual({ again: false, outside: true });
   });
 
   it("never lets work an outside agent asked for run as the operator's own", () => {

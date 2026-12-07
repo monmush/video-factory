@@ -319,6 +319,7 @@ import {
   speechShotClip,
   stillClip,
 } from "./ffmpeg";
+import { onLatest, unchangedSince } from "./latest";
 import { lookPath, lookStill, readLook, saveLook } from "./look";
 import {
   availabilityIn,
@@ -1137,7 +1138,10 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
     if (status === "ready" && !again) continue;
     preparing.add(key);
     try {
-      await jobForStaging(sessionId, script, job, status === "ready");
+      await onLatest(
+        () => jobs.get(key),
+        (seen) => jobForStaging(sessionId, script, seen, stagingStatus(seen, script) === "ready"),
+      );
       await beginStaging(key);
     } catch (error) {
       if (!(error instanceof JobInUse)) logStaging(error);
@@ -1156,8 +1160,9 @@ async function jobForStaging(
   fromScratch: boolean,
 ) {
   const direction = anchoredDirection(job?.direction, script.lines);
+  const replaces = unchangedSince(job, freeToReplace);
   if (!job || fromScratch || stagedWithoutPlace(job)) {
-    await createJob(sessionId, script.id, true, "idle", direction, freeToReplace);
+    await createJob(sessionId, script.id, true, "idle", direction, replaces);
     return;
   }
   const restageFrom = wishesChanged(job, direction) ? undefined : await restageBasis(job, script);
@@ -1167,7 +1172,7 @@ async function jobForStaging(
     : job.plan
       ? undefined
       : job.rewordedFrom;
-  await createJob(sessionId, script.id, true, "idle", direction, freeToReplace, {
+  await createJob(sessionId, script.id, true, "idle", direction, replaces, {
     restageFrom,
     rewordedFrom: rewordedBasis,
   });

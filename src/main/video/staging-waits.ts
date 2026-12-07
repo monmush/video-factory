@@ -5,7 +5,7 @@ export interface StagingAsk {
 
 export const joinAsks = (earlier: StagingAsk | undefined, later: StagingAsk): StagingAsk => ({
   again: (earlier?.again ?? false) || later.again,
-  outside: (earlier?.outside ?? false) || later.outside,
+  outside: (earlier?.outside ?? true) && later.outside,
 });
 
 export function groupAsks(asked: Iterable<[string, StagingAsk]>): {
