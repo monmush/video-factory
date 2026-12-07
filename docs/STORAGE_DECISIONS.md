@@ -63,6 +63,16 @@ A video that runs out of disk in the middle loses results that were paid for. Be
 
 Cài đặt → Hệ thống → "Dung lượng": Video (everything in the batches' folders), Tư liệu (what series keep: material, look, intro and outro), Thư viện (library pictures and voices), and "Còn trống trên máy". Figures only; there is nothing to press because part 1 needs no decision from the operator.
 
+## A full copy of the data
+
+Cài đặt → Chung → "Chia sẻ thiết lập" → "Xuất" → "Toàn bộ dữ liệu" writes everything a user has into one file, so the owner can open that user's data on his own Mac and look at it. Refused while a video is being made.
+
+**What travels.** The records at the top of the data folder (`*.json`, `*.jsonl`) and everything under `activity/`, `assets/`, `logs/`, `media/` and `voices/`. **What never travels:** `secrets.json` (the product key), `storage.json` (so the receiver shares duplicates again), the browser's own folders (caches, cookies, local storage) and `claude-chat/`, `claude-code/`, temp and unfinished files, and Finder's dotfiles. The rule is one pure function (`copyDecision`, `src/shared/data-copy.ts`) used both to pack and to unpack, so a made-up file cannot write anything else. A file whose name the app could not open safely is left out and counted in the manifest as `skipped`.
+
+**The file.** `toan-bo-du-lieu-<date>.vfdata` in Tải về: a standard zip of stored entries, zip64 where a size, an offset or the count needs it, readable by `unzip` and Archive Utility. `data.json` comes first: format, version, time, app version, install id, platform, file count and bytes. It is written under `<name>.part` and renamed when complete. A file removed by the pass while the copy is written is left out; sizes in the file are the bytes actually written. A copy stores shared files in full, so it can be larger than the folder's real use on disk; the receiver's first pass shares them again. The app checks free room first (the copy plus 256 MB).
+
+**Opening a copy.** "Nhập" accepts the file only when the developer features and test profiles are on. It never merges into the receiver's data: it becomes a new test profile "Dữ liệu <day-month hour:minute>" and the app restarts into it. Before that, every video that would resume by itself is stopped as if "Dừng" had been pressed, and every request it had sent from the other Mac is forgotten (`stoppedWithNothingInFlight`, `src/shared/paid-work.ts`), so nothing is asked of the provider about another account's requests. A result that had already arrived but was not yet downloaded is still fetched from its link. `saveFolder` in `settings.json` is cleared, because it names a folder on the other Mac. Without test profiles the app says the file cannot be imported there.
+
 ## Archiving a batch
 
 Agreed with the owner on 4 December 2026, after he rejected deleting by age alone: the app deletes what the operator can see only after the operator said the batch is done, and then only after 14 days.

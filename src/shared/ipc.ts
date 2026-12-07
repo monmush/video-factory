@@ -522,13 +522,24 @@ export interface StorageUsage {
   free: number | null;
 }
 
+export type ImportOutcome =
+  | { kind: "setup"; series: number; assets: number; skipped: number }
+  | { kind: "data-copy" };
+
+export interface DataCopyProgress {
+  action: "export" | "open";
+  percent: number;
+}
+
 export interface IpcContract {
   "app:info": { args: []; result: AppInfo };
   "app:open-data-dir": { args: []; result: null };
   "storage:usage": { args: []; result: StorageUsage };
   "app:problem-report": { args: []; result: { file: string } };
   "setup:export": { args: []; result: { file: string } };
-  "setup:import": { args: []; result: { series: number; assets: number; skipped: number } | null };
+  "setup:import": { args: []; result: ImportOutcome | null };
+  "data-copy:size": { args: []; result: { files: number; bytes: number } };
+  "data-copy:export": { args: []; result: { file: string } };
   "app:activity-export": { args: []; result: { file: string } };
   "activity:screen": {
     args: [input: { route: string; params: Record<string, string> }];
@@ -780,6 +791,8 @@ export const IPC_CHANNELS = [
   "app:problem-report",
   "setup:export",
   "setup:import",
+  "data-copy:size",
+  "data-copy:export",
   "app:activity-export",
   "activity:screen",
   "dev:profiles",
@@ -893,6 +906,7 @@ export interface IpcEvents {
   "material:changed": { seriesId: string };
   "usage:media-balance": MediaBalance;
   "session:show-videos": { sessionId: string };
+  "data-copy:progress": DataCopyProgress;
 }
 
 export type IpcEvent = keyof IpcEvents;
@@ -907,6 +921,7 @@ export const IPC_EVENTS = [
   "material:changed",
   "usage:media-balance",
   "session:show-videos",
+  "data-copy:progress",
 ] as const satisfies readonly IpcEvent[];
 
 type UnlistedAtCompileTime<All, Listed> =

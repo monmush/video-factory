@@ -3,6 +3,7 @@ import type { IpcChannel } from "../shared/ipc";
 
 export const QUIET_CHANNELS: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
   "app:info",
+  "data-copy:size",
   "activity:screen",
   "dev:profiles",
   "workspace:get",

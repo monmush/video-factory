@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { SOUND_EFFECT_USD_PER_SEC, STILL_USD } from "./cost/rates";
-import { placed, plannedJob, spoken, withStills } from "./job.fixture";
+import { placed, plannedJob, running, spoken, withStills } from "./job.fixture";
 import {
   deleteWarning,
   keepsRunnerBusy,
   paidWork,
   quitConfirmation,
+  stepsOut,
   stillOwedHint,
+  stoppedWithNothingInFlight,
   videosBeingMade,
   windowCloseConfirmation,
 } from "./paid-work";
 import type { JobSound } from "./sound";
 import type { JobSegment } from "./speech";
-import type { VideoJob } from "./video-job";
+import { nextActions, resumesOnStart, type VideoJob } from "./video-job";
 import { motionUsd, speechUsd, videoModel } from "./video-models";
 
 const MOVING_USD = motionUsd(videoModel("wan-3"), 1);
@@ -201,5 +203,43 @@ describe("stopping", () => {
   it("shows the most that may still be billed, and nothing when nothing is out", () => {
     expect(stillOwedHint(0)).toBeUndefined();
     expect(stillOwedHint(0.42)).toBe("· vẫn trả tối đa ~$0.42");
+  });
+});
+
+describe("a video opened from another Mac's data", () => {
+  const LATER = "2026-11-26T10:00:00.000Z";
+  const inFlightEverywhere = (): VideoJob => {
+    const job = running(placed(spoken(withStills(plannedJob()))));
+    return {
+      ...job,
+      frames: job.frames.map((f, i) =>
+        i === 0
+          ? { ...f, file: undefined, requestId: "f1", submittedAt: LATER }
+          : i === 1
+            ? { ...f, file: undefined, sending: "attempt-1" }
+            : f,
+      ),
+      shots: job.shots.map((s) =>
+        s.index === 1 ? { ...s, state: "rendering" as const, requestId: "r1" } : s,
+      ),
+      voices: job.voices?.map((v, i) => (i === 0 ? { ...v, ready: false, requestId: "v1" } : v)),
+    };
+  };
+
+  it("neither resumes nor asks the provider about requests sent from the other Mac", () => {
+    const job = inFlightEverywhere();
+    expect(resumesOnStart(job)).toBe(true);
+    const opened = stoppedWithNothingInFlight(job, LATER);
+    expect(opened.status).toBe("stopped");
+    expect(resumesOnStart(opened)).toBe(false);
+    expect(nextActions(opened, new Set())).toEqual([]);
+    expect(stepsOut(opened)).toEqual([]);
+  });
+
+  it("keeps what was already made", () => {
+    const job = inFlightEverywhere();
+    const opened = stoppedWithNothingInFlight(job, LATER);
+    expect(opened.frames.slice(2)).toEqual(job.frames.slice(2));
+    expect(opened.segments).toEqual(job.segments);
   });
 });

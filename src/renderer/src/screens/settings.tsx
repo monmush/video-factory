@@ -3,8 +3,10 @@ import type {
   AiStatus,
   AppInfo,
   ClaudeCodeStatus,
+  DataCopyProgress,
   DevProfile,
   DevProfiles,
+  ImportOutcome,
   ProductKeyStatus,
   StorageUsage,
   ThemePreference,
@@ -17,6 +19,7 @@ import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useClaudeInstall } from "@/lib/claude-setup";
@@ -165,47 +168,83 @@ function importOutcome(added: { series: number; assets: number; skipped: number 
   return `Đã thêm ${added.series} series, ${added.assets} mục thư viện.${kept}`;
 }
 
+const SAVED_TO_DOWNLOADS = "Đã lưu vào thư mục Tải về.";
+
+function importOutcomeText(outcome: ImportOutcome): string {
+  return outcome.kind === "data-copy" ? "Đang mở lại…" : importOutcome(outcome);
+}
+
+function progressText(progress: DataCopyProgress): string {
+  return `${progress.action === "export" ? "Đang xuất" : "Đang mở"} ${progress.percent}%`;
+}
+
 function ShareSetupSection() {
   const ws = useWorkspace();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
+  const [copyBytes, setCopyBytes] = useState<number | null>(null);
+  const [progress, setProgress] = useState<DataCopyProgress | null>(null);
   const { error, run } = useAction();
   const empty = ws.series.length === 0 && ws.assets.length === 0;
+
+  useEffect(() => api.on("data-copy:progress", setProgress), []);
+  useEffect(() => {
+    api
+      .invoke("data-copy:size")
+      .then((size) => setCopyBytes(size.bytes))
+      .catch(() => setCopyBytes(null));
+  }, []);
 
   const act = async (action: () => Promise<string | null>) => {
     setBusy(true);
     setOutcome(null);
+    setProgress(null);
     await run(async () => setOutcome(await action()));
     setBusy(false);
   };
   const exportSetup = () =>
     act(async () => {
       await api.invoke("setup:export");
-      return "Đã lưu vào thư mục Tải về.";
+      return SAVED_TO_DOWNLOADS;
     });
-  const importSetup = () =>
+  const exportEverything = () =>
     act(async () => {
-      const added = await api.invoke("setup:import");
-      return added ? importOutcome(added) : null;
+      await api.invoke("data-copy:export");
+      return SAVED_TO_DOWNLOADS;
+    });
+  const importFile = () =>
+    act(async () => {
+      const imported = await api.invoke("setup:import");
+      return imported ? importOutcomeText(imported) : null;
     });
 
   return (
     <Section title="Chia sẻ thiết lập">
-      <p className="mb-3 text-muted-foreground">Series và thư viện, không gồm video.</p>
       <div className="flex gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy || empty}
-          onClick={() => void exportSetup()}
-        >
-          Xuất
-        </Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void importSetup()}>
+        <Menu>
+          <MenuTrigger render={<Button variant="outline" size="sm" disabled={busy} />}>
+            Xuất
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <MenuItem disabled={empty} onClick={() => void exportSetup()}>
+              Series và thư viện
+            </MenuItem>
+            <MenuItem onClick={() => void exportEverything()}>
+              Toàn bộ dữ liệu
+              {copyBytes !== null && (
+                <span className="ml-auto pl-4 text-muted-foreground">{formatBytes(copyBytes)}</span>
+              )}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void importFile()}>
           Nhập
         </Button>
       </div>
-      {outcome && <p className="mt-2 text-xs text-muted-foreground">{outcome}</p>}
+      {busy && progress && (
+        <p className="mt-2 text-xs text-muted-foreground tabular-nums">{progressText(progress)}</p>
+      )}
+      {!busy && outcome && <p className="mt-2 text-xs text-muted-foreground">{outcome}</p>}
       {error && <p className="mt-2 text-xs text-destructive-foreground">{error}</p>}
     </Section>
   );

@@ -3,6 +3,7 @@ import {
   activeProfile,
   DEFAULT_PROFILE,
   DEFAULT_PROFILE_NAME,
+  freshProfile,
   newProfile,
   parseRegistry,
 } from "./profile-rules";
@@ -28,6 +29,16 @@ describe("newProfile", () => {
     expect(() => newProfile("thu nghiem", existing)).toThrow("Tên đã có");
     expect(() => newProfile("Mặc Định", existing)).toThrow("Tên đã có");
     expect(() => newProfile("Default", existing)).toThrow("Tên không hợp lệ");
+  });
+});
+
+describe("freshProfile", () => {
+  it("numbers a second copy opened from the same minute instead of refusing it", () => {
+    const existing = [builtIn, { id: "du-lieu-07-12-09-05", name: "Dữ liệu 07-12 09:05" }];
+    expect(freshProfile("Dữ liệu 07-12 09:05", existing)).toEqual({
+      id: "du-lieu-07-12-09-05-2",
+      name: "Dữ liệu 07-12 09:05 2",
+    });
   });
 });
 

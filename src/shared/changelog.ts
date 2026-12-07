@@ -9,6 +9,7 @@ export const nextBuildChanges: string[] = [
   "Phiên làm việc có dữ liệu bị thiếu vẫn mở và chat được, không còn báo lỗi.",
   "Trên màn hình nhỏ, nút “Tạo video” luôn hiện, không còn bị khuất.",
   "Sản phẩm được vẽ ngay trong cảnh, đúng kích thước thật, có thể đặt trên bàn, cầm trên tay hoặc dùng theo kịch bản; không còn nút “Tách nền”.",
+  "Xuất được toàn bộ dữ liệu, gồm cả ảnh và video, trong Cài đặt.",
 ];
 
 const RELEASES: Release[] = [

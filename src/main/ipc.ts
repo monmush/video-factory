@@ -2,8 +2,10 @@ import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import type { ActivityEvent } from "../shared/activity";
 import { anotherTakeModels } from "../shared/copy-job";
+import { DATA_COPY_EXTENSION } from "../shared/data-copy";
 import {
   type ClaudeTerminalAction,
+  type DataCopyProgress,
   type IpcChannel,
   type IpcContract,
   MAX_IMPORT_PHOTOS,
@@ -37,6 +39,12 @@ import { chatInfo, rememberChoice } from "./chat/models";
 import * as chat from "./chat/runtime";
 import { claudeCodeStatus, findClaude, installClaude } from "./claude-code";
 import { advanceFakeClaude, fakeClaudeActive } from "./claude-fake";
+import {
+  type CopyProgress,
+  dataCopyManifestIn,
+  dataCopySize,
+  exportDataCopy,
+} from "./data-copy-file";
 import { describeAsset } from "./describe";
 import { devFeatures } from "./dev";
 import { actionEvent, QUIET_CHANNELS, sessionWorkedOn } from "./ipc-activity";
@@ -61,7 +69,14 @@ import {
 import { writeProblemReport } from "./problem-report";
 import * as products from "./product-change";
 import { groupProducts } from "./product-grouping";
-import { createProfile, deleteProfile, listProfiles, switchProfile } from "./profiles";
+import {
+  createProfile,
+  deleteProfile,
+  listProfiles,
+  openDataCopyAsProfile,
+  profilesUsable,
+  switchProfile,
+} from "./profiles";
 import { productKeyStatus, saveKey } from "./providers";
 import { childPath } from "./safe-path";
 import { chooseSaveFolder, rememberedSaveFolder } from "./save-folder";
@@ -113,6 +128,25 @@ function handle<C extends IpcChannel>(channel: C, handler: Handler<C>) {
   });
 }
 
+const DATA_COPY_NOT_HERE = "Tệp này là bản sao toàn bộ dữ liệu, không nhập vào đây được.";
+const PROGRESS_EVERY_MS = 250;
+
+function progressSender(action: DataCopyProgress["action"]): CopyProgress {
+  let sentAt = 0;
+  let sentPercent = -1;
+  return (done, total) => {
+    const percent = total > 0 ? Math.floor((done / total) * 100) : 100;
+    const now = Date.now();
+    if (percent === sentPercent || (percent < 100 && now - sentAt < PROGRESS_EVERY_MS)) return;
+    sentAt = now;
+    sentPercent = percent;
+    const progress: DataCopyProgress = { action, percent };
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send("data-copy:progress", progress);
+    }
+  };
+}
+
 const seriesSaved = (series: Series, created: boolean): ActivityEvent => ({
   name: "series-saved",
   created,
@@ -161,9 +195,9 @@ export function registerIpc() {
   });
   handle("setup:import", async () => {
     const options: Electron.OpenDialogOptions = {
-      title: "Nhập thiết lập",
+      title: "Nhập",
       properties: ["openFile"],
-      filters: [{ name: "Thiết lập", extensions: [SETUP_EXTENSION, "zip"] }],
+      filters: [{ name: "Thiết lập", extensions: [SETUP_EXTENSION, DATA_COPY_EXTENSION, "zip"] }],
     };
     const win = BrowserWindow.getFocusedWindow();
     const result = win
@@ -171,7 +205,28 @@ export function registerIpc() {
       : await dialog.showOpenDialog(options);
     const file = result.filePaths[0];
     if (result.canceled || !file) return null;
-    return mutate((ws) => importSetup({ file, dataDir: dataDir(), ws }));
+    const manifest = await dataCopyManifestIn(file);
+    if (!manifest) {
+      const added = await mutate((ws) => importSetup({ file, dataDir: dataDir(), ws }));
+      return { kind: "setup" as const, ...added };
+    }
+    if (!profilesUsable()) throw new Error(DATA_COPY_NOT_HERE);
+    await openDataCopyAsProfile({ file, manifest, onProgress: progressSender("open") });
+    return { kind: "data-copy" as const };
+  });
+  handle("data-copy:size", () => dataCopySize(dataDir()));
+  handle("data-copy:export", async () => {
+    if (video.isMakingVideo())
+      throw new Error("Đang tạo video. Dừng video trước khi xuất dữ liệu.");
+    const file = await exportDataCopy({
+      dataDir: dataDir(),
+      destination: app.getPath("downloads"),
+      appVersion: app.getVersion(),
+      install: installId(),
+      onProgress: progressSender("export"),
+    });
+    shell.showItemInFolder(file);
+    return { file };
   });
   handle("app:activity-export", async () => {
     const file = await writeActivityExport({

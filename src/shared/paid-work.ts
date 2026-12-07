@@ -3,7 +3,7 @@ import { VOICE_SAMPLE_USD } from "./cost/rates";
 import { formatCost } from "./credits";
 import { segmentEstimateUsd } from "./model-requests";
 import { soundInFlight } from "./sound";
-import { actionKey, type JobStep, type VideoJob } from "./video-job";
+import { actionKey, type JobStep, requestWithdrawn, stopJob, type VideoJob } from "./video-job";
 import { voiceInFlight } from "./voice-step";
 
 export interface PaidWork {
@@ -91,6 +91,25 @@ export function stepsOut(job: VideoJob): JobStep[] {
     ...beingSent(job.voices ?? [], (v) => ({ voice: v.characterId })),
   ];
   return [...new Map(steps.map((step) => [stepKey(step), step])).values()];
+}
+
+const notBeingSent = <T extends { sending?: string }>(item: T): T =>
+  item.sending ? { ...item, sending: undefined } : item;
+
+export function stoppedWithNothingInFlight(job: VideoJob, now: string): VideoJob {
+  const stopped = stopJob(job, now);
+  const withdrawn = sentRequests(stopped).reduce(
+    (current, request) => requestWithdrawn(current, request.step, request.requestId),
+    stopped,
+  );
+  return {
+    ...withdrawn,
+    frames: withdrawn.frames.map(notBeingSent),
+    shots: withdrawn.shots.map(notBeingSent),
+    ...(withdrawn.segments ? { segments: withdrawn.segments.map(notBeingSent) } : {}),
+    ...(withdrawn.sounds ? { sounds: withdrawn.sounds.map(notBeingSent) } : {}),
+    ...(withdrawn.voices ? { voices: withdrawn.voices.map(notBeingSent) } : {}),
+  };
 }
 
 export const sentRequestOf = (job: VideoJob, step: JobStep) =>

@@ -28,13 +28,25 @@ export function profileSlug(name: string): string {
     .replace(/-+$/, "");
 }
 
+const NAME_TAKEN = "Tên đã có";
+
 export function newProfile(rawName: string, existing: NamedProfile[]): NamedProfile {
   const name = rawName.trim().replace(/\s+/g, " ").slice(0, MAX_NAME_LENGTH);
   const id = profileSlug(name);
   if (!isProfileId(id)) throw new Error("Tên không hợp lệ");
   const taken = existing.some((profile) => profile.id === id || profileSlug(profile.name) === id);
-  if (taken) throw new Error("Tên đã có");
+  if (taken) throw new Error(NAME_TAKEN);
   return { id, name };
+}
+
+export function freshProfile(rawName: string, existing: NamedProfile[]): NamedProfile {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return newProfile(attempt === 1 ? rawName : `${rawName} ${attempt}`, existing);
+    } catch (error) {
+      if ((error as Error).message !== NAME_TAKEN) throw error;
+    }
+  }
 }
 
 export function parseRegistry(text: string | null): ProfileRegistry {

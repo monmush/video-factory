@@ -4,7 +4,9 @@ import { mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app } from "electron";
+import { type DataCopyManifest, dataCopyProfileName } from "../shared/data-copy";
 import type { DevProfiles } from "../shared/ipc";
+import { type CopyProgress, importDataCopy } from "./data-copy-file";
 import { devFeatures } from "./dev";
 import { adoptFormerFolder } from "./former-data-folder";
 import { writeJsonAtomic } from "./paths";
@@ -12,6 +14,7 @@ import {
   activeProfile,
   DEFAULT_PROFILE,
   DEFAULT_PROFILE_NAME,
+  freshProfile,
   isProfileId,
   newProfile,
   type ProfileRegistry,
@@ -167,6 +170,34 @@ export async function switchProfile(id: unknown): Promise<null> {
   await writeJsonAtomic(registryFile(where), { ...readRegistry(where), active: id });
   setImmediate(() => void restartIntoActiveProfile());
   return null;
+}
+
+export const profilesUsable = () => profilesEnabled() && !fixedByEnvironment() && folders !== null;
+
+export async function openDataCopyAsProfile(input: {
+  file: string;
+  manifest: DataCopyManifest;
+  onProgress?: CopyProgress;
+}): Promise<null> {
+  const where = requireFolders();
+  if (isMakingVideo()) throw new Error("Đang tạo video. Dừng video trước khi mở bản sao.");
+  const profile = freshProfile(
+    dataCopyProfileName(input.manifest.createdAt),
+    listProfiles()?.profiles ?? [],
+  );
+  const folder = childPath(where.profilesDir, profile.id);
+  await importDataCopy({ file: input.file, targetDir: folder, onProgress: input.onProgress });
+  try {
+    const registry = readRegistry(where);
+    await writeJsonAtomic(registryFile(where), {
+      ...registry,
+      names: { ...registry.names, [profile.id]: profile.name },
+    });
+  } catch (error) {
+    await rm(folder, { recursive: true, force: true });
+    throw error;
+  }
+  return switchProfile(profile.id);
 }
 
 const FINISH_BEFORE_SWITCHING_MS = 10_000;
