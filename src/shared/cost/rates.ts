@@ -7,7 +7,6 @@ const WAN_WITH_REFERENCES = "alibaba/wan-3.0/reference-to-video";
 const MINIMAX_H3 = "minimax/h3-max/image-to-video";
 const MINIMAX_H3_WITH_REFERENCES = "minimax/h3-max/reference-to-video";
 const SOUND_EFFECTS = "elevenlabs/sound-effects/v3";
-const BACKGROUND_REMOVAL = "bria/guided-remove-background";
 const SPEECH_FROM_TEXT = "google/gemini-3.8-flash-tts";
 const SPEECH_FROM_TEXT_LITE = "google/gemini-3.8-flash-lite-tts";
 const ELEVEN_V4 = "elevenlabs/tts/eleven-v4";
@@ -36,7 +35,6 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [MINIMAX_H3]: 0.05,
   [MINIMAX_H3_WITH_REFERENCES]: 0.05,
   [SOUND_EFFECTS]: 0.002,
-  [BACKGROUND_REMOVAL]: 0.03,
   [SPEECH_FROM_TEXT]: 0.045,
   [SPEECH_FROM_TEXT_LITE]: 0.03,
   [ELEVEN_V4]: 0.08,
@@ -182,7 +180,6 @@ export const spokenTextUsd = (endpoint: string, spoken: string) =>
 export const VOICE_SAMPLE_USD = spokenTextUsd(SPEECH_FROM_TEXT, VOICE_PREVIEW_TEXT);
 
 export const SOUND_EFFECT_USD_PER_SEC = unitPrice(SOUND_EFFECTS);
-export const CUTOUT_USD = unitPrice(BACKGROUND_REMOVAL);
 
 export interface ResultCost {
   usd: number | null;

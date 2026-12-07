@@ -1,4 +1,3 @@
-import { CUTOUT_USD } from "@shared/cost/rates";
 import { formatCost } from "@shared/credits";
 import { cleanHandleInput, HANDLE_PATTERN, toHandle } from "@shared/handle";
 import {
@@ -66,8 +65,6 @@ interface DraftImage {
   check?: PlaceFinding | null;
   original?: DraftImage;
   isCutout?: boolean;
-  cutoutKept?: boolean;
-  cutoutUsable?: boolean;
   made?: PictureMade;
 }
 
@@ -97,8 +94,6 @@ const fromAsset = (asset: Asset): DraftImage[] =>
       angle: img.angle,
       check: img.placeCheck,
       isCutout,
-      cutoutKept: Boolean(img.cutout) && !isCutout,
-      cutoutUsable: img.cutout?.usable,
       made: img.made,
       original: img.original && {
         key: img.id,
@@ -107,8 +102,6 @@ const fromAsset = (asset: Asset): DraftImage[] =>
         origin: img.original.origin ?? "upload",
         angle: img.angle,
         check: img.original.placeCheck ?? null,
-        cutoutKept: isCutout,
-        cutoutUsable: isCutout ? img.cutout?.usable : undefined,
       },
     };
   });
@@ -177,7 +170,6 @@ type CleanReview = {
   image: StagedImage;
   check: PlaceFinding | null;
   note: string | null;
-  cutout?: { usable: boolean };
 };
 
 type Reference = ReferenceChoice<PictureReference>;
@@ -230,7 +222,6 @@ function AssetForm({
   const [adding, setAdding] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const isPlace = kind === "environment";
-  const isProduct = kind === "product";
   const placeChecksRequested = useRef(new Set<string>());
   const [checking, setChecking] = useState<Set<string>>(new Set());
   const [cleaning, setCleaning] = useState<Set<string>>(new Set());
@@ -294,7 +285,7 @@ function AssetForm({
   const unsavedAi =
     unsavedVoice ||
     reviews.length > 0 ||
-    images.some((i) => (i.origin === "ai" || i.isCutout) && i.ref.source === "staged");
+    images.some((i) => i.origin === "ai" && i.ref.source === "staged");
   const anyFlagged = isPlace && images.some((i) => isFlagged(i.check));
 
   useEffect(() => {
@@ -406,11 +397,9 @@ function AssetForm({
   const spentNote = (source: string, cost: number | null) =>
     source === "fixture"
       ? "Chế độ thử: ảnh mẫu, chưa gọi API."
-      : source === "kept"
-        ? "Đã có từ trước, không tốn thêm."
-        : cost !== null
-          ? `Đã dùng khoảng ${formatCost(cost)}.`
-          : null;
+      : cost !== null
+        ? `Đã dùng khoảng ${formatCost(cost)}.`
+        : null;
 
   const clean = (key: string) =>
     replaceWith(
@@ -452,47 +441,19 @@ function AssetForm({
     }
   };
 
-  const cutOut = (key: string) =>
-    replaceWith(
-      key,
-      (target) =>
-        target.isCutout
-          ? null
-          : api.invoke("assets:cut-out-product-photo", { image: target.ref }).then((r) => ({
-              image: r.image,
-              check: null,
-              note: spentNote(r.source, r.cost),
-              cutout: { usable: r.usable },
-            })),
-      "Không tách được nền",
-    );
-
   const acceptCleaned = (review: CleanReview) => {
     setImages((current) =>
       current.map((image): DraftImage => {
         if (image.key !== review.key) return image;
-        const base = { key: review.image.id, url: review.image.url, angle: image.angle };
-        return review.cutout
-          ? {
-              ...base,
-              ref: {
-                source: "staged",
-                id: review.image.id,
-                cleanOf: toRef(image),
-                cutout: true,
-              },
-              origin: image.origin,
-              isCutout: true,
-              cutoutUsable: review.cutout.usable,
-              original: { ...image, cutoutKept: false },
-            }
-          : {
-              ...base,
-              ref: { source: "staged", id: review.image.id, cleanOf: toRef(image) },
-              origin: "ai",
-              check: review.check ?? null,
-              original: image,
-            };
+        return {
+          key: review.image.id,
+          url: review.image.url,
+          angle: image.angle,
+          ref: { source: "staged", id: review.image.id, cleanOf: toRef(image) },
+          origin: "ai",
+          check: review.check ?? null,
+          original: image,
+        };
       }),
     );
     setReference((current) => referenceAfterReplace(current, review.key, review.image.id));
@@ -1040,36 +1001,6 @@ function AssetForm({
                       </Button>
                     </span>
                   </figure>
-                  {isProduct && image.cutoutUsable === false && (
-                    <p className="text-xs text-warning-foreground">
-                      Chạm mép ảnh, video không dùng được
-                    </p>
-                  )}
-                  {isProduct &&
-                    !image.isCutout &&
-                    !reviewFor(image.key) &&
-                    (image.cutoutKept ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        className="self-start"
-                        disabled={cleanBlocked || cleaning.has(image.key)}
-                        onClick={() => cutOut(image.key)}
-                      >
-                        Tách nền
-                      </Button>
-                    ) : (
-                      <HoldButton
-                        size="xs"
-                        tone="outline"
-                        className="self-start"
-                        disabled={cleanBlocked || cleaning.has(image.key)}
-                        onHold={() => cutOut(image.key)}
-                      >
-                        Giữ để tách nền
-                        <ButtonPrice>~{formatCost(CUTOUT_USD)}</ButtonPrice>
-                      </HoldButton>
-                    ))}
                   {restoreButton(image)}
                 </div>
               ))}
@@ -1309,11 +1240,7 @@ function ReviewCard({
 }) {
   const pair: Omit<ViewerImage, "origin">[] = [
     { url: original.url, label: "Ảnh gốc" },
-    {
-      url: review.image.url,
-      label: review.cutout ? "Ảnh đã tách nền" : "Ảnh đã làm sạch",
-      transparent: Boolean(review.cutout),
-    },
+    { url: review.image.url, label: "Ảnh đã làm sạch" },
   ];
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-background p-2">
@@ -1330,13 +1257,10 @@ function ReviewCard({
               ref={thumbRef(`review:${image.url}`)}
               src={image.url}
               alt=""
-              className={cn(
-                "aspect-[4/3] w-full rounded-md object-contain",
-                n === 1 && review.cutout ? "bg-checker" : "bg-muted",
-              )}
+              className="aspect-[4/3] w-full rounded-md bg-muted object-contain"
               draggable={false}
             />
-            {n === 1 && !review.cutout && (
+            {n === 1 && (
               <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-2xs font-medium text-white">
                 AI
               </span>
@@ -1346,9 +1270,6 @@ function ReviewCard({
       </div>
       <div className="flex items-center gap-2">
         <span className="flex min-w-0 flex-1 flex-col text-xs">
-          {review.cutout && !review.cutout.usable && (
-            <span className="text-warning-foreground">Chạm mép ảnh, video không dùng được</span>
-          )}
           {findingLabel(review.check) && (
             <span className="text-warning-foreground">{findingLabel(review.check)}</span>
           )}

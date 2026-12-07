@@ -7,7 +7,7 @@ import { AUTO_MODELS } from "./models";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { builtinRecipe } from "./recipe";
 import { readShotList } from "./shot-list";
-import { answer, CTX, LINES } from "./shot-list.fixture";
+import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import { freeSettle, outdatedReasons, readyToMake, stagingStatus } from "./staging-status";
 import { applyLivePlan, followSeriesModels, newJob, type VideoJob } from "./video-job";
 
@@ -24,6 +24,7 @@ function staged(fields: Partial<VideoJob> = {}): VideoJob {
     list,
     recipe: builtinRecipe(AUTO_MODELS),
     cast: CAST,
+    products: PRODUCTS,
     placePhotos: 3,
     pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
   });

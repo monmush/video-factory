@@ -235,19 +235,6 @@ describe("checking a live plan", () => {
     expect(errors.join("\n")).toMatch(/"\{\{keyframe:an\}\}" is not a file/);
   });
 
-  it("keeps products out of keyframes and video routes", () => {
-    const answer = goodAnswer();
-    masterInput(answer).prompt = "Wide scene with a pouch of Trà Sen on the table";
-    const { errors } = readLivePlan(answer, ctx, session());
-    expect(errors.join("\n")).toMatch(/products are never generated/);
-  });
-
-  it("lets requests rule packaging out", () => {
-    const answer = goodAnswer();
-    masterInput(answer).prompt = "Wide scene. No text, signs, labels or packaging anywhere.";
-    expect(readLivePlan(answer, ctx, session()).errors).toEqual([]);
-  });
-
   it("asks for motion clips that last the whole shot, within the model's limits", () => {
     const answer = goodAnswer();
     const shots = answer.shots as Record<string, unknown>[];

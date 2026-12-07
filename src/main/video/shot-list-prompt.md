@@ -19,15 +19,21 @@ Pictures are the stills every shot starts from. List them in the order they must
 
 - One `master`, first: the whole place with the whole cast placed as the seats say. Every other picture is drawn from it, so positions, light, props and backgrounds agree.
 - `character`: a picture built around one person (its `character`), composed full size for its framing, never a crop of the master. Others may share the frame: over a shoulder, a back or profile at the edge, two people at a table with one of them facing away. Choose the size and angle the moment needs, from a wider view of the person in their surroundings to a tight face; eyelines stay as the seats say.
-- `action`: an object, hands or an action, close; people may be in frame.
-- `plate`: for a product shot only, the empty spot where the product will stand. The product's own photo is placed onto it by the app.
-- Products and their packaging never appear in any picture or description.
+- `action`: an object, a product, hands or an action, close; people may be in frame.
 
 Make a new picture whenever a shot should look different from the ones before it: another angle or size, another pose or expression, someone else sharing the frame, a later state of the scene. Reuse a picture only for shots that really look the same. There is no limit on the number of pictures; list only pictures a shot starts from. The pictures are written before the shots, so decide each shot's picture first: every picture a shot names must be in this list.
 
 A picture a `speak` shot starts from shows the speaker's mouth closed and their hands away from the face, and nobody else's mouth clearly visible.
 
 For each picture write a `description`: three to six English sentences, concrete and physical, in this order: the shot size and camera angle; who is where and what they are doing, with posture and expression; what is behind them (from the seats) and which props are in frame, where; the light. Describe one moment. Do not write "keep identical to the photos", "no text" or anything about image numbers: the app adds those.
+
+`products` lists the products drawn in the picture, by their names exactly as listed; empty when none. Any kind of picture but the `master` may show a product while the script names, shows or uses it at the words of the shots that start from that picture: standing on a surface, held, opened, poured, handed over. The app attaches each product's photos and makes it look exactly like them, so never describe its look (colour, shape, label, lettering, packaging): name it in the description and say where it is, how it stands or is held and what is done with it. A picture that does not list a product never names it.
+
+- Never add a hand or a person to a picture only to hold a product; it may simply stand where it belongs.
+- The app draws a product at its real size. Only when the script or the operator's direction asks for another size, however unreal (a pack as large as a house, a tiny one in a palm), write that size in `product_size` as one short English clause; otherwise null.
+- In a picture a `speak` shot starts from, a product never covers the speaker's mouth.
+- Once a product is in the scene, it keeps its place and its state (open, closed, half poured) in every later picture that shows that spot, as S5 says.
+- A product is never in the `master`, in `props` or in `seats`.
 
 `people` lists every cast member visible in the picture, the main person first; a shoulder, back or hand in the foreground counts. The app attaches those people's reference photos.
 
@@ -40,7 +46,6 @@ For each picture write a `description`: three to six English sentences, concrete
 | `speak`      | every `speaker` shot         | the picture comes alive with its main person speaking the shot's words in the app's own voice |
 | `motion`     | `wide`, `detail`, `listener` | the picture is animated without speech: people act, things move, the camera moves             |
 | `still-move` | `wide`, `detail`, `listener` | the picture with a slow push-in; nothing in it moves                                          |
-| `product`    | a product `detail` shot only | the product's own photo placed on its `plate` picture                                         |
 
 {{motion_rule}}
 
@@ -67,9 +72,11 @@ Answer with one JSON object and nothing else.
   "pictures": [
     {
       "id": "short id, e.g. master",
-      "kind": "master | character | action | plate",
+      "kind": "master | character | action",
       "character": "for a character picture, the name exactly as in the cast; otherwise null",
       "people": ["names exactly as in the cast, main person first; empty when nobody is in frame"],
+      "products": ["product names exactly as listed; empty when none is drawn"],
+      "product_size": "English clause, only when the script asks for a size other than the real one; otherwise null",
       "framing": "English: shot size, angle, over-the-shoulder or not",
       "description": "English, three to six sentences"
     }
@@ -84,12 +91,12 @@ Answer with one JSON object and nothing else.
       "text": "exact words from that line heard during this shot",
       "seconds": 2.7,
       "visual": "English",
-      "product": "for a product detail shot, its name exactly as listed; otherwise null",
+      "product": "for a detail shot of a product, its name exactly as listed; otherwise null",
       "hold": "1 to 2, only on a shot that ends its line; otherwise null",
       "why": "short",
       "brief": "Vietnamese, 10 to 30 words: who is on screen, what they do, their expression, what else is in view",
-      "picture": "id of the picture it starts from (the plate for a product shot)",
-      "route": "speak | motion | still-move | product",
+      "picture": "id of the picture it starts from",
+      "route": "speak | motion | still-move",
       "motion": "English, or null",
       "sound": "English sound this shot's action makes, only on a shot that does not speak; otherwise null"
     }
@@ -97,4 +104,4 @@ Answer with one JSON object and nothing else.
 }
 ```
 
-Before answering, check every rule of the shot plan above, and that: the master is the first picture; every shot has its Vietnamese `brief`; every direction from the operator is followed at its words; every shot names a picture that is in `pictures`; every `speaker` shot uses `speak` and starts from a `character` picture of that speaker; a product shot uses `product` and a `plate`; every `motion` shot has its `motion` text; every description names people only by their cast names; no product or packaging appears in any picture, description or motion text; no `speaker` shot has a `sound`, and no `ambience` or `sound` contains music or voices{{material_check}}.
+Before answering, check every rule of the shot plan above, and that: the master is the first picture; every shot has its Vietnamese `brief`; every direction from the operator is followed at its words; every shot names a picture that is in `pictures`; every `speaker` shot uses `speak` and starts from a `character` picture of that speaker; a product shot starts from a picture that lists its product; every `motion` shot has its `motion` text; every description names people only by their cast names; a picture's description and the visual and motion of every shot that starts from it name only the products that picture lists; no product is in the master, a prop or a seat; `product_size` is null unless the script or the operator's direction asks for a size other than the real one; no `speaker` shot has a `sound`, and no `ambience` or `sound` contains music or voices{{material_check}}.

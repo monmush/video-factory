@@ -13,7 +13,14 @@ export type ProductFollow =
   | { kind: "patched"; job: VideoJob }
   | {
       kind: "replan";
-      why: "no-plan" | "several" | "no-product" | "no-product-shot" | "unknown-product" | "lines";
+      why:
+        | "no-plan"
+        | "several"
+        | "no-product"
+        | "no-product-shot"
+        | "unknown-product"
+        | "drawn-in-pictures"
+        | "lines";
     };
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -35,7 +42,6 @@ export function followProduct(
   job: VideoJob,
   script: { lines: ScriptLine[]; productIds: string[] },
   product: (id: string) => NamedProduct | null,
-  cutoutsFor: (productId: string) => number,
 ): ProductFollow {
   const plan = job.plan;
   if (!plan) return { kind: "replan", why: "no-plan" };
@@ -45,6 +51,9 @@ export function followProduct(
   const toId = after[0];
   if (!toId) return { kind: "replan", why: "no-product" };
   if (!plan.shots.some((s) => s.productId)) return { kind: "replan", why: "no-product-shot" };
+  if (job.live?.plan.keyframes.some((k) => k.products?.length)) {
+    return { kind: "replan", why: "drawn-in-pictures" };
+  }
   const to = product(toId);
   const from = before[0] ? product(before[0]) : null;
   if (!to) return { kind: "replan", why: "unknown-product" };
@@ -86,15 +95,7 @@ export function followProduct(
   const followed = job.live
     ? applyLivePlan(base, followLive(job.live, nextPlan, renamed, jobPace(job)))
     : applyPlan(base, nextPlan);
-  return {
-    kind: "patched",
-    job: {
-      ...followed,
-      frames: followed.frames.map((f) =>
-        f.kind === "product" && f.productId ? { ...f, cutouts: cutoutsFor(f.productId) } : f,
-      ),
-    },
-  };
+  return { kind: "patched", job: followed };
 }
 
 function followLive(

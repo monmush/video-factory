@@ -6,7 +6,7 @@ import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { builtinRecipe } from "./recipe";
 import { jobNeedsYou, sessionSteps } from "./session-steps";
 import { readShotList } from "./shot-list";
-import { answer, CTX, LINES } from "./shot-list.fixture";
+import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import { applyLivePlan, newJob, type VideoJob } from "./video-job";
 
 const script = (id: string, fields: Partial<Script> = {}): Script => ({
@@ -45,6 +45,7 @@ function staged(scriptId: string, fields: Partial<VideoJob> = {}): VideoJob {
       { id: "a", name: "An", photos: 3 },
       { id: "b", name: "Ba", photos: 2 },
     ],
+    products: PRODUCTS,
     placePhotos: 3,
     pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
   });

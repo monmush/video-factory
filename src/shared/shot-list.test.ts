@@ -22,11 +22,12 @@ describe("readShotList", () => {
       "lip-sync",
       "still-move",
       "lip-sync",
-      "product",
+      "still-move",
       "lip-sync",
     ]);
     expect(list.pictures.map((p) => p.people)).toEqual([["a", "b"], ["a"], ["b", "a"], []]);
     expect(list.pictures[2]?.characterId).toBe("b");
+    expect(list.pictures[3]).toMatchObject({ products: ["p"], productSize: null });
     expect(list.routes[0]?.motion).toBe("nods slightly");
   });
 
@@ -67,19 +68,14 @@ describe("readShotList", () => {
     expect(errorsOf(changed((a) => (shot(a, 1).route = "speak"))).join(" ")).toMatch(
       /only speaker and listener shots use the speak route/,
     );
-    expect(errorsOf(changed((a) => (shot(a, 3).route = "still-move"))).join(" ")).toMatch(
-      /product shot uses the product route/,
+    expect(errorsOf(changed((a) => (shot(a, 3).picture = "master"))).join(" ")).toMatch(
+      /a product shot starts from a picture that lists "Trà Hoa Sen"/,
     );
     expect(errorsOf(changed((a) => (shot(a, 1).route = "product"))).join(" ")).toMatch(
-      /only for a product detail shot/,
+      /route must be one of speak, motion, still-move/,
     );
-    const noPlate = changed((a) => {
-      shot(a, 3).picture = null;
-      a.pictures = a.pictures?.filter((p) => p.kind !== "plate");
-    });
-    expect(errorsOf(noPlate)).toEqual([]);
     expect(errorsOf(changed((a) => (shot(a, 3).picture = null))).join(" ")).toMatch(
-      /no shot starts from it/,
+      /name the picture it starts from/,
     );
   });
 
@@ -98,7 +94,7 @@ describe("readShotList", () => {
       NO_MOTION,
     );
     expect(extra.errors).toEqual([]);
-    expect(extra.list.pictures.map((p) => p.id)).toEqual(["master", "an", "ba-ots", "plate"]);
+    expect(extra.list.pictures.map((p) => p.id)).toEqual(["master", "an", "ba-ots", "tea"]);
     expect(extra.repaired).toEqual(['Picture "spare": no shot starts from it; removed.']);
 
     const dangling = readShotList(
@@ -128,39 +124,63 @@ describe("readShotList", () => {
     expect(errorsOf(withText, { motion: true })).toEqual([]);
   });
 
-  it("never lets a product or its packaging into a picture or motion text", () => {
+  it("draws a product only in a picture that lists it, and never in the master", () => {
+    const picture = (a: ShotListAnswer, i: number) =>
+      (a.pictures as NonNullable<ShotListAnswer["pictures"]>)[i] as Record<string, unknown>;
+    const listItThere = /drawn only in a picture that lists it in `products`/;
+    expect(
+      errorsOf(changed((a) => (picture(a, 1).description = "An holds Trà Hoa Sen up."))).join(" "),
+    ).toMatch(listItThere);
+    expect(
+      errorsOf(
+        changed((a) => {
+          picture(a, 1).description = "An holds Trà Hoa Sen up.";
+          picture(a, 1).products = ["Trà Hoa Sen"];
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      errorsOf(changed((a) => (picture(a, 0).description = "A pouch of tea on the table."))).join(
+        " ",
+      ),
+    ).toMatch(listItThere);
     expect(
       errorsOf(
         changed(
-          (a) =>
-            ((a.pictures?.[0] as { description: string }).description =
-              "A pouch of Shan Tuyết tea on the table."),
-        ),
-      ).join(" "),
-    ).toMatch(/products are never drawn/);
-    expect(
-      errorsOf(
-        changed((a) => ((a.pictures?.[3] as { framing: string }).framing = "close on the label")),
-      ).join(" "),
-    ).toMatch(/products are never drawn/);
-    expect(
-      errorsOf(
-        changed(
-          (a) =>
-            ((a.pictures?.[0] as { description: string }).description =
-              "An and Ba at the table. No packaging anywhere."),
+          (a) => (picture(a, 0).description = "An and Ba at the table. No packaging anywhere."),
         ),
       ),
     ).toEqual([]);
+    expect(errorsOf(changed((a) => (picture(a, 3).framing = "close on the label")))).toEqual([]);
+    expect(errorsOf(changed((a) => (picture(a, 0).products = ["Trà Hoa Sen"]))).join(" ")).toMatch(
+      /the master .* never lists a product/,
+    );
+    expect(errorsOf(changed((a) => (picture(a, 3).products = ["Trà Xanh"]))).join(" ")).toMatch(
+      /"Trà Xanh" is not a product of this script/,
+    );
     expect(
       errorsOf(
         changed(
           (a) =>
             (((a.shots as Record<string, unknown>[])[0] as Record<string, unknown>).motion =
-              "holds up the Bạch Trà pouch"),
+              "holds up the Trà Hoa Sen box"),
         ),
       ).join(" "),
-    ).toMatch(/never name/);
+    ).toMatch(/Shot 1: "Trà Hoa Sen" is drawn only in a picture that lists it/);
+  });
+
+  it("keeps the size the script asks for only on a picture that shows a product", () => {
+    const sized = (size: string, at = 3) =>
+      changed((a) => {
+        ((a.pictures as Record<string, unknown>[])[at] as Record<string, unknown>).product_size =
+          size;
+      });
+    const big = "as large as a house, towering over the train seats";
+    expect(readShotList(sized(big), CTX, NO_MOTION).list.pictures[3]?.productSize).toBe(big);
+    expect(readShotList(sized(big, 1), CTX, NO_MOTION).list.pictures[1]?.productSize).toBeNull();
+    expect(errorsOf(sized(Array.from({ length: 31 }, () => "huge").join(" "))).join(" ")).toMatch(
+      /at most 30 words/,
+    );
   });
 });
 
@@ -192,16 +212,16 @@ describe("rulesShotList", () => {
       ["lip-sync", "char-1"],
       ["still-move", "master"],
       ["still-move", "char-1"],
-      ["product", "plate-4"],
+      ["still-move", "product-4"],
       ["lip-sync", "char-1"],
     ]);
-    const plate = list.pictures.find((p) => p.id === "plate-4");
-    expect(plate?.kind).toBe("plate");
-    expect(plate?.description).not.toMatch(/Bạch|pouch/);
+    const product = list.pictures.find((p) => p.id === "product-4");
+    expect(product).toMatchObject({ kind: "action", products: ["p"], productSize: null });
+    expect(product?.description).toMatch(/Trà Hoa Sen/);
     expect(shotListErrors(list, CTX, NO_MOTION)).toEqual([]);
   });
 
-  it("sends a product shot without a place down the product route with no picture", () => {
+  it("gives a product shot without a place its own picture of the product", () => {
     const noPlace = { ...CTX, hasPlace: false };
     const { list: read } = readShotList(answer(), CTX, NO_MOTION);
     const plan = {
@@ -211,7 +231,7 @@ describe("rulesShotList", () => {
       ),
     };
     const list = rulesShotList(noPlace, plan);
-    expect(list.routes[3]).toEqual({ route: "product", picture: null, motion: "" });
+    expect(list.routes[3]).toEqual({ route: "still-move", picture: "product-4", motion: "" });
     expect(list.pictures.some((p) => p.kind === "master")).toBe(false);
     expect(shotListErrors(list, noPlace, NO_MOTION)).toEqual([]);
   });
@@ -296,6 +316,8 @@ describe("readShotList with the series' material", () => {
       kind: "character",
       characterId: "b",
       people: ["b"],
+      products: [],
+      productSize: null,
       framing: "medium close-up",
       description: "Ba sits on the right, looking left.",
       material: "key-ba",
@@ -328,7 +350,7 @@ describe("readShotList with the series' material", () => {
       OFFER,
     );
     expect(read.errors).toEqual([]);
-    expect(read.list.routes.map((r) => r.picture)).toEqual(["an", "k2", "k3", "plate", "k1-new"]);
+    expect(read.list.routes.map((r) => r.picture)).toEqual(["an", "k2", "k3", "tea", "k1-new"]);
     expect(read.list.routes[1]?.motion).toBe("Steam curls up; the camera holds.");
     expect(read.list.pictures.find((p) => p.id === "k2")?.material).toBe("key-steam");
     expect(read.repaired.join(" ")).toMatch(/Shot 5: at most half/);
@@ -347,6 +369,8 @@ describe("readShotList with the series' material", () => {
       kind: "master",
       characterId: null,
       people: ["a", "b"],
+      products: [],
+      productSize: null,
       framing: SCENE.framing,
       description: SCENE.description,
       material: "scene-1",

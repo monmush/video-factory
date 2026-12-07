@@ -53,7 +53,7 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 
 Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot's operator on 4 December 2026 as models that gave him good results in his own tools. All three are hosted; Veo 3.1 Lite was added on his word. Its price is the provider's base price, and whether a silent clip costs less is not confirmed.
 
-**Hình ảnh.** GPT Image 2.6 (Tự động), Nano Banana Pro, Nano Banana 2.1, Seedream 5.5, FLUX 3. All take up to 8 reference photos, which a scene with two people in a place needs.
+**Hình ảnh.** GPT Image 2.6 (Tự động), Nano Banana Pro, Nano Banana 2.1, Seedream 5.5, FLUX 3. All take up to 8 reference photos, which a scene with two people in a place needs. Since 7 December 2026 a picture that shows a product also gets up to four of the product's photos, and the eight are shared between the people, the product and the scene ([directing rules](DIRECTING_RULES.md), "Products drawn in the scene"). The background removal model used for product cut-outs (Bria Guided Remove Background) is no longer called.
 
 **Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).
 
@@ -134,6 +134,7 @@ A picture or moving clip that the series already keeps ([series material](SERIES
 - No new model has run live: request shapes, clip lengths, real prices and whether a model accepts our pictures (Seedance refused one for "likeness of a real person" on an earlier version).
 - No model documents Vietnamese speech. Wan 3.0 and MiniMax H3 Max are known from our own videos; the other speaking models are not.
 - How well each speaking model keeps the voice from the sample, and each picture model keeps a face across eight references.
+- How exactly each picture model keeps a product's label and small lettering from its photos, and whether the moving models keep it steady.
 
 ## Not built
 

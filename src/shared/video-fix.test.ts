@@ -95,15 +95,19 @@ describe("redoing one shot", () => {
     expect(fixScope(job, [{ op: "redo_shot", shot: 1 }], LATER)).toEqual({ shots: 1, stills: 1 });
   });
 
-  it("a product photo cannot be made again", () => {
+  it("a product shot draws its picture again, even one that was the product's own photo", () => {
     const job = done();
     const photo = {
       ...job,
       frames: job.frames.map((f) =>
-        f.kind === "product" ? { ...f, source: "photo" as const } : f,
+        f.id === "kf:tea"
+          ? { ...f, kind: "product" as const, productId: "p", source: "photo" as const }
+          : f,
       ),
     };
-    expect(() => applyFix(photo, [{ op: "redo_shot", shot: 3 }], LATER)).toThrow(FixError);
+    const fixed = applyFix(photo, [{ op: "redo_shot", shot: 3 }], LATER);
+    expect(fixed.frames.find((f) => f.id === "kf:tea")).toMatchObject({ file: undefined });
+    expect(fixed.shots[3]?.state).toBe("queued");
     expect(() => applyFix(job, [{ op: "redo_shot", shot: 9 }], LATER)).toThrow("Không có cảnh 10");
   });
 });
@@ -172,14 +176,8 @@ describe("redoing a still", () => {
   });
 
   it("refuses stills that are not generated", () => {
-    const job = done();
-    const photo = {
-      ...job,
-      frames: job.frames.map((f) =>
-        f.kind === "product" ? { ...f, source: "photo" as const } : f,
-      ),
-    };
-    expect(() => applyFix(photo, [{ op: "redo_still", frame: "kf:plate" }], LATER)).toThrow(
+    const withoutPlace = { ...done(), useEnvironment: false };
+    expect(() => applyFix(withoutPlace, [{ op: "redo_still", frame: "kf:master" }], LATER)).toThrow(
       FixError,
     );
   });

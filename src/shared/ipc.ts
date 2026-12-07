@@ -229,6 +229,11 @@ export interface AssetImage {
   made?: PictureMade;
 }
 
+export interface ProductSizeNote {
+  text: string | null;
+  photos: string;
+}
+
 export interface PlaceFinding {
   people: boolean;
   packaging: string | null;
@@ -255,6 +260,7 @@ export interface Asset {
   description: string;
   images: AssetImage[];
   contains?: string[];
+  sizeNote?: ProductSizeNote;
   voice?: string;
   voiceSample?: string;
   voiceTakes?: VoiceTake[];
@@ -299,7 +305,6 @@ export type ImageRef =
       origin?: ImageOrigin;
       angle?: AngleId;
       cleanOf?: ImageRef;
-      cutout?: boolean;
       made?: PictureMade;
     }
   | {
@@ -668,15 +673,6 @@ export interface IpcContract {
       cost: number | null;
     };
   };
-  "assets:cut-out-product-photo": {
-    args: [input: { image: ImageRef }];
-    result: {
-      image: StagedImage;
-      usable: boolean;
-      source: "fixture" | "fal" | "kept";
-      cost: number | null;
-    };
-  };
   "voices:suggest": {
     args: [input: { name: string; description: string }];
     result: VoiceSuggestion[];
@@ -841,7 +837,6 @@ export const IPC_CHANNELS = [
   "assets:estimate-clean",
   "assets:accept-place-finding",
   "assets:clean-place-photo",
-  "assets:cut-out-product-photo",
   "voices:suggest",
   "voices:urls",
   "voices:default-take",

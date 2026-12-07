@@ -16,7 +16,7 @@ These documents are the lasting product reference and are tracked in git. Privat
 | [AI models](MODEL_DECISIONS.md) | The four kinds of model, the catalogue and why each model is or is not offered, where a model is chosen (series, video, one scene), what a video shows about its models, the rule when a model cannot take a request, other video formats later | Built 4 December; fixture mode only, request shapes checked against the provider's schemas, no new model has run live |
 | [Scripts to videos](VIDEO_COMMIT_DECISIONS.md) | Ready check, all-in price, the decision to name models ("Mô hình"), "one video first", moving between Kịch bản and Video, batch button | Built |
 | [Video generation](VIDEO_GENERATION_DECISIONS.md) | Recipe, shot list and build, pipeline (the video model speaks), video models, subtitles, several videos at once, a batch left running, stop and resume, never pay twice | Built; two videos finished live, the rest fixture mode |
-| [Directing rules](DIRECTING_RULES.md) | Rules that turn a script into a shot plan, prompt building, still checks, product shots, failure table, flexible direction | Built; the 19 November changes not yet seen live |
+| [Directing rules](DIRECTING_RULES.md) | Rules that turn a script into a shot plan, prompt building, still checks, products drawn in the scene, failure table, flexible direction | Built; the 19 November changes not yet seen live |
 | [Reviewing and fixing videos](VIDEO_REVIEW_DECISIONS.md) | Fixes in place, the pause, series look, learned preferences ("Ghi nhớ"), videos made the old way, step 4 "Tải xuống" (watch, select, save) | Built, fixture mode only |
 | [Series material](SERIES_MATERIAL_DECISIONS.md) | What a series keeps from its videos ("Tư liệu"), the shared scene, when a later video reuses a picture or a moving clip, the operator's controls | Built 25 November; fixture mode and one real staging |
 | [Voices](VOICE_DECISIONS.md) | A character's voice as text, default and suggestions, the voice sample by content, the voices step, unverified points | Built 25 Nov; fixture mode only |
@@ -26,7 +26,7 @@ These documents are the lasting product reference and are tracked in git. Privat
 ## Reading rules
 
 - **Agreed requirement:** explicit owner direction. **Tested result:** an actual artifact and a recorded judgment; one good sample does not establish reliability.
-- **Estimate:** not a final charge; unknown cost is not zero. Prices and limits of AI models are snapshots (video models 13 November, motion and cut-out 16 November); recheck them before new paid work.
+- **Estimate:** not a final charge; unknown cost is not zero. Prices and limits of AI models are snapshots (video models 13 November, motion 16 November); recheck them before new paid work.
 - More recent explicit feedback takes precedence. Update the owning document instead of appending conflicting instructions across files.
 - Production retry concepts do not authorize paid experimental retries. Never make a paid fal call (ElevenLabs is reached only through fal) without the owner's approval of model, scope and estimate.
 

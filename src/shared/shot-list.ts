@@ -3,6 +3,7 @@ import type { MaterialOffer, OfferedPicture, OfferedScene } from "./material-off
 import {
   type DirectorAnswer,
   namedInRequest,
+  namedProduct,
   type PlanContext,
   productFreeProps,
   readDirectorAnswer,
@@ -11,22 +12,26 @@ import {
   withoutProducts,
 } from "./shot-plan";
 
-export type ShotListRoute = "speak" | "motion" | "still-move" | "product";
-const LIST_ROUTES: ShotListRoute[] = ["speak", "motion", "still-move", "product"];
+export type ShotListRoute = "speak" | "motion" | "still-move";
+const LIST_ROUTES: ShotListRoute[] = ["speak", "motion", "still-move"];
 const AS_ROUTE: Record<ShotListRoute, Route> = {
   speak: "lip-sync",
   motion: "motion",
   "still-move": "still-move",
-  product: "product",
 };
 
-const PICTURE_KINDS: KeyframeKind[] = ["master", "character", "action", "plate"];
+type PictureKind = Exclude<KeyframeKind, "plate">;
+const PICTURE_KINDS: PictureKind[] = ["master", "character", "action"];
+
+export const PRODUCT_SIZE_MAX_WORDS = 30;
 
 export interface Picture {
   id: string;
   kind: KeyframeKind;
   characterId: string | null;
   people: string[];
+  products: string[];
+  productSize: string | null;
   framing: string;
   description: string;
   material?: string;
@@ -49,6 +54,8 @@ interface RawPicture {
   kind?: string;
   character?: string | null;
   people?: string[] | null;
+  products?: string[] | null;
+  product_size?: string | null;
   framing?: string | null;
   description?: string | null;
 }
@@ -84,9 +91,24 @@ const norm = (s: unknown) =>
     .trim();
 const key = (s: unknown) => norm(s).toLowerCase();
 
+const productNamed = (text: string, picture: Picture | undefined, ctx: PlanContext) => {
+  const listed = new Set(picture?.products ?? []);
+  if (!listed.size)
+    return namedInRequest(
+      text,
+      ctx.products.map((p) => p.name),
+    );
+  return namedProduct(
+    text,
+    ctx.products.filter((p) => !listed.has(p.id)).map((p) => p.name),
+  );
+};
+
+const listItOrLeaveIt = (named: string) =>
+  `"${named}" is drawn only in a picture that lists it in \`products\`; list it there or describe the picture without it.`;
+
 export function shotListErrors(list: ShotList, ctx: PlanContext, caps: ShotListCaps): string[] {
   const errors: string[] = [];
-  const productNames = ctx.products.map((p) => p.name);
   const byId = new Map<string, Picture>();
   for (const p of list.pictures) {
     if (byId.has(p.id)) errors.push(`Picture "${p.id}": ids must be unique.`);
@@ -95,12 +117,13 @@ export function shotListErrors(list: ShotList, ctx: PlanContext, caps: ShotListC
       errors.push(`Picture "${p.id}": a character picture names its person.`);
     }
     if (!p.description) errors.push(`Picture "${p.id}": write its description.`);
-    const named = [p.framing, p.description]
-      .map((t) => namedInRequest(t, productNames))
-      .find(Boolean);
-    if (named) {
-      errors.push(`Picture "${p.id}": products are never drawn; describe it without "${named}".`);
+    if (p.kind === "master" && p.products.length) {
+      errors.push(
+        `Picture "${p.id}": the master is the series' scene as it always is; it never lists a product. Show the product in another picture.`,
+      );
     }
+    const named = [p.framing, p.description].map((t) => productNamed(t, p, ctx)).find(Boolean);
+    if (named) errors.push(`Picture "${p.id}": ${listItOrLeaveIt(named)}`);
   }
   if (ctx.hasPlace) {
     if (list.pictures[0]?.kind !== "master") {
@@ -119,16 +142,12 @@ export function shotListErrors(list: ShotList, ctx: PlanContext, caps: ShotListC
     if (!r) return;
     const picture = r.picture ? byId.get(r.picture) : undefined;
     if (r.picture && !picture) errors.push(`${where}: picture "${r.picture}" does not exist.`);
-    if (!r.picture && r.route !== "product") {
-      errors.push(`${where}: name the picture it starts from.`);
-    }
-    if (shot.productId) {
-      if (r.route !== "product") errors.push(`${where}: a product shot uses the product route.`);
-      if (picture && picture.kind !== "plate") {
-        errors.push(`${where}: a product shot starts from a plate picture.`);
-      }
-    } else if (r.route === "product") {
-      errors.push(`${where}: the product route is only for a product detail shot.`);
+    if (!r.picture) errors.push(`${where}: name the picture it starts from.`);
+    if (shot.productId && picture && !picture.products.includes(shot.productId)) {
+      const name = ctx.products.find((p) => p.id === shot.productId)?.name ?? shot.productId;
+      errors.push(
+        `${where}: a product shot starts from a picture that lists "${name}" in \`products\`.`,
+      );
     }
     if (shot.kind === "speaker" && r.route !== "lip-sync") {
       errors.push(`${where}: a speaker shot uses the speak route.`);
@@ -152,8 +171,8 @@ export function shotListErrors(list: ShotList, ctx: PlanContext, caps: ShotListC
         errors.push(`${where}: a motion shot says what moves in its motion text.`);
       }
     }
-    const named = namedInRequest(r.motion, productNames);
-    if (named) errors.push(`${where}: never name "${named}" in the motion text.`);
+    const named = [shot.visual, r.motion].map((t) => productNamed(t, picture, ctx)).find(Boolean);
+    if (named) errors.push(`${where}: ${listItOrLeaveIt(named)}`);
   });
   const started = new Set(list.routes.map((r) => r.picture));
   for (const p of list.pictures) {
@@ -179,12 +198,18 @@ export function readShotList(
     if (!id) errors.push(`${where}: "${norm(name)}" is not in the cast.`);
     return id ?? null;
   };
+  const productByName = new Map(ctx.products.map((p) => [key(p.name), p.id]));
+  const product = (where: string, name: unknown) => {
+    const id = productByName.get(key(name));
+    if (!id) errors.push(`${where}: "${norm(name)}" is not a product of this script.`);
+    return id ?? null;
+  };
   const pictures: Picture[] = (Array.isArray(answer.pictures) ? answer.pictures : []).map(
     (raw, i) => {
       const id = norm(raw.id) || `p${i + 1}`;
       const where = `Picture "${id}"`;
-      const kind = PICTURE_KINDS.includes(raw.kind as KeyframeKind)
-        ? (raw.kind as KeyframeKind)
+      const kind = PICTURE_KINDS.includes(raw.kind as PictureKind)
+        ? (raw.kind as PictureKind)
         : null;
       if (!kind) errors.push(`${where}: kind must be one of ${PICTURE_KINDS.join(", ")}.`);
       const characterId = raw.character ? person(where, raw.character) : null;
@@ -194,11 +219,22 @@ export function readShotList(
       const all = characterId
         ? [characterId, ...people.filter((p) => p !== characterId)]
         : [...new Set(people)];
+      const products = (Array.isArray(raw.products) ? raw.products : [])
+        .map((name) => product(where, name))
+        .filter((p): p is string => Boolean(p));
+      const productSize = norm(raw.product_size);
+      if (productSize.split(" ").length > PRODUCT_SIZE_MAX_WORDS) {
+        errors.push(
+          `${where}: product_size is one short clause of at most ${PRODUCT_SIZE_MAX_WORDS} words.`,
+        );
+      }
       return {
         id,
         kind: kind ?? "action",
         characterId: kind === "character" ? characterId : null,
         people: [...new Set(all)],
+        products: [...new Set(products)],
+        productSize: products.length && productSize ? productSize : null,
         framing: norm(raw.framing),
         description: norm(raw.description),
       };
@@ -247,6 +283,8 @@ function withScene(list: ShotList, scene: OfferedScene | null): ShotList {
           framing: scene.framing,
           description: scene.description,
           people: [...scene.people],
+          products: [],
+          productSize: null,
           material: scene.key,
         }
       : p,
@@ -276,6 +314,8 @@ const pictureOfOffer = (p: OfferedPicture, id: string): Picture => ({
   kind: p.kind,
   characterId: p.kind === "character" ? p.characterId : null,
   people: [...p.people],
+  products: [],
+  productSize: null,
   framing: p.framing,
   description: p.description,
 });
@@ -382,9 +422,15 @@ function fitToOffer(list: ShotList, offer: MaterialOffer): Fitted {
   };
 }
 
-const LIST_ROUTE_OF = Object.fromEntries(
+const LIST_ROUTE_OF: Partial<Record<Route, ShotListRoute>> = Object.fromEntries(
   LIST_ROUTES.map((name) => [AS_ROUTE[name], name]),
-) as Record<Route, ShotListRoute>;
+);
+
+const listedProducts = (p: Picture) => p.products ?? [];
+
+const writtenTheCurrentWay = (list: ShotList) =>
+  list.routes.every((r) => LIST_ROUTE_OF[r.route]) &&
+  list.pictures.every((p) => PICTURE_KINDS.includes(p.kind as PictureKind));
 
 export function shotListAnswer(list: ShotList, ctx: PlanContext): ShotListAnswer | null {
   const names = new Map(ctx.cast.map((c) => [c.id, c.name]));
@@ -394,8 +440,18 @@ export function shotListAnswer(list: ShotList, ctx: PlanContext): ShotListAnswer
     ...list.shots.shots.map((s) => s.characterId),
     ...list.shots.seats.map((s) => s.characterId),
   ].every((id) => !id || names.has(id));
-  const productsKnown = list.shots.shots.every((s) => !s.productId || products.has(s.productId));
-  if (!known || !productsKnown || list.routes.length !== list.shots.shots.length) return null;
+  const productsKnown = [
+    ...list.shots.shots.map((s) => s.productId),
+    ...list.pictures.flatMap(listedProducts),
+  ].every((id) => !id || products.has(id));
+  if (
+    !known ||
+    !productsKnown ||
+    !writtenTheCurrentWay(list) ||
+    list.routes.length !== list.shots.shots.length
+  ) {
+    return null;
+  }
   const name = (id: string | null) => (id ? (names.get(id) ?? null) : null);
   const plan = list.shots;
   return {
@@ -412,6 +468,8 @@ export function shotListAnswer(list: ShotList, ctx: PlanContext): ShotListAnswer
       kind: p.kind,
       character: name(p.characterId),
       people: p.people.map((id) => names.get(id) ?? ""),
+      products: listedProducts(p).map((id) => products.get(id) ?? ""),
+      product_size: p.productSize ?? null,
       framing: p.framing,
       description: p.description,
     })),
@@ -431,7 +489,7 @@ export function shotListAnswer(list: ShotList, ctx: PlanContext): ShotListAnswer
         brief: s.brief ?? null,
         sound: s.sound ?? null,
         picture: route.picture,
-        route: LIST_ROUTE_OF[route.route],
+        route: LIST_ROUTE_OF[route.route] ?? null,
         motion: route.motion || null,
       };
     }),
@@ -484,18 +542,21 @@ export function rulesShotList(
 function rulesShotListOf(ctx: PlanContext, plan: ShotPlan): ShotList {
   const productNames = ctx.products.map((p) => p.name);
   const name = (id: string) => ctx.cast.find((c) => c.id === id)?.name ?? "";
+  const productName = (id: string) => ctx.products.find((p) => p.id === id)?.name ?? "";
   const seats = plan.seats.filter((s) => name(s.characterId));
   const props = productFreeProps(plan.props, productNames);
   const propsText = props.length
     ? `On the scene: ${props.map((p) => `${p.name} (${p.where})`).join("; ")}.`
     : "";
   const pictures: Picture[] = [];
+  const unlisted = { products: [], productSize: null };
   if (ctx.hasPlace) {
     pictures.push({
       id: "master",
       kind: "master",
       characterId: null,
       people: seats.map((s) => s.characterId),
+      ...unlisted,
       framing: "Wide shot at eye level, the whole scene in frame",
       description: [
         seats.length
@@ -517,6 +578,7 @@ function rulesShotListOf(ctx: PlanContext, plan: ShotPlan): ShotList {
       kind: "character",
       characterId: seat.characterId,
       people: [seat.characterId],
+      ...unlisted,
       framing: "Medium close-up, chest up, at eye level",
       description: [
         `${who} is seated ${SIDE[seat.side]?.replace("of the frame", "of the scene")}, ${LOOKS[lone ? "camera" : seat.looks]}.`,
@@ -539,27 +601,30 @@ function rulesShotListOf(ctx: PlanContext, plan: ShotPlan): ShotList {
         motion: "",
       };
     }
-    if (shot.productId && !ctx.hasPlace) return { route: "product", picture: null, motion: "" };
-    if (shot.kind === "wide" || !ctx.hasPlace)
+    if (!shot.productId && (shot.kind === "wide" || !ctx.hasPlace)) {
       return { route: "still-move", picture: master, motion: "" };
-    const visual = withoutProducts(shot.visual, productNames);
-    const id = `${shot.productId ? "plate" : "detail"}-${i + 1}`;
+    }
+    const id = `${shot.productId ? "product" : "detail"}-${i + 1}`;
+    const product = shot.productId ? productName(shot.productId) : "";
+    const visual = product ? shot.visual : withoutProducts(shot.visual, productNames);
     pictures.push({
       id,
-      kind: shot.productId ? "plate" : "action",
+      kind: "action",
       characterId: null,
       people: [],
+      products: shot.productId ? [shot.productId] : [],
+      productSize: null,
       framing: "Close shot from slightly above",
-      description: shot.productId
+      description: product
         ? [
-            "An empty spot on the main surface in front of the camera, in sharp focus, with free space above it.",
+            `${product} stands on its own in sharp focus, filling the middle of the frame.`,
             visual ? sentence(`Where: ${visual}`) : "",
           ]
             .filter(Boolean)
             .join(" ")
         : visual || "A close detail of the scene.",
     });
-    return { route: shot.productId ? "product" : "still-move", picture: id, motion: "" };
+    return { route: "still-move", picture: id, motion: "" };
   });
   const started = new Set(routes.map((r) => r.picture));
   return {

@@ -39,7 +39,7 @@ The same two videos, made minutes apart in one series, also show the limit: same
 
 - **Filed as it is made (2 December 2026; before: when the video finished)**, and again after each fix or new version of it: every generated picture in the cut, and every clip of a moving shot without speech. Videos of a batch are made several at once, so a later video must find a picture while the earlier one is still in work.
 - **Never made twice in one batch.** When two running videos of a series planned the same picture or the same silent clip, the one sent first makes it; the other waits, looks in the store again and takes it (`src/shared/shared-material.ts`). If the maker failed or stopped, the other makes its own. Consequence: pictures of a video that was stopped or never finished now stay in the store; a finished video still removes what it no longer uses. A picture redone by a fix takes over the old one's place in the store at once, under the same key. Not covered, as before: a clip made from a picture that was itself taken from the store is not filed, so two videos that take the same stored picture and plan the same movement each pay for their clip.
-- **Not filed:** speaking clips, the voice, sounds, shots that are a picture with a local push-in (free to make again), a product's own photo and its cut-out (they already live on the product), and a product shot's empty plate (kept per video for now).
+- **Not filed:** speaking clips, the voice, sounds, shots that are a picture with a local push-in (free to make again), a product's own photo (it already lives on the product), and since 7 Dec 2026 any picture that shows a product (it was drawn for that product).
 - **Retired, not reused:** a picture the automatic check complained about; a picture or clip the operator replaced with a fix (the strongest signal we have that it was wrong).
 - **Finished videos made before this existed** are filed the first time the app starts with it.
 - **Storage.** `media/<seriesId>/_material/` with `material.json`. Files are copy-on-write clones of the video's own files (no extra room on the Mac's file system, a plain copy elsewhere), so they survive deleting the batch and neither side can overwrite the other. Hard links were tried first and dropped for that reason. Until 4 December 2026 the copies were made with `COPYFILE_FICLONE`, which does not clone on macOS, so they took full room; they now go through `shareFile` (see [disk space](STORAGE_DECISIONS.md)).
@@ -51,7 +51,7 @@ Each item keeps: what it is (picture or clip; scene, character or detail), the d
 Asked by the owner: check in code, or leave it to the operator? Both, in layers, each cheap.
 
 1. **Reuse means the same pixels.** A reused picture is the exact file that was already checked and seen. It is never fed back to draw another person's picture, so there is no copy of a copy. Reference photos from the library stay the only source of identity, unless the operator promotes a picture by hand.
-2. **Products are never generated.** Unchanged: a product is its own photo, cut out. Nothing in the material store holds product pixels.
+2. **A picture with a product is never reused.** Since 7 Dec 2026 the image model draws a product in the scene from its photos, so such a picture is not filed or offered to later videos. Nothing in the material store holds a product.
 3. **An item goes out of date by itself** when a reference photo it was made from is no longer on the character or the place. Adding a photo does not outdate anything. Out-of-date items stay visible, dimmed, and are never reused.
 4. **Signals the app already has:** the automatic still check, the lettering check on clips, the operator's fixes, and whether the video was downloaded (kept). Items from kept videos are offered first.
 5. **The operator's eye, made easy.** The viewer shows a character picture beside that character's first library photo. One click, "Không dùng lại", takes an item out of circulation.
@@ -114,7 +114,6 @@ Trying reuse first never wastes money: reuse is free, and a fresh picture costs 
 ## Later
 
 - Picking an item by hand for a scene on "Dàn dựng" ("Chọn từ tư liệu").
-- The product shot's plate, once scenes are shared and the spot can be the same.
 - Opening the material tab from inside a batch, filtered to that batch.
 - Rest and share limits as a per-series choice ("more alike" to "more varied") if operators ask.
 - A "saved by reuse" line in the cost panel and the usage dialog.

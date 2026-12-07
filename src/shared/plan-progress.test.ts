@@ -9,12 +9,12 @@ const ANSWER = `Here is the plan:
   "pictures": [
     { "id": "master", "kind": "master", "character": null, "people": ["Cô gái"], "framing": "wide", "description": "A \\"quiet\\" courtyard." },
     { "id": "cg", "kind": "character", "character": "Cô gái", "people": ["Cô gái"], "framing": "mcu", "description": "She sits." },
-    { "id": "plate", "kind": "plate", "character": null, "people": [], "framing": "close", "description": "Empty spot." }
+    { "id": "tea", "kind": "action", "character": null, "people": [], "products": ["Hoa Sen"], "framing": "close", "description": "Hoa Sen on the mat." }
   ],
   "shots": [
     { "n": 1, "type": "speaker", "character": "Cô gái", "text": "Ông ơi" },
     { "n": 2, "type": "wide", "character": null, "text": "Đi đâu?" },
-    { "n": 3, "type": "detail", "character": null, "product": "Shan Tuyết", "text": "Uống trà" },
+    { "n": 3, "type": "detail", "character": null, "product": "Hoa Sen", "text": "Uống trà" },
     { "n": 4, "type": "listener", "character": "Ông lão", "text": "…" }
   ]
 }`;
@@ -27,7 +27,7 @@ describe("directorSteps", () => {
       "Bày đồ vật trong cảnh",
       "Khung hình: toàn cảnh",
       "Khung hình: Cô gái",
-      "Khung hình: chỗ đặt sản phẩm",
+      "Khung hình: sản phẩm",
       "Cảnh 1: Cô gái nói",
       "Cảnh 2: toàn cảnh",
       "Cảnh 3: sản phẩm",
@@ -37,7 +37,7 @@ describe("directorSteps", () => {
 
   it("reports only objects already closed while the answer is being written", () => {
     expect(directorSteps("")).toEqual(["Đọc kịch bản, bối cảnh và nhân vật"]);
-    const cut = ANSWER.slice(0, ANSWER.indexOf('"id": "plate"'));
+    const cut = ANSWER.slice(0, ANSWER.indexOf('"id": "tea"'));
     expect(directorSteps(cut).at(-1)).toBe("Khung hình: Cô gái");
     const half = ANSWER.slice(0, ANSWER.indexOf('"text": "Đi đâu?"'));
     expect(directorSteps(half).at(-1)).toBe("Cảnh 1: Cô gái nói");

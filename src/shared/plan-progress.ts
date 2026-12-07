@@ -3,8 +3,9 @@ export type DirectorSteps = string[];
 const PICTURE: Record<string, string> = {
   master: "toàn cảnh",
   action: "cận chi tiết",
-  plate: "chỗ đặt sản phẩm",
 };
+
+const SHOWS_A_PRODUCT = /"products"\s*:\s*\[\s*"/;
 
 function after(text: string, key: string): string | null {
   const m = new RegExp(`"${key}"\\s*:\\s*[[{]`).exec(text);
@@ -64,7 +65,12 @@ function pictureSteps(answer: string): DirectorSteps {
   if (!pictures) return [];
   return closedObjects(pictures).flatMap((p) => {
     const kind = field(p, "kind") ?? "";
-    const label = kind === "character" ? (field(p, "character") ?? "nhân vật") : PICTURE[kind];
+    const label =
+      kind === "character"
+        ? (field(p, "character") ?? "nhân vật")
+        : kind === "action" && SHOWS_A_PRODUCT.test(p)
+          ? "sản phẩm"
+          : PICTURE[kind];
     return label ? [`Khung hình: ${label}`] : [];
   });
 }

@@ -20,7 +20,7 @@ import { motionSide } from "../video-models";
 import { STEP } from "./charges";
 import { SPEAKING_SCENES } from "./group-names";
 import { COST_PARTS } from "./parts";
-import { CUTOUT_USD, VOICE_SAMPLE_USD } from "./rates";
+import { VOICE_SAMPLE_USD } from "./rates";
 import { voiceFilesToMake, voicesToMakeUsd } from "./voice-cost";
 
 export function shotEstimateUsd(job: VideoJob, shot: JobShot): number {
@@ -52,14 +52,7 @@ const shotToMakeUsd = (job: VideoJob, shot: JobShot) =>
   replaysMaterialClip(job, shot) ? 0 : shotEstimateUsd(job, shot);
 
 const framesToMake = (job: VideoJob) =>
-  job.frames.filter((f) => !f.file && !takenFromMaterial(f) && isGenerated(job, f));
-
-const frameCutoutsUsd = (f: JobFrame) => (f.cutouts ?? 0) * CUTOUT_USD;
-
-const cutoutsToMakeUsd = (job: VideoJob) =>
-  job.frames
-    .filter((f) => f.kind === "product" && !f.file && !f.cutout && isGenerated(job, f))
-    .reduce((n, f) => n + frameCutoutsUsd(f), 0);
+  job.frames.filter((f) => !f.file && !takenFromMaterial(f) && isGenerated(job));
 
 const plannedOrMadeSounds = (job: VideoJob): (SoundAsk | JobSound)[] =>
   job.sounds ?? (job.dialogue ? [] : jobSoundSource(job).asks(jobSoundCues(job)));
@@ -85,7 +78,7 @@ const stillsToMakeUsd = (job: VideoJob) =>
   framesUsd(
     job,
     framesToMake(job).filter((f) => !f.requestId),
-  ) + cutoutsToMakeUsd(job);
+  );
 
 export function inFlightUsd(job: VideoJob): number {
   return (
@@ -152,6 +145,7 @@ const madeWithoutCharge = (made: boolean, costUsd: number | null | undefined) =>
   made && costUsd === undefined;
 
 const OLD_VOICE = "Giọng đọc";
+const PAST_CUTOUT = "Tách nền sản phẩm";
 
 const oldVoiceStep = (job: VideoJob): StepEstimate[] =>
   job.voiceCostUsd === undefined
@@ -169,7 +163,7 @@ const oldVoiceStep = (job: VideoJob): StepEstimate[] =>
 function frameSteps(job: VideoJob): StepEstimate[] {
   return job.frames.flatMap((f): StepEstimate[] => {
     const planned = Boolean(job.live && f.keyframe && !f.fallback);
-    const generated = isGenerated(job, f);
+    const generated = isGenerated(job);
     const free =
       !generated || takenFromMaterial(f) || madeWithoutCharge(Boolean(f.file), f.costUsd);
     const label =
@@ -181,16 +175,14 @@ function frameSteps(job: VideoJob): StepEstimate[] {
       quantity: generated ? "1 ảnh" : "",
       usd: free ? 0 : frameUsd(job, f),
     };
-    const cutouts =
-      f.kind === "product" && generated && (f.cutouts || f.cutoutCostUsd !== undefined);
-    if (!cutouts) return [still];
+    if (f.cutoutCostUsd === undefined) return [still];
     return [
       {
         key: STEP.cutout(f.id),
-        group: "Tách nền sản phẩm",
-        label: "Tách nền sản phẩm",
+        group: PAST_CUTOUT,
+        label: PAST_CUTOUT,
         quantity: "",
-        usd: madeWithoutCharge(Boolean(f.cutout), f.cutoutCostUsd) ? 0 : frameCutoutsUsd(f),
+        usd: f.cutoutCostUsd,
       },
       still,
     ];

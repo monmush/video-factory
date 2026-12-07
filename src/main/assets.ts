@@ -20,7 +20,6 @@ import { carryOverCheck } from "./place-check";
 import { checkSets } from "./product-sets";
 import { shareFile } from "./share-file";
 import { mutate } from "./store";
-import { isUsableCutout } from "./video/product-shot";
 import { sampleExists } from "./voice-maker";
 
 function validate(ws: Workspace, input: AssetInput, selfId?: string) {
@@ -34,14 +33,9 @@ function validate(ws: Workspace, input: AssetInput, selfId?: string) {
     throw new Error("Sản phẩm chỉ dùng ảnh gốc, không dùng ảnh AI");
   }
   const replacing = (i: ImageRef) =>
-    i.source === "staged"
-      ? Boolean(i.cleanOf || i.cutout)
-      : i.source === "asset" && Boolean(i.restore);
+    i.source === "staged" ? Boolean(i.cleanOf) : Boolean(i.restore);
   const allowed = (i: ImageRef) =>
-    input.kind === "environment"
-      ? !(i.source === "staged" && i.cutout)
-      : input.kind === "product" &&
-        (i.source === "asset" || (i.source === "staged" && i.cutout && i.cleanOf));
+    input.kind === "environment" || (input.kind === "product" && i.source === "asset");
   if (input.images.some((i) => replacing(i) && !allowed(i))) {
     throw new Error("Ảnh thay thế không hợp lệ cho mục này");
   }
@@ -139,9 +133,6 @@ async function applyImages(assetId: string, refs: ImageRef[], previous: AssetIma
       placeCheck: copied.placeCheck,
       ...(made ? { made } : {}),
     };
-    if (ref.cutout) {
-      image.cutout = { file: copied.file, usable: await isUsableCutout(join(dir, copied.file)) };
-    }
     const source = ref.cleanOf;
     if (source?.source === "asset" && source.assetId === assetId) {
       const replaced = existing.get(source.id);

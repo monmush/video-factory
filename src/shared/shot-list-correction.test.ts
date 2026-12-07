@@ -37,7 +37,7 @@ describe("applyCorrection", () => {
       "master",
       "an",
       "ba-ots",
-      "plate",
+      "tea",
       "ba-close",
     ]);
     expect(result.answer.shots).toEqual(broken.shots);
@@ -52,7 +52,7 @@ describe("applyCorrection", () => {
       pictures: [{ ...baPicture, id: "ba-ots", description: "Ba, from over An's shoulder." }],
       shots: [shot],
     });
-    expect(out.pictures?.map((p) => p.id)).toEqual(["master", "an", "ba-ots", "plate"]);
+    expect(out.pictures?.map((p) => p.id)).toEqual(["master", "an", "ba-ots", "tea"]);
     expect(out.pictures?.[2]?.description).toBe("Ba, from over An's shoulder.");
     expect(out.shots?.map((s) => s.visual)).toEqual([
       "An smiles.",
@@ -84,7 +84,7 @@ describe("applyCorrection", () => {
     const result = applyCorrection(base, {
       add_shots: [{ ...listener, after: 3 }],
       remove_shots: [2],
-      remove_pictures: ["plate"],
+      remove_pictures: ["tea"],
     });
     if ("unusable" in result) throw new Error(result.unusable);
     expect(result.answer.shots?.map((s) => [s.n, s.visual])).toEqual([

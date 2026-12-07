@@ -498,7 +498,7 @@ function stages(job: VideoJob, subtitles: boolean): Stage[] {
     const i = order.indexOf(name);
     return phase === "done" || i < at ? "done" : i === at ? "now" : "next";
   };
-  const stills = job.frames.filter((f) => isGenerated(job, f) || f.kind === "product");
+  const stills = job.frames.filter((f) => isGenerated(job) || f.kind === "product");
   const made = stills.filter((f) => f.file).length;
   const shots = job.shots.filter((s) => s.state === "done").length;
   const rendering = job.shots.filter((s) => s.state === "rendering").length;
@@ -948,7 +948,7 @@ const madeByAModel = (shot: JobShot) => madeByProvider(shot) || Boolean(shot.spe
 
 function redoTargets(job: VideoJob, shot: JobShot): RedoTarget[] {
   const frame = frameFor(job, shot);
-  const picture = Boolean(frame?.file && isGenerated(job, frame));
+  const picture = Boolean(frame?.file && isGenerated(job));
   const clip = job.status !== "review" && madeByAModel(shot);
   if (picture && clip) return ["clip", "picture"];
   return [clip ? "clip" : "picture"];

@@ -200,7 +200,7 @@ describe("merging a partial restage", () => {
       before.routes[3],
       before.routes[4],
     ]);
-    expect(read.list.pictures.map((p) => p.id)).toEqual(["master", "an", "plate", "ba-pour"]);
+    expect(read.list.pictures.map((p) => p.id)).toEqual(["master", "an", "tea", "ba-pour"]);
     expect(merged.answer.shots?.map((s) => s.n)).toEqual([1, 2, 3, 4]);
   });
 

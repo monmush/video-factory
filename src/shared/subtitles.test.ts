@@ -25,12 +25,12 @@ describe("words", () => {
 
 describe("phrases", () => {
   it("splits at sentence ends, at commas after three words, and balances long runs", () => {
-    const line = "Ừ, con cứ nói. Ông pha ấm Bạch Trà Shan Tuyết, con uống thử đi.";
+    const line = "Ừ, con cứ nói. Ông pha ấm Bạch Trà Hoa Sen, con uống thử đi.";
     const cues = wordCues([{ text: line }], [{ start: 0, end: 6 }]);
     expect(texts(cues)).toEqual([
       "Ừ con cứ nói",
       "Ông pha ấm Bạch",
-      "Trà Shan Tuyết",
+      "Trà Hoa Sen",
       "con uống thử đi",
     ]);
   });

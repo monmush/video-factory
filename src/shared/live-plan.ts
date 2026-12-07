@@ -1,18 +1,17 @@
 import {
   type DirectorAnswer,
   estimatePartSec,
-  namedInRequest,
   type PlanContext,
   readDirectorAnswer,
   type ShotPlan,
 } from "./shot-plan";
 
 export type Route = "lip-sync" | "motion" | "still-move" | "product";
-const ROUTES: Route[] = ["lip-sync", "motion", "still-move", "product"];
+const ROUTES: Route[] = ["lip-sync", "motion", "still-move"];
 export const PAID_ROUTES: readonly Route[] = ["motion"];
 
 export type KeyframeKind = "master" | "character" | "action" | "plate";
-const KEYFRAME_KINDS: KeyframeKind[] = ["master", "character", "action", "plate"];
+const KEYFRAME_KINDS: KeyframeKind[] = ["master", "character", "action"];
 
 export interface SchemaParam {
   name: string;
@@ -286,6 +285,7 @@ export interface PlannedKeyframe {
   why: string;
   description?: string;
   peopleIds?: string[];
+  products?: string[];
   material?: string;
 }
 
@@ -331,13 +331,6 @@ export function placeholdersIn(value: unknown): string[] {
   };
   walk(value);
   return found;
-}
-
-function textsIn(value: unknown): string[] {
-  if (typeof value === "string") return placeholderOf(value) ? [] : [value];
-  if (Array.isArray(value)) return value.flatMap(textsIn);
-  if (value && typeof value === "object") return Object.values(value).flatMap(textsIn);
-  return [];
 }
 
 export const DURATION_FIELDS = ["duration", "duration_seconds", "seconds", "num_seconds"];
@@ -474,8 +467,6 @@ export function readLivePlan(
 ): { plan: LivePlan; errors: string[] } {
   const { plan: shots, errors } = readDirectorAnswer(answer, ctx);
   const byName = new Map(ctx.cast.map((c) => [c.name.trim().toLowerCase(), c.id]));
-  const productNames = ctx.products.map((p) => p.name);
-  const productText = (text: string) => namedInRequest(text, productNames);
 
   const keyframes: PlannedKeyframe[] = [];
   const ids = new Set<string>();
@@ -507,10 +498,6 @@ export function readLivePlan(
     if (!placeholdersIn(input).length) {
       errors.push(`${where}: make it from references (place, cast or an earlier keyframe).`);
     }
-    const named = [raw.framing, ...textsIn(input)].map((t) => productText(norm(t))).find(Boolean);
-    if (named) {
-      errors.push(`${where}: products are never generated; describe it without "${named}".`);
-    }
     ids.add(id);
     keyframes.push({
       id,
@@ -535,20 +522,11 @@ export function readLivePlan(
     const keyframe = raw.keyframe ? norm(raw.keyframe) : null;
     const endpoint = raw.endpoint ? norm(raw.endpoint) : null;
     const input = raw.input && typeof raw.input === "object" ? obj(raw.input) : null;
-    if (shot?.productId) {
-      if (route !== "product")
-        errors.push(`${where}: a product is only shown by the product route.`);
-    } else if (route === "product") {
-      errors.push(`${where}: the product route is only for a product detail shot.`);
+    if (route === "still-move" && endpoint) {
+      errors.push(`${where}: the still-move route is made locally; no endpoint.`);
     }
-    if (route === "product" || route === "still-move") {
-      if (endpoint) errors.push(`${where}: the ${route} route is made locally; no endpoint.`);
-    }
-    if (route && route !== "product" && (!keyframe || !ids.has(keyframe))) {
+    if (route && (!keyframe || !ids.has(keyframe))) {
       errors.push(`${where}: start from one of the keyframes (by id).`);
-    }
-    if (route === "product" && keyframe && !ids.has(keyframe)) {
-      errors.push(`${where}: keyframe "${keyframe}" does not exist.`);
     }
     if (shot?.kind === "speaker" && route && route !== "lip-sync") {
       errors.push(`${where}: a speaker shot is lip-synced.`);
@@ -573,10 +551,6 @@ export function readLivePlan(
         }
         if (!used.includes("keyframe"))
           errors.push(`${where}: pass the keyframe as "{{keyframe}}".`);
-        const named = textsIn(input)
-          .map((t) => productText(norm(t)))
-          .find(Boolean);
-        if (named) errors.push(`${where}: never name "${named}" in a request.`);
       }
     }
     return { route: route ?? "still-move", keyframe, endpoint, input };

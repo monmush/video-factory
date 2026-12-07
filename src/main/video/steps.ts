@@ -9,7 +9,14 @@ import type { Asset } from "../../shared/ipc";
 import { placeholderOf, placeholdersIn, readMediaUrl } from "../../shared/live-plan";
 import { motionBody, shotModelId } from "../../shared/model-requests";
 import { OUTPUT_SIZE } from "../../shared/output-size";
-import { correctionLine } from "../../shared/prompt-text";
+import { productPhotoFile, productPhotoFiles, productPhotos } from "../../shared/product-photos";
+import {
+  correctionLine,
+  PRODUCT_FIDELITY,
+  PRODUCT_IN_THE_SCENE,
+  PRODUCT_PHOTO_PEOPLE,
+  productSizeSentence,
+} from "../../shared/prompt-text";
 import {
   type Gaze,
   productFreeProps,
@@ -18,6 +25,7 @@ import {
 } from "../../shared/shot-plan";
 import {
   frameModelId,
+  frameProducts,
   type JobFrame,
   type JobShot,
   liveSeconds,
@@ -82,6 +90,8 @@ const props = (plan: ShotPlan, productNames: readonly string[]) => {
 
 const NO_PACKAGING =
   "No product packaging and no box, bag, pouch or label with lettering anywhere in the image.";
+const NO_OTHER_PACKAGING =
+  "No other packaging and no other box, bag, pouch or label with lettering anywhere in the image; the only lettering is what is printed on the product itself.";
 
 const stateAt = (plan: ShotPlan, shot: number) =>
   plan.stateChanges
@@ -96,11 +106,56 @@ export interface FrameInputs {
   widePath?: string;
   lookPaths?: Map<string, string>;
   productNames: string[];
+  products: Map<string, Asset>;
+}
+
+function productPart(shown: Asset[], room: number): { paths: string[]; prompt: string[] } {
+  if (!shown.length) return { paths: [], prompt: [] };
+  const each = Math.max(1, Math.floor(room / shown.length));
+  const paths = shown.flatMap((p) =>
+    productPhotoFiles(p)
+      .slice(0, each)
+      .map((file) => join(assetDir(p.id), file)),
+  );
+  return {
+    paths,
+    prompt: [
+      `After those, the final ${paths.length} photos show the product${shown.length > 1 ? "s" : ""} ${shown.map((p) => `"${p.name}"`).join(", ")}.`,
+      PRODUCT_FIDELITY,
+      PRODUCT_PHOTO_PEOPLE,
+      PRODUCT_IN_THE_SCENE,
+      productSizeSentence(
+        null,
+        shown.map((p) => ({
+          name: p.name,
+          sizeNote: p.sizeNote?.text ?? null,
+          description: p.description,
+        })),
+      ),
+      NO_OTHER_PACKAGING,
+    ],
+  };
 }
 
 function frameRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs) {
+  const shown = frameProducts(job, frame)
+    .map((id) => inputs.products.get(id))
+    .filter((p): p is Asset => Boolean(p && productPhotos(p).length));
+  const scene = sceneRequest(job, frame, inputs, shown.length > 0);
+  const product = productPart(shown, stillModel(job, frame).maxReferences - scene.paths.length);
+  return {
+    paths: [...scene.paths, ...product.paths],
+    prompt: [
+      ...scene.prompt.filter((line) => !shown.length || line !== NO_PACKAGING),
+      ...product.prompt,
+    ],
+  };
+}
+
+function sceneRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs, showsProduct: boolean) {
   const { plan, place, cast, productNames } = inputs;
-  const visual = (text?: string) => withoutProducts(text ?? "", productNames);
+  const visual = (text?: string) =>
+    showsProduct ? (text ?? "").trim() : withoutProducts(text ?? "", productNames);
   const name = (id: string) => cast.get(id)?.name ?? "";
   const placeNotes = place.description.trim()
     ? `Place notes (Vietnamese): ${place.description.trim()}`
@@ -168,14 +223,11 @@ function frameRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs) {
     return {
       paths: [...(inputs.widePath ? [inputs.widePath] : []), ...assetImagePaths(place, 1)],
       prompt: [
-        "The photos show the scene. Create a new photorealistic vertical close shot inside exactly this scene, same light, materials and objects, of the spot where an object will be placed later:",
-        visual(shot?.visual) || "an empty place on the main surface in front of the camera.",
-        "The surface fills the lower half of the image, seen from slightly above; the spot is in the centre, just below the middle of the image, empty and in sharp focus, with free space above it. Other objects stay at the sides or behind, never in the centre.",
-        "No hands, no people.",
+        "The first photos show the scene. Create a new photorealistic vertical close shot of the product inside exactly this scene, same light, materials and objects:",
+        visual(shot?.visual) || "the product on the main surface in front of the camera.",
         props(plan, productNames),
         state ? `By now in the scene: ${visual(state)}` : "",
-        "No text, labels or signs.",
-        NO_PACKAGING,
+        "No added text, labels or signs.",
         placeNotes,
       ],
     };
@@ -190,7 +242,7 @@ function frameRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs) {
       "No faces in frame; hands and sleeves may appear, matching the people's clothing in the scene.",
       props(plan, productNames),
       state ? `By now in the scene: ${visual(state)}` : "",
-      "No text, labels or signs.",
+      showsProduct ? "No added text, labels or signs." : "No text, labels or signs.",
       NO_PACKAGING,
       placeNotes,
     ],
@@ -319,6 +371,7 @@ export async function download(
 export interface LiveFiles {
   place?: Asset;
   cast: Asset[];
+  products: Asset[];
   dir: string;
 }
 
@@ -333,6 +386,12 @@ function placeholderPath(job: VideoJob, name: string, files: LiveFiles): string 
     const person = files.cast[Number(cast[1]) - 1];
     const image = person?.images[Number(cast[2]) - 1];
     if (person && image) return join(assetDir(person.id), image.file);
+  }
+  const product = /^product(\d+)-(\d+)$/.exec(name);
+  if (product) {
+    const shown = files.products[Number(product[1]) - 1];
+    const image = shown && productPhotos(shown)[Number(product[2]) - 1];
+    if (shown && image) return join(assetDir(shown.id), productPhotoFile(image));
   }
   const keyframe = /^keyframe:(.+)$/.exec(name);
   if (keyframe) {

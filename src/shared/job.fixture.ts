@@ -3,7 +3,7 @@ import { AUTO_MODELS, type JobModels } from "./models";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { builtinRecipe } from "./recipe";
 import { readShotList, type ShotListAnswer } from "./shot-list";
-import { answer, CTX, LINES } from "./shot-list.fixture";
+import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import { applyLivePlan, newJob, type VideoJob, withShotTimes, withSpeech } from "./video-job";
 import { voicesNeeded } from "./voice-step";
 
@@ -35,6 +35,7 @@ export function plannedJob(
     list,
     recipe: builtinRecipe(models),
     cast: CAST,
+    products: PRODUCTS,
     placePhotos: 3,
     pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
   });

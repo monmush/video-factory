@@ -2,6 +2,7 @@ import { splitTrailingCue } from "./cues";
 import { type MishapKind, withMishaps } from "./mishaps";
 import {
   MOTION_OF_A_STILL_MOMENT,
+  PRODUCT_KEPT_IN_MOTION,
   plannedMotion,
   speechPrompt,
   withCleanFrame,
@@ -9,6 +10,8 @@ import {
 } from "./prompt-text";
 import { type JobSegment, segmentSentOrMade, wantedSec } from "./speech";
 import {
+  frameFor,
+  frameProducts,
   type JobShot,
   liveSeconds,
   motionChoice,
@@ -32,10 +35,18 @@ import { type JobVoice, voiceOf } from "./voice-step";
 
 export const KEYFRAME_SLOT = "{{keyframe}}";
 
+function withProductKept(job: VideoJob, shot: JobShot, prompt: string): string {
+  const frame = frameFor(job, shot);
+  if (!frame || !frameProducts(job, frame).length || prompt.includes(PRODUCT_KEPT_IN_MOTION)) {
+    return prompt;
+  }
+  return `${prompt} ${PRODUCT_KEPT_IN_MOTION}`;
+}
+
 export function motionPrompt(job: VideoJob, shot: JobShot): string {
   const planned = job.live?.plan.routes[shot.index]?.input?.prompt;
   const prompt = typeof planned === "string" && planned.trim() ? planned : MOTION_OF_A_STILL_MOMENT;
-  return withCorrection(prompt, shot.note);
+  return withCorrection(withProductKept(job, shot, prompt), shot.note);
 }
 
 export const motionBody = (job: VideoJob, shot: JobShot, model: VideoModel) =>
@@ -60,8 +71,9 @@ export function segmentPrompt(job: VideoJob, segment: JobSegment, model: VideoMo
       : shot.visual
     : "";
   const { words, cue } = splitTrailingCue(segment.text);
+  const frame = job.frames.find((f) => f.id === segment.frame);
   const prompt = speechPrompt({
-    people: job.frames.find((f) => f.id === segment.frame)?.people ?? 1,
+    people: frame?.people ?? 1,
     words,
     cue,
     voice: spokenDescriptionOf(voiceOf(job, segment.characterId)),
@@ -69,6 +81,7 @@ export function segmentPrompt(job: VideoJob, segment: JobSegment, model: VideoMo
     ambient,
     pace: segment.pace,
     names: speechSide(model).names,
+    showsProduct: Boolean(frame && frameProducts(job, frame).length),
   });
   return withCorrection(prompt, job.shots[segmentAnchor(segment)]?.note);
 }

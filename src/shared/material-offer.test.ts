@@ -293,6 +293,7 @@ describe("keys for a staged plan", () => {
         framing: "w",
         description: "d",
         people: [],
+        products: [],
         characterId: null,
       },
       {
@@ -301,6 +302,7 @@ describe("keys for a staged plan", () => {
         framing: "c",
         description: "d",
         people: [],
+        products: [],
         characterId: "a",
         material: "old",
       },
@@ -310,13 +312,22 @@ describe("keys for a staged plan", () => {
         framing: "c",
         description: "same",
         people: [],
+        products: [],
         characterId: "a",
       },
-      { id: "plate", kind: "plate", framing: "p", description: "d", people: [], characterId: null },
+      {
+        id: "tea",
+        kind: "action",
+        framing: "p",
+        description: "d",
+        people: [],
+        products: ["p"],
+        characterId: null,
+      },
     ],
   } as unknown as ShotList;
 
-  it("gives every new picture but a plate its own key, and keeps a key a restaged picture had", () => {
+  it("gives every new picture but one that shows a product its own key, and keeps a key a restaged picture had", () => {
     let n = 0;
     const basis = { pictures: [{ ...list.pictures[2], material: "carried" }] } as ShotList;
     const keyed = withMaterialKeys(list, () => `new-${++n}`, basis);

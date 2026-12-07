@@ -8,6 +8,7 @@ export const nextBuildChanges: string[] = [
   "Khung chat và màn hình “Mức sử dụng” cho biết bạn đang dùng tài khoản Claude nào.",
   "Phiên làm việc có dữ liệu bị thiếu vẫn mở và chat được, không còn báo lỗi.",
   "Trên màn hình nhỏ, nút “Tạo video” luôn hiện, không còn bị khuất.",
+  "Sản phẩm được vẽ ngay trong cảnh, đúng kích thước thật, có thể đặt trên bàn, cầm trên tay hoặc dùng theo kịch bản; không còn nút “Tách nền”.",
 ];
 
 const RELEASES: Release[] = [

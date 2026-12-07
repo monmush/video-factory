@@ -54,6 +54,50 @@ export const STILL_BEFORE_SPEAKING = "Mouth closed, hands away from the face.";
 export const stillBeforeSpeakingWith = (main: string) =>
   `${main} has the mouth closed and the hands away from the face; nobody else's mouth is clearly visible.`;
 export const STILL_NO_TEXT = "No added text, signs, labels or packaging anywhere.";
+export const STILL_NO_TEXT_BUT_THE_PRODUCT =
+  "No added text, signs, labels or other packaging anywhere; the only lettering is what is printed on the product itself.";
+
+export const PRODUCT_FIDELITY =
+  "The product photos show the real product, possibly from several angles, open and closed, or more than once: they are all the same product. Reproduce its shape, proportions, colours, material, label layout, lettering, pattern and logo exactly as in the photos, and invent no text, logo or decoration on it. Show it once unless the description asks for more.";
+export const PRODUCT_PHOTO_PEOPLE =
+  "Any person, hand or background in a product photo is there only to show the product's real size and the viewing angle: never copy that person, their hand, their clothes or those surroundings into the picture.";
+export const PRODUCT_IN_THE_SCENE =
+  "The product belongs to the scene: it is lit by the scene's own light, casts its own shadow and rests on the surface or in the hand with real contact.";
+export const PRODUCT_KEPT_IN_MOTION =
+  "The product keeps exactly the shape, label, lettering, pattern and logo it has in the first frame for the whole shot.";
+
+const PRODUCT_REAL_SIZE =
+  "Draw the product at its real-life size next to the people, hands and objects around it, judged from the product photos and from what is known about it:";
+const SIZE_FROM_DESCRIPTION_MAX = 400;
+
+export interface ProductSize {
+  name: string;
+  sizeNote: string | null;
+  description: string;
+}
+
+const cutTo = (text: string, max: number) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
+};
+
+const whatIsKnown = (p: ProductSize) =>
+  p.sizeNote?.trim() || cutTo(p.description, SIZE_FROM_DESCRIPTION_MAX);
+
+export function productSizeSentence(asked: string | null, products: ProductSize[]): string {
+  if (asked?.trim())
+    return `Size of the product in this picture: ${asked.trim().replace(/[.\s]+$/, "")}.`;
+  const known = products.filter((p) => whatIsKnown(p));
+  if (!known.length) return PRODUCT_REAL_SIZE.replace(/:$/, ".");
+  const notes =
+    known.length === 1
+      ? whatIsKnown(known[0] as ProductSize)
+      : known.map((p) => `${p.name}: ${whatIsKnown(p)}`).join(" ");
+  return `${PRODUCT_REAL_SIZE} ${asSentence(notes)}`;
+}
 
 const AFTER_SPEAKING: Record<string, string> = {
   cười: "then they laugh",
@@ -95,6 +139,7 @@ export interface SpeechPromptInput {
   ambient?: string;
   pace?: number;
   names?: SpeechInputNames;
+  showsProduct?: boolean;
 }
 
 const BRISK_DELIVERY =
@@ -126,6 +171,7 @@ export function speechPrompt(input: SpeechPromptInput): string {
     background(input.ambient),
     SPEECH_SOUND,
     SPEECH_FAITHFUL,
+    input.showsProduct ? PRODUCT_KEPT_IN_MOTION : "",
     CLEAN_FOOTAGE,
   ]
     .filter(Boolean)

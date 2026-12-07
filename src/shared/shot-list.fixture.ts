@@ -1,3 +1,4 @@
+import type { BuildProduct } from "./build-direction";
 import type { ShotListAnswer } from "./shot-list";
 import type { PlanContext } from "./shot-plan";
 
@@ -13,9 +14,13 @@ export const CTX: PlanContext = {
     { id: "a", name: "An" },
     { id: "b", name: "Ba" },
   ],
-  products: [{ id: "p", name: "Bạch Trà Shan Tuyết" }],
+  products: [{ id: "p", name: "Trà Hoa Sen" }],
   hasPlace: true,
 };
+
+export const PRODUCTS: BuildProduct[] = [
+  { id: "p", name: "Trà Hoa Sen", photos: 2, description: "", sizeNote: null },
+];
 
 export const answer = (): ShotListAnswer => ({
   seats: [
@@ -50,12 +55,14 @@ export const answer = (): ShotListAnswer => ({
       description: "Ba sits on the right, An's shoulder soft in the foreground.",
     },
     {
-      id: "plate",
-      kind: "plate",
+      id: "tea",
+      kind: "action",
       character: null,
       people: [],
+      products: ["Trà Hoa Sen"],
+      product_size: null,
       framing: "close, from slightly above",
-      description: "An empty spot on the bamboo mat beside the teapot.",
+      description: "Trà Hoa Sen stands closed on the bamboo mat beside the teapot.",
     },
   ],
   shots: [
@@ -102,10 +109,10 @@ export const answer = (): ShotListAnswer => ({
       line: 3,
       text: "Dạ cháu cảm ơn,",
       visual: "On the bamboo mat beside the teapot.",
-      product: "Bạch Trà Shan Tuyết",
+      product: "Trà Hoa Sen",
       why: "C12",
-      picture: "plate",
-      route: "product",
+      picture: "tea",
+      route: "still-move",
       motion: null,
     },
     {

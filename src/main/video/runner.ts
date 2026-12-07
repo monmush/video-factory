@@ -99,7 +99,7 @@ import {
 } from "../../shared/paid-work";
 import { clocked, restartedClock } from "../../shared/phase-clock";
 import { followProduct } from "../../shared/product-follow";
-import { cutoutsToMake } from "../../shared/product-shot";
+import { productPhotoFile, productPhotos } from "../../shared/product-photos";
 import { assertCommitted, committedIds, NOT_COMMITTED } from "../../shared/ready-check";
 import {
   followingSubtitles,
@@ -179,8 +179,8 @@ import {
   followSeriesModels,
   frameFor,
   frameModelId,
+  frameProducts,
   holdsSec,
-  isGenerated,
   type JobAction,
   type JobFrame,
   type JobShot,
@@ -297,7 +297,6 @@ import {
   joinSpeech,
   mixSoundtrack,
   probeSeconds,
-  productStill,
   renderDelivery,
   smallPicture,
   speechShotClip,
@@ -311,14 +310,6 @@ import {
   storedClip,
   storedPicture,
 } from "./material-staging";
-import {
-  type CutoutResult,
-  CutoutStopped,
-  CutoutTimedOut,
-  productClip,
-  productCutout,
-  productStillOn,
-} from "./product-shot";
 import { soundMaker } from "./sounds";
 import { cancelSegment, downloadSegment, heardSpeech, pollSegment, submitSegment } from "./speech";
 import { StagingStopped } from "./staging";
@@ -1226,7 +1217,7 @@ async function followScriptNow(
       if (repaced(job, pace) !== job) await update(key, (j) => (j === job ? repaced(j, pace) : j));
     }
     if (step === "product" && script) {
-      const followed = followProduct(job, script, productOf(all), cutoutsOf(all));
+      const followed = followProduct(job, script, productOf(all));
       if (followed.kind !== "patched") {
         console.log(`[video] product change leaves the staging outdated (${followed.why})`);
         return;
@@ -1245,11 +1236,6 @@ async function followScriptNow(
 const productOf = (all: readonly Asset[]) => (id: string) => {
   const a = all.find((x) => x.id === id && x.kind === "product");
   return a ? { id: a.id, name: a.name } : null;
-};
-
-const cutoutsOf = (all: readonly Asset[]) => (id: string) => {
-  const a = all.find((x) => x.id === id);
-  return a ? cutoutsToMake(a) : 0;
 };
 
 async function plannedBasis(job: VideoJob): Promise<RestageBasis | undefined> {
@@ -1969,15 +1955,7 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
     await writeJsonAtomic(join(jobDir(job), "plan.json"), plan);
     if (live) await writeJsonAtomic(join(jobDir(job), "live-plan.json"), live);
     measuredSince("plan", startedAt);
-    const all = await assets();
     const available = await availabilityIn(job.seriesId);
-    const withCutouts = (j: VideoJob): VideoJob => ({
-      ...j,
-      frames: j.frames.map((f) => {
-        const product = f.kind === "product" && all.find((a) => a.id === f.productId);
-        return product ? { ...f, cutouts: cutoutsToMake(product) } : f;
-      }),
-    });
     await update(key, (j) => {
       if (j.plan || j.createdAt !== job.createdAt) return j;
       const { planningSteps: _, restageFrom: __, rewordedFrom: from, ...rest } = j;
@@ -1985,7 +1963,7 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
       const planned = from ? { ...applied, reworded: reworded(from, applied.shots) } : applied;
       const staging = available(
         withSpeech({
-          ...withCutouts(planned),
+          ...planned,
           stagedDirection: job.direction ?? [],
           ...(live && !j.reviewed ? { pause: true } : {}),
           phaseStartedAt: nowIso(),
@@ -2058,6 +2036,7 @@ async function frameInputs(job: VideoJob): Promise<FrameInputs | null> {
     widePath: wide?.file ? join(jobDir(job), wide.file) : undefined,
     lookPaths,
     productNames: ws.assets.filter((a) => a.kind === "product").map((a) => a.name),
+    products: new Map(ws.assets.filter((a) => a.kind === "product").map((a) => [a.id, a])),
   };
 }
 
@@ -2100,41 +2079,20 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
   if (!frame) return;
   const patchFrame = patchFrameOf(key, frameId);
   const dir = jobDir(job);
-  const running = () => jobs.get(key)?.status === "running";
   try {
     await assertFfmpegBeforeAnyPaidStep();
     await mkdir(dir, { recursive: true });
     const all = await assets();
-    if (frame.kind === "product") {
+    const inputs = job.useEnvironment ? await frameInputs(job) : null;
+    if (!inputs && frame.kind === "product") {
       const product = all.find((a) => a.id === frame.productId);
-      const photo = product?.images[0];
+      const photo = product && productPhotos(product)[0];
       if (!product || !photo) throw new Error("Sản phẩm chưa có ảnh");
-      const inputs = isGenerated(job, frame) ? await frameInputs(job) : null;
-      if (inputs?.widePath) {
-        let cutout = frame.cutout;
-        if (!cutout) {
-          const made = await productCutout(product, dir, running).catch((error): CutoutResult => {
-            if (isNetworkError(error) || error instanceof CutoutStopped) throw error;
-            console.warn("[video] product cut-out failed:", (error as Error).message);
-            const paid = error instanceof CutoutTimedOut ? error.paid : [];
-            return { file: null, inUse: null, paid };
-          });
-          cutout = made.file ?? undefined;
-          await update(key, (j) => cutoutRecorded(j, frameId, made));
-        }
-        if (cutout) {
-          if (jobs.get(key)?.status !== "running") return;
-          await sendMarked(key, frameId, inputs);
-          await online(key);
-          return;
-        }
-      }
       const file = frameFile(job, frame);
-      await productStill(join(assetDir(product.id), photo.file), join(dir, file), OUTPUT_SIZE);
+      await shareFile(join(assetDir(product.id), productPhotoFile(photo)), join(dir, file));
       await patchFrame({ file, source: "photo" });
       return;
     }
-    const inputs = job.useEnvironment ? await frameInputs(job) : null;
     if (!inputs) {
       const character = all.find((a) => a.id === frame.characterId);
       if (!character) throw new Error("Không tìm thấy nhân vật");
@@ -2155,7 +2113,6 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
     await sendMarked(key, frameId, inputs);
     await online(key);
   } catch (error) {
-    if (error instanceof CutoutStopped) return;
     if (providerBusy(error)) {
       await update(key, (j) => stepThrew(j, { frame: frameId }, error, Date.now()));
       return;
@@ -2296,21 +2253,6 @@ function withoutMaterialClip(shot: JobShot): JobShot {
   return rest;
 }
 
-function cutoutRecorded(job: VideoJob, frameId: string, made: CutoutResult): VideoJob {
-  const step = STEP.cutout(frameId);
-  const paid = made.paid.reduce((j, c) => charged(j, "cutout", step, c, c.requestId), job);
-  const inUse = made.inUse
-    ? { cutoutCostUsd: made.inUse.usd, cutoutBilled: made.inUse.billed }
-    : {};
-  return {
-    ...paid,
-    frames: paid.frames.map((f) => {
-      if (f.id !== frameId) return f;
-      return made.file ? { ...f, cutout: made.file, ...inUse } : { ...f, noCutout: true };
-    }),
-  };
-}
-
 async function liveFiles(job: VideoJob): Promise<LiveFiles> {
   const ws = await getWorkspace();
   const series = ws.series.find((s) => s.id === job.seriesId);
@@ -2320,7 +2262,13 @@ async function liveFiles(job: VideoJob): Promise<LiveFiles> {
   const cast = castOf(job.lines)
     .map((id) => ws.assets.find((a) => a.id === id))
     .filter((a): a is Asset => Boolean(a));
-  return { place, cast, dir: jobDir(job) };
+  const script = job.productIds
+    ? undefined
+    : (await getBoard(job.sessionId)).scripts.find((s) => s.id === job.scriptId);
+  const products = (job.productIds ?? script?.productIds ?? [])
+    .map((id) => ws.assets.find((a) => a.id === id))
+    .filter((a): a is Asset => Boolean(a));
+  return { place, cast, products, dir: jobDir(job) };
 }
 
 async function sendFrame(
@@ -2328,7 +2276,9 @@ async function sendFrame(
   frame: JobFrame,
   inputs: FrameInputs,
 ): Promise<{ requestId: string; endpoint?: string }> {
-  if (planned(job, frame)) return submitLiveFrame(job, frame, await liveFiles(job));
+  if (planned(job, frame) && frame.kind !== "product") {
+    return submitLiveFrame(job, frame, await liveFiles(job));
+  }
   return { requestId: await submitFrame(job, frame, inputs) };
 }
 
@@ -2337,6 +2287,15 @@ async function frameFailed(key: string, frameId: string, message: string, kind?:
   const frame = next?.frames.find((f) => f.id === frameId);
   if (frame?.fallback && !frame.retried)
     console.warn(`[video] keyframe ${frame.keyframe} falls back:`, message);
+}
+
+async function productsShownIn(job: VideoJob, frame: JobFrame): Promise<Asset[]> {
+  const ids = frameProducts(job, frame);
+  if (!ids.length) return [];
+  const all = await assets();
+  return ids
+    .map((id) => all.find((a) => a.id === id))
+    .filter((a): a is Asset => Boolean(a && productPhotos(a).length));
 }
 
 async function fixtureStill(job: VideoJob, frame: JobFrame): Promise<string | undefined> {
@@ -2395,17 +2354,15 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
     }));
     measuredSince("frame", Date.parse(frame.submittedAt ?? ""));
   }
-  const plate =
-    frame.kind === "product"
-      ? revFile(job, `plate-${frame.id.replace(/[^a-z0-9-]+/gi, "-")}`, "png")
-      : undefined;
   const file = frameFile(job, frame);
-  const path = join(jobDir(job), plate ?? file);
+  const path = join(jobDir(job), file);
   let problem: string | null;
   try {
     await download(url, path, { framePath: await fixtureStill(job, frame) });
     await online(key);
-    problem = job.plan ? await checkStill(frame, path, job.plan, job.sessionId) : null;
+    problem = job.plan
+      ? await checkStill(frame, path, job.plan, job.sessionId, await productsShownIn(job, frame))
+      : null;
     if (problem && !frame.redone && jobs.get(key)?.status === "running") {
       const rejected = problem;
       await update(key, (j) => ({
@@ -2415,14 +2372,6 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
         ),
       }));
       return;
-    }
-    if (plate) {
-      await productStillOn(
-        path,
-        join(jobDir(job), frame.cutout as string),
-        join(jobDir(job), file),
-        OUTPUT_SIZE,
-      );
     }
   } catch (error) {
     if (await offline(key, error)) return;
@@ -2437,7 +2386,6 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
           ? {
               ...f,
               file,
-              ...(plate ? { plate } : {}),
               source: "generated" as const,
               ...(problem ? { check: problem } : {}),
             }
@@ -2486,14 +2434,6 @@ async function runSubmitShot(key: string, job: VideoJob, index: number) {
         await speechShotClip(
           join(dir, spoken),
           shot.cutFrom ?? 0,
-          frameCount(shot.start, shot.end),
-          join(dir, clip),
-          OUTPUT_SIZE,
-        );
-      } else if (frame.plate && frame.cutout) {
-        await productClip(
-          join(dir, frame.plate),
-          join(dir, frame.cutout),
           frameCount(shot.start, shot.end),
           join(dir, clip),
           OUTPUT_SIZE,

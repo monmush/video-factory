@@ -60,7 +60,6 @@ import {
 } from "./place-check";
 import { writeProblemReport } from "./problem-report";
 import * as products from "./product-change";
-import { cutOutProductPhoto } from "./product-cutout";
 import { groupProducts } from "./product-grouping";
 import { createProfile, deleteProfile, listProfiles, switchProfile } from "./profiles";
 import { productKeyStatus, saveKey } from "./providers";
@@ -459,7 +458,6 @@ export function registerIpc() {
   handle("assets:check-place", ({ images }) => checkPlaceImages(images));
   handle("assets:estimate-clean", estimateClean);
   handle("assets:accept-place-finding", acceptPlaceFinding);
-  handle("assets:cut-out-product-photo", ({ image }) => cutOutProductPhoto(image));
   handle("assets:clean-place-photo", async ({ image, finding }) =>
     cleanPlacePhoto(await pictureRefPath(image), finding),
   );

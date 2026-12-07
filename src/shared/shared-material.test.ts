@@ -6,7 +6,7 @@ import type { JobVoice } from "./voice-step";
 
 const live = (motion: string) =>
   ({
-    plan: { routes: [{ route: "motion", input: { prompt: motion } }] },
+    plan: { keyframes: [], routes: [{ route: "motion", input: { prompt: motion } }] },
   }) as unknown as LiveDirection;
 
 const master = (patch: Partial<JobFrame> = {}): JobFrame => ({

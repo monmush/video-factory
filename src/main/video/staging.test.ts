@@ -79,7 +79,7 @@ describe("stageShotList", () => {
     expect("list" in staged && staged.list.pictures.map((p) => p.id)).toEqual([
       "master",
       "an",
-      "plate",
+      "tea",
       "ba-ots",
     ]);
     expect(requests).toHaveLength(2);

@@ -9,7 +9,7 @@ import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { builtinRecipe } from "./recipe";
 import { reconcileJob } from "./request-reconcile";
 import { readShotList, type ShotListAnswer } from "./shot-list";
-import { answer, CTX, LINES } from "./shot-list.fixture";
+import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import {
   type AudioLayer,
   type JobSound,
@@ -56,6 +56,7 @@ function plannedJob(a: ShotListAnswer = withSounds(answer())): VideoJob {
     list: read(a, true),
     recipe: builtinRecipe(AUTO_MODELS),
     cast: CAST,
+    products: PRODUCTS,
     placePhotos: 3,
     pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
   });

@@ -75,6 +75,8 @@ const PICTURES: Picture[] = [
     kind: "character",
     characterId: "a",
     people: ["a"],
+    products: [],
+    productSize: null,
     framing: "close-up",
     description: "A smiles",
   },

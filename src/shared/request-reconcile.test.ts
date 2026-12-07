@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ScriptLine } from "./ipc";
 import { AUTO_MODELS } from "./models";
 import {
-  openCutout,
   openRequests,
   parseLines,
   type RequestRecord,
@@ -204,20 +203,5 @@ describe("reconcile on start", () => {
     const shot = marked.shots[0] as VideoJob["shots"][number];
     expect(shotFailed(shot, "x").sending).toBeUndefined();
     expect(clearShot(shot).sending).toBeUndefined();
-  });
-});
-
-describe("cut-outs", () => {
-  it("match on product, photo and the photo's file; the latest wins", () => {
-    const fit = { purpose: "product-cutout", productId: "p", photoId: "i", photoFile: "i.jpg" };
-    const open = [
-      rec({ ...fit, requestId: "a", at: "2026-11-19T07:01:00.000Z" }),
-      rec({ ...fit, requestId: "b", at: "2026-11-19T07:02:00.000Z" }),
-      rec({ ...fit, requestId: "c", photoFile: "replaced.png" }),
-      rec({ purpose: "product-cutout", productId: "p", requestId: "dialog" }),
-    ];
-    expect(openCutout(open, "p", "i", "i.jpg")?.requestId).toBe("b");
-    expect(openCutout(open, "p", "i", "other.jpg")).toBeUndefined();
-    expect(openCutout(open, "q", "i", "i.jpg")).toBeUndefined();
   });
 });

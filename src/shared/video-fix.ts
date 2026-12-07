@@ -281,7 +281,7 @@ function redoShot(
     };
   }
   const frame = frameFor(job, shot);
-  if (!frame || !isGenerated(job, frame)) {
+  if (!frame || !isGenerated(job)) {
     throw new FixError(`Cảnh ${index + 1} dùng ảnh gốc của sản phẩm nên không tạo lại được`);
   }
   const pick = checkedModel("image", model);
@@ -298,7 +298,7 @@ function redoShot(
 function redoStill(job: VideoJob, frameId: string, note?: string, model?: string): VideoJob {
   const frame = job.frames.find((f) => f.id === frameId);
   if (!frame) throw new FixError("Không tìm thấy khung hình này");
-  if (!isGenerated(job, frame)) {
+  if (!isGenerated(job)) {
     throw new FixError("Khung hình này là ảnh gốc nên không tạo lại được");
   }
   const pick = checkedModel("image", model);
@@ -479,7 +479,7 @@ export function fixScope(job: VideoJob, changes: FixChange[], now: string) {
   const before = new Set(job.shots.filter((s) => s.state === "done").map((s) => s.clip));
   return {
     shots: fixed.shots.filter((s) => s.state !== "done" || !before.has(s.clip)).length,
-    stills: fixed.frames.filter((f) => !f.file && isGenerated(fixed, f)).length,
+    stills: fixed.frames.filter((f) => !f.file && isGenerated(fixed)).length,
   };
 }
 

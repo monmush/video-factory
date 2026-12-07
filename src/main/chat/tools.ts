@@ -35,7 +35,13 @@ import {
   stageable,
 } from "../../shared/staging-status";
 import { canFix, type FixChange } from "../../shared/video-fix";
-import { frameFor, isGenerated, jobPhase, type VideoJob } from "../../shared/video-job";
+import {
+  frameFor,
+  frameProducts,
+  isGenerated,
+  jobPhase,
+  type VideoJob,
+} from "../../shared/video-job";
 import * as board from "../board";
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
@@ -187,17 +193,19 @@ function describeVideo(number: number, job: VideoJob, assets: Asset[], staging: 
               return seat ? `, ngồi ${seat.side}, nhìn ${seat.looks}` : "";
             })()}`
           : f.kind === "product"
-            ? isGenerated(job, f)
-              ? `sản phẩm ${name(f.productId)} đặt vào cảnh (cảnh ${(f.shot ?? 0) + 1}; chỉ vẽ lại được chỗ đặt, ảnh sản phẩm luôn giữ nguyên)`
+            ? isGenerated(job)
+              ? `sản phẩm ${name(f.productId)} trong cảnh ${(f.shot ?? 0) + 1}`
               : `ảnh gốc sản phẩm ${name(f.productId)} (cảnh ${(f.shot ?? 0) + 1}; không tạo lại được)`
             : `cận cảnh của cảnh ${(f.shot ?? 0) + 1}`;
+    const products = f.kind === "product" ? [] : frameProducts(job, f);
+    const shows = products.length ? ` [có sản phẩm ${products.map(name).join(", ")}]` : "";
     const from = f.source === "look" ? " [giữ từ video trước của series]" : "";
-    return `- ${what}${from}${f.check ? ` [kiểm tra tự động thấy: ${f.check}]` : ""}`;
+    return `- ${what}${shows}${from}${f.check ? ` [kiểm tra tự động thấy: ${f.check}]` : ""}`;
   });
   const shots = job.shots.map((s) => {
     const who = s.characterId ? ` ${name(s.characterId)}` : "";
     const framing = s.framing ? ` (${s.framing})` : "";
-    const product = s.productId ? ` [ảnh sản phẩm ${name(s.productId)}]` : "";
+    const product = s.productId ? ` [sản phẩm ${name(s.productId)}]` : "";
     const seconds =
       s.start !== undefined && s.end !== undefined ? ` ${(s.end - s.start).toFixed(1)}s` : "";
     const hold = s.hold ? ` [lặng ${s.hold}s sau lời]` : "";
@@ -247,7 +255,7 @@ const shotShape = z.object({
   framing: z.enum(["medium_close", "close"]).optional(),
   text: z.string().min(1).describe("Nguyên văn phần lời thoại nghe trong cảnh này"),
   visual: z.string().describe("Tiếng Anh: một khoảnh khắc cụ thể trong khung hình"),
-  product: z.string().optional().describe("Tên sản phẩm: cảnh cận dùng ảnh gốc của nó"),
+  product: z.string().optional().describe("Tên sản phẩm: cảnh cận của chính sản phẩm đó"),
   hold: z
     .number()
     .min(1)

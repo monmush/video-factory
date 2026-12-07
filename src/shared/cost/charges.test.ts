@@ -4,7 +4,7 @@ import { AUTO_MODELS } from "../models";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "../pace";
 import { builtinRecipe } from "../recipe";
 import { readShotList } from "../shot-list";
-import { answer, CTX, LINES } from "../shot-list.fixture";
+import { answer, CTX, LINES, PRODUCTS } from "../shot-list.fixture";
 import { applyLivePlan, newJob, stillToDrawAgain, type VideoJob } from "../video-job";
 import { redoneCharges, spentUsd, withRecordedCharges } from "./charges";
 import { withInUsePaid } from "./charges.fixture";
@@ -23,6 +23,7 @@ function staged(): VideoJob {
       { id: "a", name: "An", photos: 3 },
       { id: "b", name: "Ba", photos: 2 },
     ],
+    products: PRODUCTS,
     placePhotos: 3,
     pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
   });

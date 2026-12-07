@@ -160,8 +160,6 @@ export interface JobFrame {
   note?: string;
   plate?: string;
   cutout?: string;
-  noCutout?: boolean;
-  cutouts?: number;
   cutoutCostUsd?: number;
   cutoutBilled?: boolean;
   pick?: string;
@@ -546,8 +544,13 @@ export function liveSeconds(job: Pick<VideoJob, "pace">, shot: JobShot): number 
   return plannedShotSec(shot, jobPace(job));
 }
 
-export const isGenerated = (job: Pick<VideoJob, "useEnvironment">, frame: JobFrame) =>
-  job.useEnvironment && (frame.kind !== "product" || (!frame.noCutout && frame.source !== "photo"));
+export const isGenerated = (job: Pick<VideoJob, "useEnvironment">) => job.useEnvironment;
+
+export function frameProducts(job: Pick<VideoJob, "live">, frame: JobFrame): string[] {
+  if (frame.productId) return [frame.productId];
+  if (!frame.keyframe) return [];
+  return job.live?.plan.keyframes.find((k) => k.id === frame.keyframe)?.products ?? [];
+}
 
 const soundTotalSec = (job: VideoJob) =>
   job.dialogueSec !== undefined
@@ -576,7 +579,7 @@ export function withJobSounds(job: VideoJob): VideoJob {
   return { ...job, sounds, soundSource: source.id };
 }
 
-const framesToMake = (job: VideoJob) => job.frames.filter((f) => !f.file && isGenerated(job, f));
+const framesToMake = (job: VideoJob) => job.frames.filter((f) => !f.file && isGenerated(job));
 
 const previewStillToMake = (job: VideoJob) => job.frames.some((f) => !f.file);
 
@@ -1070,11 +1073,11 @@ const keyframeSourcesMade = (job: VideoJob, f: JobFrame) =>
   frameDeps(job, f).every((id) => Boolean(job.frames.find((x) => x.id === id)?.file));
 
 const drawnFromWideStill = (job: VideoJob, f: JobFrame) =>
-  f.kind !== "wide" && (isGenerated(job, f) || f.kind === "product");
+  f.kind !== "wide" && (job.useEnvironment || f.kind === "product");
 
 function wideStillReady(job: VideoJob): boolean {
   const wide = job.frames.find((f) => f.kind === "wide");
-  return !wide || Boolean(wide.file) || !isGenerated(job, wide);
+  return !wide || Boolean(wide.file) || !isGenerated(job);
 }
 
 function framesToStart(job: VideoJob): JobAction[] {

@@ -282,7 +282,7 @@ export function materialOffer(input: OfferInput): MaterialOffer | null {
   return { scene, pictures };
 }
 
-const NEVER_KEYED = new Set(["plate"]);
+const neverKeyed = (p: Picture) => p.kind === "plate" || p.products.length > 0;
 
 const samePicture = (a: Picture, b: Picture) =>
   a.id === b.id && a.kind === b.kind && a.framing === b.framing && a.description === b.description;
@@ -295,7 +295,7 @@ export function withMaterialKeys(
   return {
     ...list,
     pictures: list.pictures.map((p) => {
-      if (p.material || NEVER_KEYED.has(p.kind)) return p;
+      if (p.material || neverKeyed(p)) return p;
       const carried = basis?.pictures.find((b) => b.material && samePicture(b, p))?.material;
       return { ...p, material: carried ?? newKey() };
     }),

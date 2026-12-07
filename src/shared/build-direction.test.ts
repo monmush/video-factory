@@ -7,21 +7,27 @@ import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import {
   CLEAN_FOOTAGE,
   NO_CAPTIONS,
+  PRODUCT_FIDELITY,
+  PRODUCT_IN_THE_SCENE,
+  PRODUCT_KEPT_IN_MOTION,
+  PRODUCT_PHOTO_PEOPLE,
   STILL_BEFORE_SPEAKING,
   STILL_IDENTITY,
   STILL_NO_TEXT,
+  STILL_NO_TEXT_BUT_THE_PRODUCT,
   speakPrompt,
   stillBeforeSpeakingWith,
   withCleanFrame,
 } from "./prompt-text";
 import { builtinRecipe, type Recipe } from "./recipe";
-import { readShotList, type ShotList } from "./shot-list";
-import { answer, CTX, LINES } from "./shot-list.fixture";
+import { readShotList, rulesShotList, type ShotList } from "./shot-list";
+import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import { applyFix, canRestore, FixError, restorePrevious } from "./video-fix";
 import {
   applyLivePlan,
   frameDeps,
   frameFor,
+  frameProducts,
   newJob,
   nextActions,
   stopsForPreview,
@@ -46,6 +52,7 @@ const build = (l: ShotList, recipe: Recipe = builtinRecipe(AUTO_MODELS)) =>
     list: l,
     recipe,
     cast: CAST,
+    products: PRODUCTS,
     placePhotos: 3,
     pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
   });
@@ -113,10 +120,83 @@ describe("buildDirection", () => {
     expect(ots?.people).toBe(2);
   });
 
-  it("makes a plate with nobody in it from the master alone", () => {
-    const plate = build(list()).plan.keyframes.find((k) => k.id === "plate");
-    expect(plate?.references).toEqual(["keyframe:master"]);
-    expect(String(plate?.input.prompt)).not.toContain(STILL_IDENTITY);
+  it("draws a product from the master and the product's own photos, at its real size", () => {
+    const live = build(list());
+    const tea = live.plan.keyframes.find((k) => k.id === "tea");
+    expect(tea?.references).toEqual(["keyframe:master", "product1-1", "product1-2"]);
+    expect(tea?.products).toEqual(["p"]);
+    const prompt = String(tea?.input.prompt);
+    expect(prompt).toMatch(
+      /^Image 1 is the master scene\. Images 2-3 are the product "Trà Hoa Sen"\./,
+    );
+    for (const sentence of [PRODUCT_FIDELITY, PRODUCT_PHOTO_PEOPLE, PRODUCT_IN_THE_SCENE]) {
+      expect(prompt).toContain(sentence);
+    }
+    expect(prompt).toContain("Draw the product at its real-life size");
+    expect(prompt).not.toContain("Size of the product in this picture");
+    expect(prompt.endsWith(STILL_NO_TEXT_BUT_THE_PRODUCT)).toBe(true);
+    expect(prompt).not.toContain(STILL_IDENTITY);
+    const master = String(live.plan.keyframes[0]?.input.prompt);
+    expect(master).not.toContain(PRODUCT_FIDELITY);
+    expect(master.endsWith(STILL_NO_TEXT)).toBe(true);
+    expect(live.plan.keyframes[0]?.products).toBeUndefined();
+  });
+
+  it("judges the real size from the size note, else from the description", () => {
+    const withNote = (sizeNote: string | null, description: string) =>
+      String(
+        buildDirection({
+          list: list(),
+          recipe: builtinRecipe(AUTO_MODELS),
+          cast: CAST,
+          products: [{ id: "p", name: "Trà Hoa Sen", photos: 2, description, sizeNote }],
+          placePhotos: 3,
+          pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
+        }).plan.keyframes.find((k) => k.id === "tea")?.input.prompt,
+      );
+    expect(withNote("About as tall as an adult hand is long.", "Hộp 10 x 20 cm")).toContain(
+      "judged from the product photos and from what is known about it: About as tall as an adult hand is long.",
+    );
+    expect(withNote(null, "Hộp giấy 10 x 20 cm")).toContain(
+      "what is known about it: Hộp giấy 10 x 20 cm.",
+    );
+  });
+
+  it("asks for the size the script wants instead of the real size, never both", () => {
+    const huge = list({ motion: false }, (a) => {
+      const tea = a.pictures?.[3] as Record<string, unknown>;
+      tea.product_size = "as large as a house, filling the train window";
+    });
+    const prompt = String(build(huge).plan.keyframes.find((k) => k.id === "tea")?.input.prompt);
+    expect(prompt).toContain(
+      "Size of the product in this picture: as large as a house, filling the train window.",
+    );
+    expect(prompt).not.toContain("real-life size");
+  });
+
+  it("keeps the product's look through a moving shot that starts from its picture", () => {
+    const moving = list({ motion: true }, (a) => {
+      const s = a.shots?.[3] as Record<string, unknown>;
+      Object.assign(s, { route: "motion", motion: "A hand lifts the lid slowly." });
+      const wide = a.shots?.[1] as Record<string, unknown>;
+      Object.assign(wide, { route: "motion", motion: "Leaves sway." });
+    });
+    const routes = build(moving).plan.routes;
+    expect(String(routes[3]?.input?.prompt)).toBe(
+      `A hand lifts the lid slowly. ${PRODUCT_KEPT_IN_MOTION}`,
+    );
+    expect(String(routes[1]?.input?.prompt)).not.toContain(PRODUCT_KEPT_IN_MOTION);
+  });
+
+  it("draws a product shot without a place from the product's photos alone", () => {
+    const noPlace = { ...CTX, hasPlace: false };
+    const { list: read } = readShotList(answer(), CTX, { motion: false });
+    const shots = read.shots.shots.map((s, i) =>
+      i === 1 ? { ...s, kind: "listener" as const, characterId: "b" } : s,
+    );
+    const live = build(rulesShotList(noPlace, { ...read.shots, shots }));
+    const product = live.plan.keyframes.find((k) => k.products?.length);
+    expect(product?.references).toEqual(["product1-1", "product1-2"]);
   });
 
   it("shares capped references so everyone keeps a photo, the place giving way first", () => {
@@ -135,6 +215,7 @@ describe("buildDirection", () => {
       list: list(),
       recipe: builtinRecipe(AUTO_MODELS),
       cast,
+      products: PRODUCTS,
       placePhotos: 3,
       pace: PACE_OF_VIDEOS_MADE_BEFORE_PACES,
     }).plan.keyframes[0];
@@ -162,7 +243,7 @@ describe("buildDirection", () => {
       ["lip-sync", "an", false],
       ["still-move", "master", false],
       ["lip-sync", "ba-ots", false],
-      ["product", "plate", false],
+      ["still-move", "tea", false],
       ["lip-sync", "an", false],
     ]);
     expect(live.plan.routes[0]).toMatchObject({ input: null, motion: "nods slightly" });
@@ -235,11 +316,11 @@ describe("buildDirection", () => {
       ["kf:master", "wide"],
       ["kf:an", "character"],
       ["kf:ba-ots", "character"],
-      ["kf:plate", "product"],
+      ["kf:tea", "detail"],
     ]);
     for (const f of planned.frames.slice(1)) expect(frameDeps(planned, f)).toEqual(["kf:master"]);
     expect(frameDeps(planned, planned.frames[0] as never)).toEqual([]);
-    expect(planned.frames[3]?.productId).toBe("p");
+    expect(frameProducts(planned, planned.frames[3] as never)).toEqual(["p"]);
     expect(planned.frames.map((f) => f.people)).toEqual([2, 1, 2, undefined]);
     const voiced = {
       ...planned,
@@ -260,7 +341,7 @@ describe("buildDirection", () => {
     expect(nextActions(masterDone, new Set()).map((a) => a.kind === "frame" && a.frame)).toEqual([
       "kf:an",
       "kf:ba-ots",
-      "kf:plate",
+      "kf:tea",
     ]);
   });
 });

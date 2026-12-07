@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAX_HOLDS_SEC } from "../../shared/board";
-import { buildDirection } from "../../shared/build-direction";
+import { type BuildProduct, buildDirection } from "../../shared/build-direction";
 import { directionSlot } from "../../shared/direction";
 import type { Asset } from "../../shared/ipc";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../../shared/live-plan";
 import { type MaterialOffer, withMaterialKeys } from "../../shared/material-offer";
 import { DIRECTOR_AREAS, notesBlock } from "../../shared/notes";
+import { productPhotos } from "../../shared/product-photos";
 import { builtinRecipe } from "../../shared/recipe";
 import { restagePlan } from "../../shared/restage";
 import { directionText } from "../../shared/series-guide";
@@ -37,6 +38,7 @@ import { getWorkspace } from "../store";
 import { askText, parseJsonObject, textAiMode } from "../text-ai";
 import PROMPT from "./director-prompt.md?raw";
 import { checkAnswer } from "./live-prompt";
+import { productSizeNote } from "./product-size";
 import { shotListPrompt } from "./shot-list-prompt";
 import { stageShotList } from "./staging";
 
@@ -130,6 +132,25 @@ function restageOf(job: VideoJob, ctx: PlanContext, caps: ShotListCaps) {
   return restage;
 }
 
+async function productsToDraw(
+  list: ShotList,
+  products: Asset[],
+  sessionId: string,
+): Promise<BuildProduct[]> {
+  const shown = new Set(list.pictures.flatMap((p) => p.products));
+  const drawn: BuildProduct[] = [];
+  for (const product of products) {
+    drawn.push({
+      id: product.id,
+      name: product.name,
+      photos: productPhotos(product).length,
+      description: product.description.trim(),
+      sizeNote: shown.has(product.id) ? await productSizeNote(product, sessionId) : null,
+    });
+  }
+  return drawn;
+}
+
 export interface DirectMaterial {
   offer: MaterialOffer | null;
   newKey: () => string;
@@ -148,7 +169,7 @@ export async function directJob(
   const asset = (id: string) => ws.assets.find((a) => a.id === id);
   const castIds = castOf(job.lines);
   const cast = castIds.map((id) => asset(id)).filter((a): a is Asset => Boolean(a));
-  const products = (script?.productIds ?? [])
+  const products = (job.productIds ?? script?.productIds ?? [])
     .map((id) => asset(id))
     .filter((a): a is Asset => Boolean(a));
   const place = series?.environmentIds
@@ -184,6 +205,7 @@ export async function directJob(
         list,
         recipe,
         cast: cast.map((c) => ({ id: c.id, name: c.name, photos: c.images.length })),
+        products: await productsToDraw(list, products, job.sessionId),
         placePhotos: place.images.length,
         pace,
         ...(run ? { run } : {}),

@@ -303,12 +303,6 @@ export function readDirectorAnswer(
         `Shot ${n}: there is no place, so only speaker, listener and product shots exist.`,
       );
     }
-    const named = productId ? null : namedInRequest(String(s.visual ?? ""), productNames);
-    if (named) {
-      errors.push(
-        `Shot ${n}: only a product detail shot may show or name "${named}"; describe the scene without it.`,
-      );
-    }
     const hold = s.hold === null || s.hold === undefined ? undefined : Number(s.hold);
     const shot = { kind: kind ?? "speaker", characterId, framing, productId };
     const sound = kind && kind !== "speaker" ? cleanSoundText(s.sound) : "";

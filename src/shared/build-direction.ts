@@ -14,10 +14,16 @@ import {
   unknownPriceWarnings,
 } from "./live-plan";
 import {
+  PRODUCT_FIDELITY,
+  PRODUCT_IN_THE_SCENE,
+  PRODUCT_KEPT_IN_MOTION,
+  PRODUCT_PHOTO_PEOPLE,
+  productSizeSentence,
   STILL_BEFORE_SPEAKING,
   STILL_FORMAT,
   STILL_IDENTITY,
   STILL_NO_TEXT,
+  STILL_NO_TEXT_BUT_THE_PRODUCT,
   speakPrompt,
   stillBeforeSpeakingWith,
 } from "./prompt-text";
@@ -29,11 +35,21 @@ const OTHER_PERSON_PHOTOS = 2;
 export const MASTER_PLACE_PHOTOS = 2;
 const MASTER_PERSON_PHOTOS = 3;
 export const PHOTOS_OFFERED_PER_PERSON = 3;
+export const PRODUCT_REFERENCE_PHOTOS = 4;
+
+export interface BuildProduct {
+  id: string;
+  name: string;
+  photos: number;
+  description: string;
+  sizeNote: string | null;
+}
 
 export interface BuildInput {
   list: ShotList;
   recipe: Recipe;
   cast: { id: string; name: string; photos: number }[];
+  products: BuildProduct[];
   placePhotos: number;
   pace: number;
   run?: { model: string | null; ms: number };
@@ -115,6 +131,24 @@ export function buildDirection(input: BuildInput): LiveDirection {
       what: person.name,
     }));
   };
+  const productPhotos = (id: string): Ref[] => {
+    const at = input.products.findIndex((p) => p.id === id);
+    const product = input.products[at];
+    if (!product) return [];
+    const n = Math.min(product.photos, PRODUCT_REFERENCE_PHOTOS);
+    return Array.from({ length: n }, (_, i) => ({
+      placeholder: `product${at + 1}-${i + 1}`,
+      what: `the product "${product.name}"`,
+    }));
+  };
+  const shown = (p: Picture) =>
+    p.products.flatMap((id) => {
+      const product = input.products.find((x) => x.id === id);
+      if (product && product.photos < 1) {
+        throw new Error(`Sản phẩm “${product.name}” chưa có ảnh`);
+      }
+      return product ? [product] : [];
+    });
   const master = list.pictures.find((p) => p.kind === "master");
   const max = recipe.stills.maxReferences;
 
@@ -131,18 +165,35 @@ export function buildDirection(input: BuildInput): LiveDirection {
             ...p.people.map((id, i) =>
               photos(id, i === 0 ? MAIN_PERSON_PHOTOS : OTHER_PERSON_PHOTOS),
             ),
+            ...shown(p).map((product) => productPhotos(product.id)),
           ];
     const filled = groups.filter((g) => g.length > 0);
     if (filled.length > max) {
       throw new Error(
-        `Picture "${p.id}" needs at least ${filled.length} reference images (one for each person and its scene), but the image model takes ${max}.`,
+        `Picture "${p.id}" needs at least ${filled.length} reference images (one for each person, product and its scene), but the image model takes ${max}.`,
       );
     }
     return shareReferences(groups, max);
   };
 
+  const productSentences = (p: Picture) => {
+    const products = shown(p);
+    if (!products.length) return [];
+    return [
+      PRODUCT_FIDELITY,
+      PRODUCT_PHOTO_PEOPLE,
+      PRODUCT_IN_THE_SCENE,
+      productSizeSentence(
+        p.productSize,
+        products.map((x) => ({ name: x.name, sizeNote: x.sizeNote, description: x.description })),
+      ),
+    ];
+  };
   const picturesASpeakingShotStartsFrom = new Set(
     list.routes.flatMap((r) => (r.route === "lip-sync" && r.picture ? [r.picture] : [])),
+  );
+  const picturesShowingProducts = new Set(
+    list.pictures.filter((p) => shown(p).length).map((p) => p.id),
   );
   const schemas: Record<string, ModelSchema> = {};
   const rates: Record<string, Rate> = {};
@@ -170,7 +221,8 @@ export function buildDirection(input: BuildInput): LiveDirection {
           ? stillBeforeSpeakingWith(names.get(p.people[0] as string) ?? "The main person")
           : STILL_BEFORE_SPEAKING
         : "",
-      STILL_NO_TEXT,
+      ...productSentences(p),
+      picturesShowingProducts.has(p.id) ? STILL_NO_TEXT_BUT_THE_PRODUCT : STILL_NO_TEXT,
     ]
       .filter(Boolean)
       .join(" ");
@@ -189,15 +241,18 @@ export function buildDirection(input: BuildInput): LiveDirection {
       endpoint: recipe.stills.endpoint,
       input: body,
       why: p.people.length ? p.people.map((id) => names.get(id) ?? id).join(", ") : "",
+      ...(picturesShowingProducts.has(p.id) ? { products: shown(p).map((x) => x.id) } : {}),
       ...(p.material
         ? { material: p.material, description: p.description, peopleIds: [...p.people] }
         : {}),
     };
   });
 
-  const moving = (where: string, keyframe: string | null, prompt: string, seconds: number) => {
+  const moving = (where: string, keyframe: string | null, text: string, seconds: number) => {
     const motion = recipe.motion;
     use(motion);
+    const showsProduct = Boolean(keyframe && picturesShowingProducts.has(keyframe));
+    const prompt = [text, showsProduct ? PRODUCT_KEPT_IN_MOTION : ""].filter(Boolean).join(" ");
     const body = fitDuration(
       schemas[motion.endpoint],
       fill(motion.input, { prompt }) as Record<string, unknown>,

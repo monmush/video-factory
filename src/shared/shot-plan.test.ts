@@ -26,7 +26,7 @@ const line = (characterId: string, text: string): ScriptLine => ({
 });
 const LINES = [
   line("g", "Con đúng một trăm phần trăm, sao ai cũng cãi con?"),
-  line("o", "Ừ, con cứ nói. Ông pha ấm Bạch Trà Shan Tuyết, con uống thử đi."),
+  line("o", "Ừ, con cứ nói. Ông pha ấm Trà Hoa Sen, con uống thử đi."),
   line("g", "Ơ… ông ơi, trà tràn ra bàn rồi kìa! Ông rót gì mà rót mãi vậy?"),
   line("o", "Chén đầy rồi thì rót thêm làm sao được."),
 ];
@@ -36,7 +36,7 @@ const CTX: PlanContext = {
     { id: "g", name: "Cô gái" },
     { id: "o", name: "Ông lão" },
   ],
-  products: [{ id: "p", name: "Bạch Trà Shan Tuyết" }],
+  products: [{ id: "p", name: "Trà Hoa Sen" }],
   hasPlace: true,
 };
 
@@ -62,8 +62,8 @@ const GOOD: DirectorAnswer = {
       framing: "medium_close",
     }),
     shot("wide", 2, "Ừ, con cứ nói.", {}),
-    shot("detail", 2, "Ông pha ấm Bạch Trà Shan Tuyết, con uống thử đi.", {
-      product: "Bạch Trà Shan Tuyết",
+    shot("detail", 2, "Ông pha ấm Trà Hoa Sen, con uống thử đi.", {
+      product: "Trà Hoa Sen",
     }),
     shot("detail", 3, "Ơ… ông ơi, trà tràn ra bàn rồi kìa!", {}),
     shot("speaker", 3, "Ông rót gì mà rót mãi vậy?", { character: "Cô gái", framing: "close" }),
@@ -119,7 +119,7 @@ describe("reading the director's answer", () => {
       shots: [
         shot("wide", 1, "Con đúng một trăm phần trăm, sao ai cũng cãi con?"),
         shot("speaker", 2, "Ừ, con cứ nói. Ông pha ấm", { character: "Cô gái" }),
-        shot("speaker", 2, "Bạch Trà Shan Tuyết, con uống thử đi.", { character: "Ông lão" }),
+        shot("speaker", 2, "Trà Hoa Sen, con uống thử đi.", { character: "Ông lão" }),
         shot("speaker", 3, "Ơ… ông ơi, trà tràn ra bàn rồi kìa! Ông rót gì mà rót mãi vậy?", {
           character: "Cô gái",
         }),
@@ -138,7 +138,7 @@ describe("reading the director's answer", () => {
     const answer: DirectorAnswer = {
       shots: [
         shot("wide", 1, "Con đúng một trăm phần trăm, sao ai cũng cãi con?"),
-        shot("speaker", 2, "Ừ, con cứ nói. Ông pha ấm Bạch Trà Shan Tuyết, con uống thử đi.", {
+        shot("speaker", 2, "Ừ, con cứ nói. Ông pha ấm Trà Hoa Sen, con uống thử đi.", {
           character: "Ông lão",
         }),
         shot("speaker", 3, "Ơ… ông ơi, trà tràn ra bàn rồi kìa! Ông rót gì mà rót mãi vậy?", {
@@ -292,10 +292,10 @@ function passing(): DirectorAnswer {
   return fixed;
 }
 
-describe("products are never generated", () => {
+describe("products in the plan", () => {
   it("finds a product by its whole name only, with or without accents", () => {
-    const names = ["Bạch Trà Shan Tuyết"];
-    expect(namedProduct("A Bach Tra Shan Tuyet pouch", names)).toBe("Bạch Trà Shan Tuyết");
+    const names = ["Trà Hoa Sen"];
+    expect(namedProduct("A Tra Hoa Sen pouch", names)).toBe("Trà Hoa Sen");
     expect(namedProduct("the shan tuyết tea", names)).toBeNull();
     expect(namedProduct("a cup of green tea", ["Mountain Green Tea"])).toBeNull();
     expect(namedProduct("MOUNTAIN green tea on the shelf", ["Mountain Green Tea"])).toBe(
@@ -327,42 +327,30 @@ describe("products are never generated", () => {
     expect(readDirectorAnswer(answer, CTX).errors).toEqual([]);
   });
 
-  it("a prop or a visual outside a product detail shot that names a product fails", () => {
+  it("a prop that names a product fails: a product is never part of the fixed scene", () => {
     const answer = passing();
     answer.props = [
       { name: "teapot", where: "centre of the table" },
-      { name: "Bạch Trà Shan Tuyết tea bag", where: "beside the teapot" },
+      { name: "Trà Hoa Sen tea bag", where: "beside the teapot" },
     ];
-    (answer.shots as { visual?: string }[])[1] = {
-      ...(answer.shots?.[1] as object),
-      visual: "The two at the table, Bach Tra Shan Tuyet between them.",
-    };
-    (answer.shots as { visual?: string }[])[2] = {
-      ...(answer.shots?.[2] as object),
-      visual: "Bạch Trà Shan Tuyết on the mat beside the teapot.",
-    };
     expect(readDirectorAnswer(answer, CTX).errors).toEqual([
-      'Shot 2: only a product detail shot may show or name "Bạch Trà Shan Tuyết"; describe the scene without it.',
-      'Prop "Bạch Trà Shan Tuyết tea bag": products and their packaging are never props ("Bạch Trà Shan Tuyết").',
+      'Prop "Trà Hoa Sen tea bag": products and their packaging are never props ("Trà Hoa Sen").',
     ]);
   });
 
   it("still requests drop props and sentences that name a product, whatever the plan says", () => {
-    const names = ["Bạch Trà Shan Tuyết"];
+    const names = ["Trà Hoa Sen"];
     expect(
       productFreeProps(
         [
           { name: "teapot", where: "centre" },
-          { name: "tea bag", where: "Bach Tra Shan Tuyet, text facing the camera" },
+          { name: "tea bag", where: "Tra Hoa Sen, text facing the camera" },
         ],
         names,
       ),
     ).toEqual([{ name: "teapot", where: "centre" }]);
     expect(
-      withoutProducts(
-        "The pair sit at the table. The Bạch Trà Shan Tuyết bag stands by the pot.",
-        names,
-      ),
+      withoutProducts("The pair sit at the table. The Trà Hoa Sen bag stands by the pot.", names),
     ).toBe("The pair sit at the table.");
   });
 });

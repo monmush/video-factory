@@ -25,9 +25,6 @@ export interface RequestRecord {
   attempt?: string;
   model?: string;
   seconds?: number;
-  productId?: string;
-  photoId?: string;
-  photoFile?: string;
   failed?: boolean;
 }
 
@@ -233,21 +230,4 @@ export function reconcileJob(job: VideoJob, open: readonly RequestRecord[]): Rec
         attached,
       }
     : { job, attached };
-}
-
-export function openCutout(
-  open: readonly RequestRecord[],
-  productId: string,
-  photoId: string,
-  photoFile: string,
-): RequestRecord | undefined {
-  return latest(
-    open.filter(
-      (r) =>
-        r.purpose === "product-cutout" &&
-        r.productId === productId &&
-        r.photoId === photoId &&
-        r.photoFile === photoFile,
-    ),
-  );
 }
