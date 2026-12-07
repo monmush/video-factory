@@ -137,6 +137,19 @@ export interface ChatError {
   resetsAt?: string;
 }
 
+export type UndoSlice =
+  | { kind: "notes"; seriesId: string | null }
+  | { kind: "guide"; seriesId: string }
+  | { kind: "series-products"; seriesId: string }
+  | { kind: "product-mix"; sessionId: string }
+  | { kind: "direction"; sessionId: string; scriptId: string };
+
+export interface SliceUndo {
+  slice: UndoSlice;
+  before: unknown;
+  after: unknown;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -149,7 +162,7 @@ export interface ChatMessage {
   pending?: boolean;
   outcome?: "done" | "stopped" | "failed";
   error?: ChatError;
-  undo?: { before: Script[]; added?: string[]; undone: boolean };
+  undo?: { before: Script[]; added?: string[]; restore?: SliceUndo[]; undone: boolean };
   model?: string;
   at: string;
 }

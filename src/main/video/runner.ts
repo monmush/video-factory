@@ -135,6 +135,7 @@ import {
 } from "../../shared/shared-material";
 import type { ShotList } from "../../shared/shot-list";
 import { castOf, heldSpans, holdInserts, lineOffsets } from "../../shared/shot-plan";
+import { changedSince } from "../../shared/slice-undo";
 import { type JobSound, placeLayers, soundToSend } from "../../shared/sound";
 import type { JobSegment } from "../../shared/speech";
 import {
@@ -1194,6 +1195,41 @@ export async function assertStaged(sessionId: string, scriptIds: string[]): Prom
       throw new Error("Dàn dựng kịch bản trước khi tạo video");
     }
   }
+}
+
+export async function directionOf(
+  sessionId: string,
+  scriptId: string,
+): Promise<DirectionEntry[] | null> {
+  await ensureLoaded();
+  return jobs.get(keyOf(sessionId, scriptId))?.direction ?? null;
+}
+
+export async function restoreDirection(
+  sessionId: string,
+  scriptId: string,
+  expected: unknown,
+  before: unknown,
+): Promise<void> {
+  await ensureLoaded();
+  const key = keyOf(sessionId, scriptId);
+  const job = jobs.get(key);
+  if (!job || !videoUntouched(job)) return;
+  if (
+    changedSince(
+      { slice: { kind: "direction", sessionId, scriptId }, before, after: expected },
+      job.direction,
+    )
+  ) {
+    return;
+  }
+  stagings.get(key)?.abort();
+  await update(key, (j) => {
+    if (!videoUntouched(j)) return j;
+    const { direction: _, ...rest } = j;
+    return before ? { ...rest, direction: before as DirectionEntry[] } : rest;
+  });
+  await askToStage(sessionId, [scriptId]);
 }
 
 export async function direct(

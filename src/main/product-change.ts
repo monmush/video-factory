@@ -3,6 +3,7 @@ import * as board from "./board";
 import * as writer from "./script-writer";
 import { updateSeries } from "./store";
 import * as video from "./video/runner";
+import { assertRestorable, restoreSlices } from "./workspace-undo";
 
 export interface ProductChange {
   script: Script;
@@ -68,10 +69,14 @@ export async function undoChange(sessionId: string, scriptId: string): Promise<n
 }
 
 export async function undoTurn(sessionId: string, messageId: string): Promise<null> {
+  const message = (await board.getBoard(sessionId)).messages.find((m) => m.id === messageId);
+  const restore = message?.undo && !message.undo.undone ? (message.undo.restore ?? []) : [];
+  await assertRestorable(restore);
   const sent = await board.sentScriptIds(sessionId);
   const editable = new Set<string>();
   for (const id of sent) if (!(await video.videoStarted(sessionId, id))) editable.add(id);
   const restored = await board.undo(sessionId, messageId, editable);
   for (const id of restored) await video.followScript(sessionId, id);
+  await restoreSlices(restore);
   return null;
 }

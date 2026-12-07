@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage } from "../../shared/ipc";
+import { undoCount } from "../../shared/slice-undo";
 import * as board from "../board";
 import type { Tool, ToolHost } from "../chat/tools";
 import * as video from "../video/runner";
@@ -80,7 +81,7 @@ async function changingHost(sessionId: string, tool: Tool) {
       for (const part of m.parts ?? []) {
         if (part.type === "tool") part.status = failed ? "error" : "done";
       }
-      if (m.undo && !m.undo.before.length && !m.undo.added?.length) delete m.undo;
+      if (m.undo && !undoCount(m)) delete m.undo;
     });
     board.runningRequests.delete(messageId);
     if (touched.size) await rememberOutsideEdits(sessionId, touched);
