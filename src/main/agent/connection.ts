@@ -11,7 +11,9 @@ export const TOOLS_FILE = "tools.json";
 const CLAIM_FILE = "claim.lock";
 
 export const connectionDir = () =>
-  join(app.getPath("appData"), app.isPackaged ? "M5 Studio Agent" : "M5 Studio Agent (dev)");
+  app.isPackaged
+    ? join(app.getPath("appData"), "M5 Studio Agent")
+    : process.env.HYAN_AGENT_DIR || join(app.getPath("appData"), "M5 Studio Agent (dev)");
 
 async function privateDir() {
   const dir = connectionDir();

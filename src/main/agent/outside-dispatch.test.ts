@@ -80,6 +80,31 @@ describe("what an outside agent can reach through the registered tools", () => {
     });
   });
 
+  it("says which text is too long and by what limit", async () => {
+    const tool: OutsideEntry = {
+      name: "update_series",
+      description: "",
+      shape: { direction: z.object({ tone: z.string().max(5).optional() }) },
+      cost: "free",
+      reach: "outside",
+      async call() {
+        return { kind: "text", text: "Đã xong." };
+      },
+    };
+    const result = await callOutside([tool], {
+      name: "update_series",
+      args: { direction: { tone: "quá dài rồi" } },
+      ownTextAi: true,
+      roots: [],
+    });
+    expect(result).toMatchObject({
+      isError: true,
+      content: [
+        { text: "Tham số chưa đúng: direction.tone dài quá 5 ký tự. Xem lại mô tả của công cụ." },
+      ],
+    });
+  });
+
   it("turns an unexpected failure into one plain sentence", async () => {
     const tool: OutsideEntry = {
       name: "change_product",

@@ -9,6 +9,7 @@ import {
   guideFromText,
   missingCast,
   type SeriesGuide,
+  savedGuide,
   summaryLine,
 } from "./series-guide";
 
@@ -171,5 +172,32 @@ describe("rules the guide implies", () => {
     expect(missingCast({ ...drafted(), castMentioned: 3 }, 1)).toBe(2);
     expect(missingCast({ ...drafted(), castMentioned: 1 }, 2)).toBe(0);
     expect(missingCast(undefined, 0)).toBe(0);
+  });
+});
+
+describe("saving the series dialog over a direction that changed meanwhile", () => {
+  const onScreen = guideFromAnswer({ story: "Chuyện cũ", tone: "Vui" }).guide;
+  const asked = {
+    ...onScreen,
+    questions: [{ id: "q1", slot: "people" as const, ask: "Xưng hô?", options: [] }],
+  };
+
+  it("confirms the direction the operator had on screen", () => {
+    const saved = savedGuide(
+      onScreen,
+      { lines: { tone: "Ấm" }, confirm: true, seen: onScreen },
+      "t",
+    );
+    expect(saved.confirmedAt).toBe("t");
+    expect(saved.lines.tone?.text).toBe("Ấm");
+  });
+
+  it("keeps the operator's edit but leaves a newer direction waiting, with its questions", () => {
+    const newer = { ...asked, lines: { ...asked.lines, story: { text: "Chuyện mới" } } };
+    const saved = savedGuide(newer, { lines: { tone: "Ấm" }, confirm: true, seen: onScreen }, "t");
+    expect(saved.confirmedAt).toBeUndefined();
+    expect(saved.lines.story?.text).toBe("Chuyện mới");
+    expect(saved.lines.tone?.text).toBe("Ấm");
+    expect(saved.questions).toHaveLength(1);
   });
 });
