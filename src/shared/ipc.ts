@@ -536,6 +536,7 @@ export interface IpcContract {
   "app:open-data-dir": { args: []; result: null };
   "storage:usage": { args: []; result: StorageUsage };
   "app:problem-report": { args: []; result: { file: string } };
+  "agent:connect-claude": { args: []; result: null };
   "setup:export": { args: []; result: { file: string } };
   "setup:import": { args: []; result: ImportOutcome | null };
   "data-copy:size": { args: []; result: { files: number; bytes: number } };
@@ -789,6 +790,7 @@ export const IPC_CHANNELS = [
   "app:open-data-dir",
   "storage:usage",
   "app:problem-report",
+  "agent:connect-claude",
   "setup:export",
   "setup:import",
   "data-copy:size",

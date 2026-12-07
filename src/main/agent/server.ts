@@ -1,0 +1,170 @@
+import { randomBytes } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { app } from "electron";
+import { z } from "zod";
+import { TOOLS, type Tool } from "../chat/tools";
+import { textAiIsOwn } from "../text-ai";
+import { heldByAnotherCopy, removeConnection, writeConnection, writeToolList } from "./connection";
+import { offeredOutside, outsideError, outsideRefusal, outsideText } from "./outside-policy";
+import { OUTSIDE_TOOLS, type OutsideResult, type OutsideTool } from "./outside-tools";
+import { runFromOutside } from "./outside-turn";
+import { AGENT_PATH, refusal } from "./request-guard";
+
+const INSTRUCTIONS = `M5 Studio là ứng dụng làm hàng loạt video ngắn dọc có nhân vật nói chuyện.
+Cách sắp xếp: mỗi series có định hướng, nhân vật, sản phẩm và bối cảnh từ Thư viện. Trong series có các phiên làm việc; mỗi phiên có một bảng kịch bản đánh số #1, #2… Mỗi kịch bản được dàn dựng (chia cảnh, người xem thấy gì) rồi mới thành video.
+Bạn chuẩn bị và rà soát: đọc series và Thư viện, viết và sửa kịch bản, dàn dựng, xem khung hình, lưu ghi nhớ. Mọi thay đổi hiện ngay trong ứng dụng và người dùng hoàn tác được.
+Mọi bước tốn tiền (vẽ hình, tạo giọng, tạo video, sửa video) chỉ người dùng tự bấm trong M5 Studio. Bạn không bắt đầu được và không xác nhận được bước nào tốn tiền. Khi đã sẵn sàng, nói rõ kịch bản nào đã xong và người dùng cần bấm gì.
+Bắt đầu bằng list_series, rồi list_sessions để lấy id phiên.`;
+
+const SESSION_ARG = {
+  session: z.string().min(1).describe("id phiên làm việc (list_sessions)"),
+};
+
+const text = (value: string, isError = false): CallToolResult => ({
+  content: [{ type: "text", text: isError ? outsideError(value) : outsideText(value) }],
+  ...(isError ? { isError: true } : {}),
+});
+
+const shown = (result: OutsideResult): CallToolResult =>
+  result.kind === "text"
+    ? text(result.text)
+    : {
+        content: [
+          { type: "text", text: outsideText(result.text) },
+          { type: "image", data: result.data, mimeType: result.mimeType },
+        ],
+      };
+
+async function answer(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  try {
+    return await work();
+  } catch (error) {
+    console.warn("[agent] tool failed:", error);
+    return text(error instanceof Error ? error.message : String(error), true);
+  }
+}
+
+function refused(tool: Tool | OutsideTool): CallToolResult | null {
+  const why = outsideRefusal(tool, textAiIsOwn());
+  return why ? text(why, true) : null;
+}
+
+const annotations = (tool: { readOnly?: true }) => ({
+  readOnlyHint: tool.readOnly === true,
+  destructiveHint: false,
+  openWorldHint: false,
+});
+
+export const sessionTools = () => TOOLS.filter(offeredOutside);
+export const plainTools = () => OUTSIDE_TOOLS.filter(offeredOutside);
+
+function buildServer(): McpServer {
+  const server = new McpServer(
+    { name: "m5-studio", version: app.getVersion() },
+    { instructions: INSTRUCTIONS },
+  );
+  for (const tool of plainTools()) {
+    server.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.shape, annotations: annotations(tool) },
+      (args: Record<string, unknown>) =>
+        answer(async () => refused(tool) ?? shown(await tool.execute(args))),
+    );
+  }
+  for (const tool of sessionTools()) {
+    server.registerTool(
+      tool.name,
+      {
+        description: tool.description,
+        inputSchema: { ...SESSION_ARG, ...tool.shape },
+        annotations: annotations(tool),
+      },
+      ({ session, ...args }: Record<string, unknown>) =>
+        answer(
+          async () => refused(tool) ?? text(await runFromOutside(tool, String(session), args)),
+        ),
+    );
+  }
+  return server;
+}
+
+async function serve(req: IncomingMessage, res: ServerResponse, token: string, port: number) {
+  const refuse = refusal(
+    { method: req.method, url: req.url, headers: req.headers },
+    { port, token },
+  );
+  if (refuse) {
+    res.writeHead(refuse.status).end();
+    req.resume();
+    return;
+  }
+  if (req.method !== "POST") {
+    res.writeHead(405, { Allow: "POST" }).end();
+    req.resume();
+    return;
+  }
+  const server = buildServer();
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  res.on("close", () => {
+    void transport.close();
+    void server.close();
+  });
+  await server.connect(transport);
+  await transport.handleRequest(req, res);
+}
+
+let running: { server: Server; token: string } | null = null;
+
+async function listTools(port: number, token: string) {
+  const response = await fetch(`http://127.0.0.1:${port}${AGENT_PATH}`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  const body = (await response.json()) as { result?: { tools?: unknown[] } };
+  return body.result?.tools ?? [];
+}
+
+export async function startAgentAccess(): Promise<void> {
+  if (running) return;
+  if (heldByAnotherCopy()) {
+    console.log("[agent] another running copy holds the outside connection");
+    return;
+  }
+  const token = randomBytes(32).toString("base64url");
+  const server = createServer((req, res) => {
+    const { port } = server.address() as AddressInfo;
+    serve(req, res, token, port).catch((error) => {
+      console.warn("[agent] request failed:", error);
+      if (!res.headersSent) res.writeHead(500).end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  server.unref();
+  running = { server, token };
+  const { port } = server.address() as AddressInfo;
+  await writeConnection({ port, token, pid: process.pid });
+  await writeToolList({ instructions: INSTRUCTIONS, tools: await listTools(port, token) });
+  console.log(`[agent] outside agents can connect on port ${port}`);
+}
+
+export function stopAgentAccess() {
+  if (!running) return;
+  removeConnection(running.token);
+  running.server.close();
+  running = null;
+}

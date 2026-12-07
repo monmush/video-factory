@@ -431,6 +431,7 @@ async function runTurn(sessionId: string, user: ChatMessage, touched: Set<string
       });
     },
     request: user.text,
+    outside: false,
   };
 
   let result: Awaited<ReturnType<Runner["run"]>>;

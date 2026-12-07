@@ -4,7 +4,16 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 
 export default defineConfig({
-  main: {},
+  main: {
+    build: {
+      rolldownOptions: {
+        input: {
+          index: resolve("src/main/index.ts"),
+          "agent-bridge": resolve("src/agent-bridge/index.ts"),
+        },
+      },
+    },
+  },
   preload: {},
   renderer: {
     resolve: {

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, nativeTheme, shell } from "electron";
 import { startActivity } from "./activity";
+import { startAgentAccess, stopAgentAccess } from "./agent/server";
 import { registerIpc } from "./ipc";
 import { startLog } from "./log";
 import { clearStaging, handleMediaProtocol, registerMediaSchemeBeforeAppReady } from "./media";
@@ -145,6 +146,9 @@ function startApp() {
     void startRunner()
       .then(tidyStorageSoon)
       .catch((error) => console.error("[video] could not start", error));
+    void startAgentAccess().catch((error) =>
+      console.error("[agent] could not open the door for outside agents", error),
+    );
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -152,6 +156,7 @@ function startApp() {
   });
 
   confirmBeforeQuitting();
+  app.on("will-quit", stopAgentAccess);
 
   app.on("window-all-closed", () => {
     if (!isMac) app.quit();

@@ -14,7 +14,7 @@ import { claudeEnv, findClaude, toLimits } from "../claude-code";
 import { dataDir } from "../paths";
 import { saveClaudeLimits } from "../usage";
 import type { Runner, TurnInput, TurnResult } from "./runner";
-import { runTool, TOOLS, type ToolHost } from "./tools";
+import { CHAT_TOOLS, runTool, type ToolHost } from "./tools";
 
 const SERVER = "board";
 const toolId = (name: string) => `mcp__${SERVER}__${name}`;
@@ -110,7 +110,7 @@ export async function createClaudeRunner(options: {
   const server = createSdkMcpServer({
     name: SERVER,
     version: app.getVersion(),
-    tools: TOOLS.map((def) =>
+    tools: CHAT_TOOLS.map((def) =>
       tool(def.name, def.description, def.shape, async (args) => {
         if (!host)
           return {
@@ -134,7 +134,7 @@ export async function createClaudeRunner(options: {
       systemPrompt: options.systemPrompt,
       tools: [],
       mcpServers: { [SERVER]: server },
-      allowedTools: TOOLS.map((t) => toolId(t.name)),
+      allowedTools: CHAT_TOOLS.map((t) => toolId(t.name)),
       permissionMode: "dontAsk",
       settingSources: [],
       strictMcpConfig: true,

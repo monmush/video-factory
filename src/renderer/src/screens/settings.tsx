@@ -82,6 +82,8 @@ export function SettingsPage() {
 
           <TextAiSection />
 
+          <ClaudeDesktopSection />
+
           {notes.length > 0 && (
             <Section title="Ghi nhớ cho mọi series">
               <div className="-mx-3">
@@ -245,6 +247,26 @@ function ShareSetupSection() {
         <p className="mt-2 text-xs text-muted-foreground tabular-nums">{progressText(progress)}</p>
       )}
       {!busy && outcome && <p className="mt-2 text-xs text-muted-foreground">{outcome}</p>}
+      {error && <p className="mt-2 text-xs text-destructive-foreground">{error}</p>}
+    </Section>
+  );
+}
+
+function ClaudeDesktopSection() {
+  const [opening, setOpening] = useState(false);
+  const { error, run } = useAction();
+
+  const connect = async () => {
+    setOpening(true);
+    await run(() => api.invoke("agent:connect-claude"));
+    setOpening(false);
+  };
+
+  return (
+    <Section title="Claude Desktop">
+      <Button variant="outline" size="sm" disabled={opening} onClick={() => void connect()}>
+        Kết nối với Claude
+      </Button>
       {error && <p className="mt-2 text-xs text-destructive-foreground">{error}</p>}
     </Section>
   );

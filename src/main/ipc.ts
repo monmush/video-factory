@@ -30,6 +30,7 @@ import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record, recordDerived } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
+import { connectClaude } from "./agent/claude-bundle";
 import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./assets";
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
@@ -174,6 +175,7 @@ export function registerIpc() {
     return null;
   });
   handle("storage:usage", () => storageUsage());
+  handle("agent:connect-claude", connectClaude);
   handle("app:problem-report", async () => {
     const file = await writeProblemReport({
       dataDir: dataDir(),

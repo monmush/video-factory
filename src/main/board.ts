@@ -850,6 +850,26 @@ export async function agentCopy(
   });
 }
 
+export async function agentInsert(
+  sessionId: string,
+  written: writer.WrittenScript,
+  targetSec: number | null,
+  log: TurnLog,
+): Promise<Script> {
+  const card = newScript({
+    ...written,
+    status: "ready",
+    brief: { kind: "topic", ...(targetSec ? { targetSec } : {}) },
+  });
+  return mutateBoard(sessionId, (b) => {
+    b.scripts.push(card);
+    const undoState = turnUndo(b, log);
+    if (undoState) undoState.added = [...(undoState.added ?? []), card.id];
+    log.touched.add(card.id);
+    return structuredClone(card);
+  });
+}
+
 export type LengthSet =
   | { scriptId: string; outcome: "set" | "same"; script: Script; copied: boolean }
   | { scriptId: string; outcome: "writing" };
