@@ -35,7 +35,7 @@ import { mediaDir, writeJsonAtomic } from "./paths";
 import * as writer from "./script-writer";
 import { draftSettled } from "./series-guide";
 import { readSettings } from "./settings";
-import { getWorkspace, updateSeries } from "./store";
+import { addSeriesProducts, getWorkspace } from "./store";
 
 export type { TurnLog };
 
@@ -305,14 +305,10 @@ export async function joinSeries(
   series: Series,
   productIds: readonly (string | null | undefined)[],
 ) {
-  const missing = productIds.filter(
-    (id): id is string => Boolean(id) && !series.productIds.includes(id as string),
-  );
-  if (!missing.length) return;
-  await updateSeries({
-    id: series.id,
-    productIds: [...new Set([...series.productIds, ...missing])],
-  });
+  const named = productIds.filter((id): id is string => Boolean(id));
+  if (named.some((id) => !series.productIds.includes(id))) {
+    await addSeriesProducts(series.id, named);
+  }
 }
 
 export async function send(sessionId: string, text: string, refs: string[]): Promise<null> {
@@ -667,6 +663,16 @@ export const pin = (sessionId: string, scriptId: string, pinned: boolean) =>
     const s = b.scripts.find((x) => x.id === scriptId);
     if (s) s.pinned = pinned;
   });
+
+export async function assertUndoable(
+  sessionId: string,
+  messageId: string,
+  editable: ReadonlySet<string>,
+): Promise<void> {
+  const { session } = await findSession(sessionId);
+  const b = structuredClone(await getBoard(sessionId));
+  applyUndo(b, messageId, new Set([...lockedIds(session, b)].filter((id) => !editable.has(id))));
+}
 
 export async function undo(
   sessionId: string,

@@ -14,7 +14,7 @@ import {
   type Script,
 } from "@shared/ipc";
 import { findHash, matchScripts } from "@shared/mentions";
-import { undoCount } from "@shared/slice-undo";
+import { undoCount } from "@shared/turn-changes";
 import { canFix } from "@shared/video-fix";
 import { useMatches } from "@tanstack/react-router";
 import {

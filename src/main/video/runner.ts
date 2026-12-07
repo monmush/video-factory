@@ -59,7 +59,7 @@ import {
   unstarted,
   videoUntouched,
 } from "../../shared/edit-in-place";
-import type { Asset, Script, Series, Session, Workspace } from "../../shared/ipc";
+import type { Asset, Script, Series, Session, TurnChange, Workspace } from "../../shared/ipc";
 import { finishedVideo, plannedMotion } from "../../shared/material";
 import {
   type MishapKind,
@@ -135,7 +135,6 @@ import {
 } from "../../shared/shared-material";
 import type { ShotList } from "../../shared/shot-list";
 import { castOf, heldSpans, holdInserts, lineOffsets } from "../../shared/shot-plan";
-import { changedSince } from "../../shared/slice-undo";
 import { type JobSound, placeLayers, soundToSend } from "../../shared/sound";
 import type { JobSegment } from "../../shared/speech";
 import {
@@ -160,6 +159,7 @@ import {
 } from "../../shared/staging-status";
 import { buildAss, wordCues } from "../../shared/subtitles";
 import { jobTempo, pickedTempo } from "../../shared/tempo";
+import { fieldState } from "../../shared/turn-changes";
 import {
   type BatchNames,
   batchFolderName,
@@ -287,6 +287,7 @@ import { providerMode } from "../providers";
 import { saveFolderForBatch } from "../save-folder";
 import { shareFile } from "../share-file";
 import { afterPendingChanges, getWorkspace } from "../store";
+import { recordTurnChange } from "../turn-record";
 import { batchSettled, dockBadge, stayAwakeWhile, watchSleep } from "../unattended";
 import { logUsage, openFalRequests } from "../usage";
 import {
@@ -1205,31 +1206,31 @@ export async function directionOf(
   return jobs.get(keyOf(sessionId, scriptId))?.direction ?? null;
 }
 
-export async function restoreDirection(
-  sessionId: string,
-  scriptId: string,
-  expected: unknown,
-  before: unknown,
-): Promise<void> {
+export async function directionUndoable(
+  change: Extract<TurnChange, { kind: "direction" }>,
+): Promise<boolean> {
   await ensureLoaded();
+  const job = jobs.get(keyOf(change.sessionId, change.scriptId));
+  const state = fieldState(change, job?.direction ?? null);
+  if (state === "as-before") return true;
+  return state === "as-left" && Boolean(job) && videoUntouched(job as VideoJob);
+}
+
+export async function undoDirection(
+  change: Extract<TurnChange, { kind: "direction" }>,
+): Promise<boolean> {
+  if (!(await directionUndoable(change))) return false;
+  const { sessionId, scriptId } = change;
   const key = keyOf(sessionId, scriptId);
-  const job = jobs.get(key);
-  if (!job || !videoUntouched(job)) return;
-  if (
-    changedSince(
-      { slice: { kind: "direction", sessionId, scriptId }, before, after: expected },
-      job.direction,
-    )
-  ) {
-    return;
-  }
+  if (fieldState(change, jobs.get(key)?.direction ?? null) === "as-before") return true;
   stagings.get(key)?.abort();
   await update(key, (j) => {
     if (!videoUntouched(j)) return j;
     const { direction: _, ...rest } = j;
-    return before ? { ...rest, direction: before as DirectionEntry[] } : rest;
+    return change.before ? { ...rest, direction: change.before as DirectionEntry[] } : rest;
   });
   await askToStage(sessionId, [scriptId]);
+  return true;
 }
 
 export async function direct(
@@ -1241,17 +1242,21 @@ export async function direct(
   const key = keyOf(sessionId, scriptId);
   const current = jobs.get(key);
   if (current && !videoUntouched(current)) throw new Error("Video đã bắt đầu tạo");
+  const noteWish = (before: DirectionEntry[] | undefined, after: DirectionEntry[]) =>
+    recordTurnChange({ kind: "direction", sessionId, scriptId, before: before ?? null, after });
   if (!current) {
     const direction = setDirection(undefined, change, nowIso());
     await createJob(sessionId, scriptId, true, "idle", direction, freeToReplace);
+    noteWish(undefined, direction);
     return null;
   }
   stagings.get(key)?.abort();
-  await update(key, (job) =>
-    videoUntouched(job)
-      ? { ...job, direction: setDirection(job.direction, change, nowIso()) }
-      : job,
-  );
+  await update(key, (job) => {
+    if (!videoUntouched(job)) return job;
+    const direction = setDirection(job.direction, change, nowIso());
+    noteWish(job.direction, direction);
+    return { ...job, direction };
+  });
   return null;
 }
 

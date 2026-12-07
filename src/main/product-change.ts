@@ -1,9 +1,9 @@
 import type { Script } from "../shared/ipc";
 import * as board from "./board";
 import * as writer from "./script-writer";
-import { updateSeries } from "./store";
+import { addSeriesProducts } from "./store";
 import * as video from "./video/runner";
-import { assertRestorable, restoreSlices } from "./workspace-undo";
+import { assertUndoable, PARTLY_UNDONE, undoChanges } from "./workspace-undo";
 
 export interface ProductChange {
   script: Script;
@@ -25,7 +25,7 @@ export async function setProduct(
   if (productId && !product) throw new Error("Không tìm thấy sản phẩm");
   const series = ws.series.find((s) => s.id === session.seriesId);
   if (series && productId && !series.productIds.includes(productId)) {
-    await updateSeries({ id: series.id, productIds: [...series.productIds, productId] });
+    await addSeriesProducts(series.id, [productId]);
   }
   const sent = (await board.sentScriptIds(sessionId)).has(scriptId);
   const started = !(await video.changesInPlace(sessionId, scriptId, sent));
@@ -70,13 +70,15 @@ export async function undoChange(sessionId: string, scriptId: string): Promise<n
 
 export async function undoTurn(sessionId: string, messageId: string): Promise<null> {
   const message = (await board.getBoard(sessionId)).messages.find((m) => m.id === messageId);
-  const restore = message?.undo && !message.undo.undone ? (message.undo.restore ?? []) : [];
-  await assertRestorable(restore);
+  if (!message?.undo || message.undo.undone) return null;
+  const changes = message.undo.changes ?? [];
   const sent = await board.sentScriptIds(sessionId);
   const editable = new Set<string>();
   for (const id of sent) if (!(await video.videoStarted(sessionId, id))) editable.add(id);
+  await board.assertUndoable(sessionId, messageId, editable);
+  await assertUndoable(changes);
+  if (!(await undoChanges(changes))) throw new Error(PARTLY_UNDONE);
   const restored = await board.undo(sessionId, messageId, editable);
   for (const id of restored) await video.followScript(sessionId, id);
-  await restoreSlices(restore);
   return null;
 }

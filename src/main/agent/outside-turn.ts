@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage } from "../../shared/ipc";
-import { undoCount } from "../../shared/slice-undo";
+import { undoCount } from "../../shared/turn-changes";
 import * as board from "../board";
 import type { Tool, ToolHost } from "../chat/tools";
 import * as video from "../video/runner";

@@ -26,8 +26,11 @@ import {
   guideFromText,
   type SeriesGuide,
 } from "../shared/series-guide";
+import { guideChanges } from "../shared/turn-changes";
 import { type SavedAsset, withVoiceTexts } from "../shared/voices";
 import { dataFile, mediaDir, writeJsonAtomic } from "./paths";
+import { joinProducts, recordingNotes, recordMix } from "./recorded-edits";
+import { recordTurnChange } from "./turn-record";
 
 const FILE = "workspace.json";
 const empty = (): Workspace => ({ version: 1, series: [], sessions: [], assets: [] });
@@ -128,8 +131,23 @@ export function createSeries(input: SeriesInput): Promise<Series> {
 const currentGuide = (series: Series) => series.guide ?? guideFromText(series.guidance);
 
 function applyGuideEdit(series: Series, edit: GuideEdit) {
-  const edited = editGuide(currentGuide(series), edit);
+  const before = currentGuide(series);
+  const edited = editGuide(before, edit);
   series.guide = edit.confirm === true ? confirmGuide(edited, now()) : edited;
+  for (const change of guideChanges(series.id, before, series.guide)) recordTurnChange(change);
+}
+
+export function addSeriesProducts(seriesId: string, productIds: readonly string[]): Promise<null> {
+  return mutate((ws) => {
+    const series = ws.series.find((s) => s.id === seriesId);
+    if (!series) throw new Error(`Series not found: ${seriesId}`);
+    const known = productIds.filter((id) =>
+      ws.assets.some((a) => a.id === id && a.kind === "product"),
+    );
+    joinProducts(series, known);
+    if (known.length) series.updatedAt = now();
+    return null;
+  });
 }
 
 export function updateSeries(input: SeriesUpdate): Promise<Series> {
@@ -254,12 +272,13 @@ export function updateSession(input: {
         if (problem) throw new Error(problem);
         next.productMix = mix.map(({ productId, share }) => ({ productId, share }));
         const series = ws.series.find((s) => s.id === session.seriesId);
-        if (series) {
-          for (const { productId } of mix) {
-            if (!series.productIds.includes(productId)) series.productIds.push(productId);
-          }
-        }
+        if (series)
+          joinProducts(
+            series,
+            mix.map((m) => m.productId),
+          );
       }
+      recordMix(session, next.productMix ?? null);
       if (input.settings.subtitles === false) next.subtitles = false;
       else if (input.settings.subtitles === null) delete next.subtitles;
       if (Object.keys(next).length) session.settings = next;
@@ -355,31 +374,36 @@ export function saveNote(input: {
   replaceId?: string;
   from?: Note["from"];
 }): Promise<{ note: Note; replaced: boolean }> {
-  return mutate((ws) => {
-    const text = cleanNote(input.text);
-    if (!text) throw new Error("Ghi nhớ trống");
-    const target = noteList(ws, input.seriesId);
-    const note: Note = {
-      id: randomUUID(),
-      text,
-      area: input.area,
-      at: now(),
-      ...(input.from ? { from: input.from } : {}),
-    };
-    let moved = false;
-    if (input.replaceId && !target.get().some((n) => n.id === input.replaceId)) {
-      for (const list of allNoteLists(ws)) {
-        if (list.get().some((n) => n.id === input.replaceId)) {
-          list.set(list.get().filter((n) => n.id !== input.replaceId));
-          moved = true;
-        }
+  return mutate((ws) => recordingNotes(ws, allNoteLists, () => saveNoteIn(ws, input)));
+}
+
+function saveNoteIn(
+  ws: Workspace,
+  input: Parameters<typeof saveNote>[0],
+): { note: Note; replaced: boolean } {
+  const text = cleanNote(input.text);
+  if (!text) throw new Error("Ghi nhớ trống");
+  const target = noteList(ws, input.seriesId);
+  const note: Note = {
+    id: randomUUID(),
+    text,
+    area: input.area,
+    at: now(),
+    ...(input.from ? { from: input.from } : {}),
+  };
+  let moved = false;
+  if (input.replaceId && !target.get().some((n) => n.id === input.replaceId)) {
+    for (const list of allNoteLists(ws)) {
+      if (list.get().some((n) => n.id === input.replaceId)) {
+        list.set(list.get().filter((n) => n.id !== input.replaceId));
+        moved = true;
       }
     }
-    const { list, replaced } = putNote(target.get(), note, input.replaceId);
-    target.set(list);
-    const saved = list.find((n) => n.text === text) ?? note;
-    return { note: saved, replaced: replaced || moved };
-  });
+  }
+  const { list, replaced } = putNote(target.get(), note, input.replaceId);
+  target.set(list);
+  const saved = list.find((n) => n.text === text) ?? note;
+  return { note: saved, replaced: replaced || moved };
 }
 
 function allNoteLists(ws: Workspace) {
@@ -400,10 +424,12 @@ export function updateNote(id: string, text: string): Promise<null> {
 }
 
 export function removeNote(id: string): Promise<null> {
-  return mutate((ws) => {
-    for (const list of allNoteLists(ws)) {
-      if (list.get().some((n) => n.id === id)) list.set(list.get().filter((n) => n.id !== id));
-    }
-    return null;
-  });
+  return mutate((ws) =>
+    recordingNotes(ws, allNoteLists, () => {
+      for (const list of allNoteLists(ws)) {
+        if (list.get().some((n) => n.id === id)) list.set(list.get().filter((n) => n.id !== id));
+      }
+      return null;
+    }),
+  );
 }

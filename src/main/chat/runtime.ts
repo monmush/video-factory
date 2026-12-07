@@ -13,7 +13,7 @@ import {
   resolveChoice,
 } from "../../shared/ipc";
 import { NOTE_AREAS } from "../../shared/notes";
-import { undoCount } from "../../shared/slice-undo";
+import { undoCount } from "../../shared/turn-changes";
 import { record } from "../activity";
 import * as board from "../board";
 import * as writer from "../script-writer";

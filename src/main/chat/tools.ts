@@ -6,7 +6,7 @@ import { spentUsd } from "../../shared/cost/charges";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
 import { formatCost } from "../../shared/credits";
 import { directionAt } from "../../shared/direction";
-import type { Asset, ChatPart, Script, UndoSlice } from "../../shared/ipc";
+import type { Asset, ChatPart, Script } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
 import { MAX_NOTES, NOTE_AREAS, type Note } from "../../shared/notes";
 import {
@@ -83,7 +83,6 @@ interface ToolDef<S extends z.ZodRawShape> {
   reach?: ToolReach;
   readOnly?: true;
   destructive?: true;
-  touches?: (args: z.infer<z.ZodObject<S>>, host: ToolHost) => Promise<UndoSlice[]>;
   run(args: z.infer<z.ZodObject<S>>, host: ToolHost): Promise<string>;
 }
 
@@ -112,10 +111,8 @@ const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
     const parsed = z.object(def.shape).safeParse(args ?? {});
     if (!parsed.success) throw new Error(parsed.error.message);
     if (def.readOnly) return def.run(parsed.data, host);
-    const run = () => def.run(parsed.data, host);
-    const { touches } = def;
-    return sessionChanges(host.sessionId, async () =>
-      touches ? withUndo(host.sessionId, host.log, await touches(parsed.data, host), run) : run(),
+    return sessionChanges(host.sessionId, () =>
+      withUndo(host.sessionId, host.log, () => def.run(parsed.data, host)),
     );
   },
 });
@@ -379,21 +376,6 @@ const lineShape = z.object({
   speaker: z.string().describe("@handle của nhân vật"),
   text: z.string().min(1),
 });
-
-const seriesProducts = async (_args: unknown, host: ToolHost): Promise<UndoSlice[]> => [
-  { kind: "series-products", seriesId: (await seriesOf(host.sessionId)).series.id },
-];
-
-async function noteListsWith(seriesId: string, noteId?: string): Promise<UndoSlice[]> {
-  const ws = await getWorkspace();
-  const holding = ws.series.filter((s) => noteId && s.notes?.some((n) => n.id === noteId));
-  return [
-    { kind: "notes", seriesId: null },
-    ...[...new Set([seriesId, ...holding.map((s) => s.id)])].map(
-      (id): UndoSlice => ({ kind: "notes", seriesId: id }),
-    ),
-  ];
-}
 
 async function seriesOf(sessionId: string) {
   const { ws, session } = await board.findSession(sessionId);
@@ -670,7 +652,6 @@ export const TOOLS = [
     },
     pending: "Thêm kịch bản",
     cost: "free",
-    touches: seriesProducts,
     reach: "outside",
     async run({ title, hook, lines, product, staging, seconds: targetSec }, host) {
       const { ws, series } = await seriesOf(host.sessionId);
@@ -775,7 +756,6 @@ export const TOOLS = [
     },
     pending: "Lập đề tài",
     cost: "own-ai",
-    touches: seriesProducts,
     reach: "chat-and-outside",
     async run({ topics, direction, target_seconds }, host) {
       const { ws, series } = await seriesOf(host.sessionId);
@@ -882,7 +862,6 @@ export const TOOLS = [
     },
     pending: "Đặt tỉ lệ sản phẩm",
     cost: "free",
-    touches: async (_args, host) => [{ kind: "product-mix", sessionId: host.sessionId }],
     destructive: true,
     reach: "chat-and-outside",
     async run({ products }, host) {
@@ -922,7 +901,6 @@ export const TOOLS = [
     },
     pending: "Đổi sản phẩm",
     cost: "own-ai",
-    touches: seriesProducts,
     destructive: true,
     reach: "chat-and-outside",
     async run({ assignments }, host) {
@@ -1042,11 +1020,6 @@ export const TOOLS = [
     },
     pending: "Lưu ý dàn dựng",
     cost: "own-ai",
-    touches: async ({ number }, host) => {
-      const { scripts } = await pick(host.sessionId, [number]);
-      const scriptId = (scripts[0] as Script).id;
-      return [{ kind: "direction", sessionId: host.sessionId, scriptId }];
-    },
     destructive: true,
     reach: "chat-and-outside",
     async run({ number, shot, want }, host) {
@@ -1236,8 +1209,6 @@ export const TOOLS = [
     },
     pending: "Ghi nhớ",
     cost: "free",
-    touches: async ({ replace_id }, host) =>
-      noteListsWith((await seriesOf(host.sessionId)).series.id, replace_id),
     destructive: true,
     reach: "chat-and-outside",
     async run({ text, area, scope, replace_id, script, words }, host) {
@@ -1274,9 +1245,6 @@ export const TOOLS = [
     },
     pending: "Lưu vào series",
     cost: "free",
-    touches: async (_args, host) => [
-      { kind: "guide", seriesId: (await seriesOf(host.sessionId)).series.id },
-    ],
     destructive: true,
     reach: "chat-and-outside",
     async run({ slot, text, product, target_seconds }, host) {
@@ -1307,7 +1275,6 @@ ${directionText(saved) || "(Chưa có định hướng.)"}`;
     shape: { id: z.string().min(1) },
     pending: "Bỏ ghi nhớ",
     cost: "free",
-    touches: async ({ id }, host) => noteListsWith((await seriesOf(host.sessionId)).series.id, id),
     destructive: true,
     reach: "chat-and-outside",
     async run({ id }, host) {
