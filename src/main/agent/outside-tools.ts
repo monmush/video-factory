@@ -41,6 +41,7 @@ import { childPathOrNull } from "../safe-path";
 import { saveNewSeries, saveSeriesChange, startSession } from "../series-actions";
 import { getWorkspace } from "../store";
 import * as video from "../video/runner";
+import { findOne, matches } from "./lookup";
 import type { ToolTerms } from "./outside-policy";
 import { withItems } from "./series-items";
 
@@ -92,20 +93,39 @@ const KIND_ARG = { character: "character", product: "product", place: "environme
 const PICTURE_LONG_SIDE = 1024;
 const PICTURE_QUALITY = 80;
 
-const key = (s: string) => s.replace(/^@/, "").replace(/\s+/g, " ").trim().toLowerCase();
+const seriesWords = {
+  notFound: (ref: string) => `Không có series "${ref}". Dùng list_series để xem các series.`,
+  several: (ref: string, list: string) =>
+    `Có nhiều series khớp "${ref}": ${list}. Dùng id của series cần dùng.`,
+  line: (s: { id: string; name: string }) => `${s.name} (id ${s.id})`,
+};
 
-function seriesArg(ws: Workspace, ref: string): Series {
-  const series = ws.series.find((s) => s.id === ref || key(s.name) === key(ref));
-  if (!series) throw new Error(`Không có series "${ref}". Dùng list_series để xem các series.`);
-  return series;
+const assetWords = {
+  notFound: (ref: string) => `Thư viện không có "${ref}". Dùng list_library để xem.`,
+  several: (ref: string, list: string) =>
+    `Có nhiều mục Thư viện khớp "${ref}": ${list}. Dùng id hoặc @handle của mục cần dùng.`,
+  line: (a: { id: string; name: string; handle?: string }) =>
+    `${a.name} (@${a.handle}, id ${a.id})`,
+};
+
+function seriesArg(ws: Readonly<Workspace>, ref: string): Series {
+  return findOne(ws.series, ref, seriesWords);
 }
 
-function assetArg(ws: Workspace, ref: string): Asset {
-  const asset = ws.assets.find(
-    (a) => a.id === ref || key(a.handle) === key(ref) || key(a.name) === key(ref),
-  );
-  if (!asset) throw new Error(`Thư viện không có "${ref}". Dùng list_library để xem.`);
-  return asset;
+function assetArg(ws: Readonly<Workspace>, ref: string, kind?: AssetKind): Asset {
+  const ofKind = kind ? ws.assets.filter((a) => a.kind === kind) : ws.assets;
+  if (kind && !matches(ofKind, ref).length) {
+    const [elsewhere, ...more] = matches(
+      ws.assets.filter((a) => a.kind !== kind),
+      ref,
+    );
+    if (elsewhere && !more.length) {
+      throw new Error(
+        `${elsewhere.name} là ${KIND_NAME[elsewhere.kind]}, không phải ${KIND_NAME[kind]}.`,
+      );
+    }
+  }
+  return findOne(ofKind, ref, assetWords);
 }
 
 const SUMMARY_LENGTH = 160;
@@ -144,18 +164,28 @@ const TARGET_SECONDS_ARG = z
   .max(180)
   .describe("Độ dài mặc định của video (giây)");
 
-const NAME_ARG = z.string().trim().min(1).max(200);
+const NAME_ARG = z.string().trim().min(1);
 
 const ITEMS_ARG = (what: string) =>
-  z.array(z.string().min(1)).max(20).describe(`${what}: id, @handle hoặc tên từ list_library`);
+  z.array(z.string().min(1)).describe(`${what}: id, @handle hoặc tên từ list_library`);
 
-function libraryItems(ws: Workspace, refs: readonly string[], kind?: AssetKind): Asset[] {
+async function refusePlaceChangeWhileMaking(series: Readonly<Series>) {
+  if (await video.seriesInProduction(series.id)) {
+    throw new Error(
+      `Series ${series.name} đang có video làm dở, nên chưa đổi bối cảnh từ ngoài được. Hỏi người dùng: họ đổi ở Sửa series khi video xong, hoặc tự đổi ngay nếu chấp nhận khung hình sau dùng bối cảnh mới.`,
+    );
+  }
+}
+
+const afterChange = (placesChanged: boolean) =>
+  placesChanged
+    ? "Video đã xong, kịch bản và dàn dựng đã có không đổi. Video đã dàn dựng mà chưa tạo sẽ vẽ khung hình ở bối cảnh mới."
+    : "Video đã xong, kịch bản và dàn dựng đã có không đổi. Video tạo sau theo series mới.";
+
+function libraryItems(ws: Readonly<Workspace>, refs: readonly string[], kind?: AssetKind): Asset[] {
   const found = new Map<string, Asset>();
   for (const ref of refs) {
-    const asset = assetArg(ws, ref);
-    if (kind && asset.kind !== kind) {
-      throw new Error(`${asset.name} là ${KIND_NAME[asset.kind]}, không phải ${KIND_NAME[kind]}.`);
-    }
+    const asset = assetArg(ws, ref, kind);
     found.set(asset.id, asset);
   }
   return [...found.values()];
@@ -180,7 +210,8 @@ function guideEdit(
 const guideOf = (series: Series) => series.guide ?? guideFromText(series.guidance);
 
 const namesOf = (ws: Workspace, ids: readonly string[]) =>
-  ids.map((id) => ws.assets.find((a) => a.id === id)?.name ?? "?").join(", ") || "(không có)";
+  ids.map((id) => `${ws.assets.find((a) => a.id === id)?.name ?? "?"} (id ${id})`).join(", ") ||
+  "(không có)";
 
 function directionLines(series: Series): string {
   if (!series.guide) return series.guidance.trim() || "(chưa có)";
@@ -212,7 +243,7 @@ function leftInApp(ws: Workspace, series: Series): string[] {
 async function seriesText(seriesId: string): Promise<string> {
   const ws = await getWorkspace();
   const series = seriesArg(ws, seriesId);
-  const pick = (ids: string[]) => ws.assets.filter((a) => ids.includes(a.id));
+  const pick = (ids: string[]) => ids.flatMap((id) => ws.assets.find((a) => a.id === id) ?? []);
   const characters = pick(series.characterIds).map(
     (a) => `${assetLine(a)}${a.voice ? `\n  Giọng: ${a.voice}` : ""}`,
   );
@@ -354,7 +385,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
     description:
       "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ những gì đã có trong Thư viện (list_library); không tạo được mục Thư viện mới. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Trả về series như read_series, kèm việc còn lại cho người dùng.",
     shape: {
-      name: NAME_ARG.describe("Tên series"),
+      name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
       direction: DIRECTION.optional(),
       product_mention: PRODUCT_MENTION_ARG.optional(),
       target_seconds: TARGET_SECONDS_ARG.optional(),
@@ -373,17 +404,18 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
     },
     changes: "adds",
     async run(args) {
-      const ws = await getWorkspace();
-      const ids = (refs: string[] | undefined, kind: AssetKind) =>
-        libraryItems(ws, refs ?? [], kind).map((a) => a.id);
       const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
       const series = await saveNewSeries(
-        {
-          name: args.name,
-          guidance: "",
-          characterIds: ids(args.characters, "character"),
-          productIds: ids(args.products, "product"),
-          environmentIds: ids(args.places, "environment"),
+        (ws) => {
+          const ids = (refs: string[] | undefined, kind: AssetKind) =>
+            libraryItems(ws, refs ?? [], kind).map((a) => a.id);
+          return {
+            name: args.name ?? "",
+            guidance: "",
+            characterIds: ids(args.characters, "character"),
+            productIds: ids(args.products, "product"),
+            environmentIds: ids(args.places, "environment"),
+          };
         },
         {
           edit: edit ?? {},
@@ -397,7 +429,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "update_series",
     description:
-      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Kịch bản và video đã có không đổi; chỉ cái làm sau theo. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
+      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
     shape: {
       series: z.string().min(1).describe("id hoặc tên series"),
       name: NAME_ARG.optional().describe("Tên mới"),
@@ -409,28 +441,35 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
     },
     changes: "replaces",
     async run(args) {
-      const ws = await getWorkspace();
-      const target = seriesArg(ws, args.series);
-      const add = libraryItems(ws, args.add ?? []);
-      const remove = libraryItems(ws, args.remove ?? []);
-      const both = add.find((a) => remove.some((r) => r.id === a.id));
-      if (both) throw new Error(`${both.name} vừa thêm vừa bỏ.`);
+      const target = seriesArg(await getWorkspace(), args.series);
       const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
-      if (!args.name && !edit && !add.length && !remove.length) {
-        throw new Error("Chưa có gì để sửa.");
-      }
-      let before: Series | null = null;
-      const saved = await saveSeriesChange(target.id, (current) => {
-        before = current;
+      const touchesItems = Boolean(args.add?.length || args.remove?.length);
+      if (!args.name && !edit && !touchesItems) throw new Error("Chưa có gì để sửa.");
+      const seen: { before?: Series } = {};
+      const saved = await saveSeriesChange(target.id, async (current, ws) => {
+        seen.before = current;
+        const add = libraryItems(ws, args.add ?? []);
+        const remove = libraryItems(ws, args.remove ?? []);
+        const both = add.find((a) => remove.some((r) => r.id === a.id));
+        if (both) throw new Error(`${both.name} vừa thêm vừa bỏ.`);
+        const items = withItems(current, add, remove);
+        const places = items.environmentIds;
+        if (places && places.join() !== current.environmentIds.join()) {
+          await refusePlaceChangeWhileMaking(current);
+        }
         return {
           ...(args.name ? { name: args.name } : {}),
           ...(edit ? { guide: edit } : {}),
-          ...withItems(current, add, remove),
+          ...items,
         };
       });
+      const { before } = seen;
       const changed = before ? changeLines(await getWorkspace(), before, saved) : [];
-      if (!changed.length) return `Series ${saved.name} đã đúng như vậy, không có gì đổi.`;
-      return `Đã sửa series ${saved.name}. Kịch bản và video đã có không đổi. Người dùng đổi lại được ở Sửa series.\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
+      if (!before || !changed.length) {
+        return `Series ${saved.name} đã đúng như vậy, không có gì đổi.`;
+      }
+      const placesChanged = before.environmentIds.join() !== saved.environmentIds.join();
+      return `Đã sửa series ${saved.name}. Người dùng đổi lại được ở Sửa series.\n${afterChange(placesChanged)}\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
     },
   }),
 
@@ -440,7 +479,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       "Tạo phiên làm việc mới, trống, trong một series. Sau đó thêm kịch bản bằng add_script hoặc add_scripts với session là id trả về.",
     shape: {
       series: z.string().min(1).describe("id hoặc tên series"),
-      name: NAME_ARG.optional().describe("Tên phiên; bỏ trống thì đặt theo ngày"),
+      name: z.string().optional().describe("Tên phiên; bỏ trống thì đặt theo ngày"),
     },
     changes: "adds",
     async run(args) {

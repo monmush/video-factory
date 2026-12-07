@@ -43,6 +43,7 @@ export interface GuideEdit {
   productMention?: ProductMention;
   targetSec?: number;
   confirm?: boolean;
+  seen?: SeriesGuide;
 }
 
 export const GUIDE_SLOT_LABEL: Record<GuideSlot, string> = {
@@ -260,6 +261,21 @@ export function confirmGuide(guide: SeriesGuide, now: string): SeriesGuide {
     ...rest
   } = guide;
   return { ...rest, lines, confirmedAt: now };
+}
+
+const directionShown = (guide: SeriesGuide) =>
+  JSON.stringify({
+    lines: GUIDE_SLOTS.map((slot) => guide.lines[slot]?.text ?? ""),
+    productMention: guide.productMention,
+    targetSec: guide.targetSec,
+    castMentioned: guide.castMentioned ?? 0,
+    questions: (guide.questions ?? []).map((q) => [q.id, q.ask]),
+  });
+
+export function savedGuide(before: SeriesGuide, edit: GuideEdit, now: string): SeriesGuide {
+  const edited = editGuide(before, edit);
+  const sawThis = !edit.seen || directionShown(edit.seen) === directionShown(before);
+  return edit.confirm === true && sawThis ? confirmGuide(edited, now) : edited;
 }
 
 export function answerQuestion(

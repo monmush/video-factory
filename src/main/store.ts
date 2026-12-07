@@ -20,11 +20,11 @@ import { mixProblem, type ProductMix } from "../shared/product-mix";
 import { withoutOldSeriesFields } from "../shared/saved-series";
 import {
   answerQuestion,
-  confirmGuide,
   editGuide,
   type GuideEdit,
   guideFromText,
   type SeriesGuide,
+  savedGuide,
 } from "../shared/series-guide";
 import { guideChanges } from "../shared/turn-changes";
 import { type SavedAsset, withVoiceTexts } from "../shared/voices";
@@ -117,8 +117,12 @@ function directionGuide(direction: NewSeriesDirection): SeriesGuide {
   return direction.castMentioned ? { ...guide, castMentioned: direction.castMentioned } : guide;
 }
 
-export function createSeries(input: SeriesInput, direction?: NewSeriesDirection): Promise<Series> {
+export function createSeries(
+  given: SeriesInput | ((ws: Readonly<Workspace>) => SeriesInput),
+  direction?: NewSeriesDirection,
+): Promise<Series> {
   return mutate(async (ws) => {
+    const input = typeof given === "function" ? given(ws) : given;
     const guidance = input.guidance.trim();
     const series: Series = {
       id: randomUUID(),
@@ -143,8 +147,7 @@ const currentGuide = (series: Series) => series.guide ?? guideFromText(series.gu
 
 function applyGuideEdit(series: Series, edit: GuideEdit) {
   const before = currentGuide(series);
-  const edited = editGuide(before, edit);
-  series.guide = edit.confirm === true ? confirmGuide(edited, now()) : edited;
+  series.guide = savedGuide(before, edit, now());
   for (const change of guideChanges(series.id, before, series.guide)) recordTurnChange(change);
 }
 
@@ -169,12 +172,15 @@ export function updateSeries({ id, ...change }: Omit<SeriesUpdate, "bookends">):
 
 export function changeSeries(
   id: string,
-  derive: (current: Readonly<Series>, ws: Readonly<Workspace>) => SeriesChange,
+  derive: (
+    current: Readonly<Series>,
+    ws: Readonly<Workspace>,
+  ) => SeriesChange | Promise<SeriesChange>,
 ): Promise<Series> {
-  return mutate((ws) => {
+  return mutate(async (ws) => {
     const series = ws.series.find((s) => s.id === id);
     if (!series) throw new Error(`Series not found: ${id}`);
-    const input = derive(structuredClone(series), ws);
+    const input = await derive(structuredClone(series), ws);
     if (input.name !== undefined) series.name = input.name.trim() || series.name;
     if (input.guidance !== undefined) series.guidance = input.guidance.trim();
     if (input.guide) applyGuideEdit(series, input.guide);

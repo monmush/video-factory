@@ -748,6 +748,9 @@ function withoutOldModelFields(job: SavedJob): VideoJob {
 const startedToPay = (job: Pick<VideoJob, "status" | "dialogue" | "charges">) =>
   job.status !== "idle" || Boolean(job.dialogue) || Boolean(job.charges?.length);
 
+export const inProduction = (job: Pick<VideoJob, "status" | "dialogue" | "charges" | "recut">) =>
+  (job.status !== "done" && startedToPay(job)) || Boolean(job.recut);
+
 function nativeJob(job: SavedJob): VideoJob {
   const video = LEVELS_THAT_SPOKE_WITH_MINIMAX.includes(job.level ?? "")
     ? "minimax-h3-max"

@@ -484,6 +484,7 @@ function EditSeriesForm({ series, onDone }: { series: Series; onDone: () => void
           ...(productMention !== startGuide.productMention ? { productMention } : {}),
           ...(targetSec !== startGuide.targetSec ? { targetSec } : {}),
           confirm: true,
+          seen: startGuide,
         },
         ...changedAssets(start.assets, assets),
         ...(sameModels(start.models, models) ? {} : { models }),

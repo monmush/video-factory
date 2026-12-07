@@ -187,6 +187,7 @@ import {
   frameModelId,
   frameProducts,
   holdsSec,
+  inProduction,
   type JobAction,
   type JobFrame,
   type JobShot,
@@ -506,6 +507,11 @@ const atWork = (key: string, job: VideoJob) =>
 export async function makingVideosIn(sessionId: string): Promise<boolean> {
   await ensureLoaded();
   return [...jobs].some(([key, job]) => job.sessionId === sessionId && atWork(key, job));
+}
+
+export async function seriesInProduction(seriesId: string): Promise<boolean> {
+  await ensureLoaded();
+  return [...jobs.values()].some((job) => job.seriesId === seriesId && inProduction(job));
 }
 
 export const makingVideosInSeries = (seriesId: string) =>

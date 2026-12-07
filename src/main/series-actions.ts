@@ -1,5 +1,5 @@
 import type { ActivityEvent } from "../shared/activity";
-import type { Series, SeriesInput, Session } from "../shared/ipc";
+import type { Series, Session } from "../shared/ipc";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { record, recordDerived } from "./activity";
 import * as chat from "./chat/runtime";
@@ -28,7 +28,7 @@ const seriesSaved = (series: Series, created: boolean): ActivityEvent => ({
 });
 
 export async function saveNewSeries(
-  input: SeriesInput,
+  input: Parameters<typeof createSeries>[0],
   direction?: NewSeriesDirection,
 ): Promise<Series> {
   const series = await createSeries(input, direction);
@@ -44,8 +44,8 @@ export async function saveSeriesChange(
   derive: Parameters<typeof changeSeries>[1],
 ): Promise<Series> {
   let asked: SeriesChange = {};
-  const series = await changeSeries(id, (current, ws) => {
-    asked = derive(current, ws);
+  const series = await changeSeries(id, async (current, ws) => {
+    asked = await derive(current, ws);
     return asked;
   });
   recordDerived(() => [seriesSaved(series, false)]);
