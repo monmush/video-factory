@@ -55,6 +55,7 @@ import { setProduct } from "../product-change";
 import * as writer from "../script-writer";
 import { getWorkspace, removeNote, saveNote, updateSeries, updateSession } from "../store";
 import * as video from "../video/runner";
+import { oneAtATime } from "./one-at-a-time";
 
 export interface ToolHost {
   sessionId: string;
@@ -94,6 +95,8 @@ export interface Tool extends ToolTerms {
   execute(args: unknown, host: ToolHost): Promise<string>;
 }
 
+const sessionChanges = oneAtATime();
+
 const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   name: def.name,
   description: def.description,
@@ -106,7 +109,8 @@ const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   async execute(args, host) {
     const parsed = z.object(def.shape).safeParse(args ?? {});
     if (!parsed.success) throw new Error(parsed.error.message);
-    return def.run(parsed.data, host);
+    if (def.readOnly) return def.run(parsed.data, host);
+    return sessionChanges(host.sessionId, () => def.run(parsed.data, host));
   },
 });
 
