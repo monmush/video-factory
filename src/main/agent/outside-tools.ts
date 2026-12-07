@@ -108,6 +108,11 @@ function assetArg(ws: Workspace, ref: string): Asset {
   return asset;
 }
 
+const SUMMARY_LENGTH = 160;
+
+const shortLine = (text: string) =>
+  text.length <= SUMMARY_LENGTH ? text : `${text.slice(0, SUMMARY_LENGTH).replace(/\s+\S*$/, "")}…`;
+
 const assetLine = (a: Asset) => `- ${a.name} (@${a.handle}, id ${a.id})`;
 
 const SLOT_TEXT = z.string().max(GUIDE_LINE_MAX);
@@ -189,7 +194,7 @@ function directionLines(series: Series): string {
 function leftInApp(ws: Workspace, series: Series): string[] {
   const left: string[] = [];
   if (series.guide && !series.guide.confirmedAt) {
-    left.push("Người dùng xem định hướng trên trang series rồi bấm “Đúng rồi”.");
+    left.push("Người dùng xem định hướng trên trang series rồi bấm “Xác nhận”.");
   }
   const missing = missingCast(series.guide, series.characterIds.length);
   if (missing) {
@@ -329,7 +334,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       return ws.series
         .map((s) => {
           const sessions = ws.sessions.filter((x) => x.seriesId === s.id && !x.archivedAt).length;
-          const direction = summaryLine(s);
+          const direction = shortLine(summaryLine(s));
           return `- ${s.name} (id ${s.id}): ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
         })
         .join("\n");
