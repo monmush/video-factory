@@ -12,13 +12,20 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { app } from "electron";
 import { z } from "zod";
+import { listenerIsApp, nonceOf, proofFor } from "../../agent-bridge/proof";
 import { TOOLS, type Tool } from "../chat/tools";
 import { textAiIsOwn } from "../text-ai";
-import { heldByAnotherCopy, removeConnection, writeConnection, writeToolList } from "./connection";
+import {
+  readConnection,
+  removeConnection,
+  withFolderClaim,
+  writeConnection,
+  writeToolList,
+} from "./connection";
 import { offeredOutside, outsideError, outsideRefusal, outsideText } from "./outside-policy";
 import { OUTSIDE_TOOLS, type OutsideResult, type OutsideTool } from "./outside-tools";
 import { runFromOutside } from "./outside-turn";
-import { AGENT_PATH, refusal } from "./request-guard";
+import { AGENT_PATH, isHello, refusal } from "./request-guard";
 
 const INSTRUCTIONS = `M5 Studio là ứng dụng làm hàng loạt video ngắn dọc có nhân vật nói chuyện.
 Cách sắp xếp: mỗi series có định hướng, nhân vật, sản phẩm và bối cảnh từ Thư viện. Trong series có các phiên làm việc; mỗi phiên có một bảng kịch bản đánh số #1, #2… Mỗi kịch bản được dàn dựng (chia cảnh, người xem thấy gì) rồi mới thành video.
@@ -108,6 +115,13 @@ async function serve(req: IncomingMessage, res: ServerResponse, token: string, p
     req.resume();
     return;
   }
+  if (isHello({ method: req.method, url: req.url, headers: req.headers })) {
+    res
+      .writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify({ proof: proofFor(token, nonceOf(req.url) ?? "") }));
+    req.resume();
+    return;
+  }
   if (req.method !== "POST") {
     res.writeHead(405, { Allow: "POST" }).end();
     req.resume();
@@ -164,12 +178,7 @@ function listTools(port: number, token: string): Promise<unknown[]> {
   });
 }
 
-export async function startAgentAccess(): Promise<void> {
-  if (running) return;
-  if (heldByAnotherCopy()) {
-    console.log("[agent] another running copy holds the outside connection");
-    return;
-  }
+async function openDoor(): Promise<{ port: number; token: string }> {
   const token = randomBytes(32).toString("base64url");
   const server = createServer((req, res) => {
     const { port } = server.address() as AddressInfo;
@@ -185,9 +194,29 @@ export async function startAgentAccess(): Promise<void> {
   server.unref();
   running = { server, token };
   const { port } = server.address() as AddressInfo;
-  await writeConnection({ port, token, pid: process.pid });
-  await writeToolList({ instructions: INSTRUCTIONS, tools: await listTools(port, token) });
-  console.log(`[agent] outside agents can connect on port ${port}`);
+  return { port, token };
+}
+
+async function claimDoor(): Promise<{ port: number; token: string } | null> {
+  const held = readConnection();
+  if (held && (await listenerIsApp(held))) return null;
+  const door = await openDoor();
+  await writeConnection(door);
+  return door;
+}
+
+export async function startAgentAccess(): Promise<void> {
+  if (running) return;
+  const door = await withFolderClaim(claimDoor);
+  if (!door) {
+    console.log("[agent] another running copy holds the outside connection");
+    return;
+  }
+  await writeToolList({
+    instructions: INSTRUCTIONS,
+    tools: await listTools(door.port, door.token),
+  });
+  console.log(`[agent] outside agents can connect on port ${door.port}`);
 }
 
 export function stopAgentAccess() {

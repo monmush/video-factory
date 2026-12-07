@@ -2,43 +2,57 @@ import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { type JsonRpcRequest, offlineReply, type SavedToolList } from "./offline";
-
-interface Connection {
-  port: number;
-  token: string;
-}
-
-type Message = Partial<JsonRpcRequest> & { result?: unknown; error?: unknown };
+import {
+  answers,
+  asMessage,
+  isRequest,
+  type JsonRpcRequest,
+  lostReply,
+  type Message,
+  offlineReply,
+  type SavedToolList,
+  unansweredReply,
+} from "./offline";
+import { type Door, isDoor, listenerIsApp } from "./proof";
 
 const folder = process.argv[2] ?? "";
 
 let protocolVersion: string | null = null;
 let wasOffline = false;
 
-const readJson = <T>(name: string): T | null => {
+const readJson = (name: string): unknown => {
   try {
-    return JSON.parse(readFileSync(join(folder, name), "utf8")) as T;
+    return JSON.parse(readFileSync(join(folder, name), "utf8"));
   } catch {
     return null;
   }
 };
 
+const savedTools = () => (readJson("tools.json") as SavedToolList | null) ?? null;
+
 const write = (message: unknown) => process.stdout.write(`${JSON.stringify(message)}\n`);
 
 class Offline extends Error {}
 
-function post(connection: Connection, message: Message): Promise<string> {
+class Lost extends Error {}
+
+async function provenDoor(): Promise<Door> {
+  const door = readJson("connection.json");
+  if (!isDoor(door) || !(await listenerIsApp(door))) throw new Offline();
+  return door;
+}
+
+function post(door: Door, message: Message): Promise<{ status: number; text: string }> {
   const body = JSON.stringify(message);
   return new Promise((resolve, reject) => {
     const req = httpRequest(
       {
         host: "127.0.0.1",
-        port: connection.port,
+        port: door.port,
         path: "/mcp",
         method: "POST",
         headers: {
-          authorization: `Bearer ${connection.token}`,
+          authorization: `Bearer ${door.token}`,
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "content-length": Buffer.byteLength(body),
@@ -49,14 +63,16 @@ function post(connection: Connection, message: Message): Promise<string> {
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
           if (res.statusCode === 401 || res.statusCode === 403) reject(new Offline());
-          else resolve(text);
+          else
+            resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") });
         });
-        res.on("error", () => reject(new Offline()));
+        res.on("error", () => reject(new Lost()));
       },
     );
-    req.on("error", () => reject(new Offline()));
+    req.on("error", (error: NodeJS.ErrnoException) =>
+      reject(error.code === "ECONNREFUSED" ? new Offline() : new Lost()),
+    );
     req.end(body);
   });
 }
@@ -74,46 +90,63 @@ function replies(text: string): unknown[] {
   const parts =
     trimmed.startsWith("{") || trimmed.startsWith("[") ? [trimmed] : fromEventStream(trimmed);
   return parts.flatMap((part) => {
-    const parsed = JSON.parse(part) as unknown;
-    return Array.isArray(parsed) ? parsed : [parsed];
+    try {
+      const parsed = JSON.parse(part) as unknown;
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+      return [];
+    }
   });
 }
 
 async function forward(message: Message): Promise<unknown[]> {
-  const connection = readJson<Connection>("connection.json");
-  if (!connection) throw new Offline();
-  return replies(await post(connection, message));
+  const door = await provenDoor();
+  return replies((await post(door, message)).text);
 }
 
 function rememberProtocol(answer: unknown) {
-  const version = (answer as { result?: { protocolVersion?: unknown } }).result?.protocolVersion;
+  const version = (answer as { result?: { protocolVersion?: unknown } } | null)?.result
+    ?.protocolVersion;
   if (typeof version === "string") protocolVersion = version;
 }
 
 async function handleRequest(message: JsonRpcRequest) {
+  let got: unknown[];
   try {
-    const answers = await forward(message);
-    if (message.method === "initialize") answers.forEach(rememberProtocol);
-    if (wasOffline) {
-      wasOffline = false;
-      write({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    got = await forward(message);
+  } catch (error) {
+    if (error instanceof Lost) write(lostReply(message, savedTools()));
+    else {
+      wasOffline = true;
+      write(offlineReply(message, savedTools()));
     }
-    for (const answer of answers) write(answer);
-  } catch {
-    wasOffline = true;
-    write(offlineReply(message, readJson<SavedToolList>("tools.json")));
+    return;
   }
+  if (message.method === "initialize") got.forEach(rememberProtocol);
+  if (wasOffline) {
+    wasOffline = false;
+    write({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+  }
+  for (const answer of got) write(answer);
+  if (!answers(message, got)) write(unansweredReply(message, savedTools()));
 }
 
 function handle(line: string) {
-  let message: Message;
+  if (!line.trim()) return;
+  let parsed: unknown;
   try {
-    message = JSON.parse(line) as Message;
+    parsed = JSON.parse(line);
   } catch {
+    write({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
     return;
   }
-  if (message.id !== undefined && typeof message.method === "string") {
-    void handleRequest(message as JsonRpcRequest);
+  const message = asMessage(parsed);
+  if (!message) {
+    write({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
+    return;
+  }
+  if (isRequest(message)) {
+    void handleRequest(message);
     return;
   }
   if (typeof message.method === "string" && message.method !== "notifications/initialized") {

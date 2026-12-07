@@ -40,6 +40,18 @@ describe("refusal", () => {
     expect(refusal(request({ host: ["127.0.0.1:41234", "x"] }), door)?.status).toBe(421);
   });
 
+  it("answers the hello without the token, but never to a web page or a foreign host", () => {
+    const hello = { method: "GET", url: "/hello?nonce=abcdefghijklmnopqrstuv" };
+    expect(refusal(request({ authorization: undefined }, hello), door)).toBeNull();
+    expect(refusal(request({ origin: "https://evil.example" }, hello), door)?.status).toBe(403);
+    expect(refusal(request({ host: "evil.example:41234" }, hello), door)?.status).toBe(421);
+    expect(refusal(request({}, { method: "GET", url: "/hello" }), door)?.status).toBe(400);
+    expect(
+      refusal(request({ authorization: undefined }, { method: "POST", url: "/hello" }), door)
+        ?.status,
+    ).toBe(401);
+  });
+
   it("only serves the agent path", () => {
     expect(refusal(request({}, { url: "/" }), door)?.status).toBe(404);
     expect(refusal(request({}, { url: "/mcp?x=1" }), door)).toBeNull();
