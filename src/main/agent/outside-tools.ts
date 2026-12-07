@@ -417,10 +417,12 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
             environmentIds: ids(args.places, "environment"),
           };
         },
-        {
-          edit: edit ?? {},
-          ...(args.characters_described ? { castMentioned: args.characters_described } : {}),
-        },
+        edit || args.characters_described
+          ? {
+              edit: edit ?? {},
+              ...(args.characters_described ? { castMentioned: args.characters_described } : {}),
+            }
+          : undefined,
       );
       return `Đã tạo series. Người dùng thấy ngay trong M5 Studio.\n\n${await seriesText(series.id)}`;
     },
