@@ -9,6 +9,7 @@ export const nextBuildChanges: string[] = [
   "Có thể làm lại riêng giọng của một cảnh.",
   "Gemini và Eleven được đề xuất khi chọn giọng cho nhân vật.",
   "Thêm Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite và Gemini Omni Flash 1.2 cho cảnh nhân vật nói.",
+  "Số phiên bản của ứng dụng hiện ở thanh trên cùng.",
 ];
 
 const RELEASES: Release[] = [

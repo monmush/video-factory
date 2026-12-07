@@ -32,6 +32,26 @@ import { UsageDialog } from "./usage-dialog";
 
 const CLEAR_OF_MAC_TRAFFIC_LIGHTS = "pl-[78px]";
 
+function AppVersion() {
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.invoke("app:info").then(
+      (info) => live && setVersion(info.version),
+      () => live && setVersion(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!version) return null;
+  return (
+    <span className="shrink-0 select-none text-sidebar-muted-foreground text-xs tabular-nums">
+      {version}
+    </span>
+  );
+}
+
 export function AppShell() {
   return useOnboarded() ? <Shell /> : <OnboardingScreen />;
 }
@@ -96,6 +116,7 @@ function Shell() {
           </Button>
         )}
         <span className="shrink-0 select-none px-1.5 font-semibold text-sm">M5 Studio</span>
+        <AppVersion />
         <Breadcrumb />
         <span className="flex-1" />
         <BalanceChip onOpen={() => setUsageOpen(true)} />
