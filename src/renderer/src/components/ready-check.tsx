@@ -1,7 +1,13 @@
 import { boardOrder, formatSeconds } from "@shared/board";
 import type { Asset } from "@shared/ipc";
 import { isFlagged, placeFinding, placeWarning } from "@shared/place-check";
-import { needsAttention, readyCheck, type ScriptCheck } from "@shared/ready-check";
+import {
+  needsAttention,
+  ONE_VOICE_TEXT,
+  readyCheck,
+  type ScriptCheck,
+  voiceNotReadText,
+} from "@shared/ready-check";
 import { ArrowRight, ChevronDown, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "@/lib/api";
@@ -27,10 +33,10 @@ export function useSeriesPlaceIds(sessionId: string): string[] {
   return series.find((s) => s.id === session?.seriesId)?.environmentIds ?? [];
 }
 
-function useSeriesModels(sessionId: string) {
+function useSessionSeries(sessionId: string) {
   const { sessions, series } = useWorkspace();
   const session = sessions.find((s) => s.id === sessionId);
-  return series.find((s) => s.id === session?.seriesId)?.models;
+  return series.find((s) => s.id === session?.seriesId);
 }
 
 function useCheckOpts(sessionId: string) {
@@ -38,6 +44,7 @@ function useCheckOpts(sessionId: string) {
     opts: {
       placeIds: useSeriesPlaceIds(sessionId),
       seriesTargetSec: useSeriesTargetSec(sessionId),
+      format: useSessionSeries(sessionId)?.format ?? null,
     },
   };
 }
@@ -48,7 +55,7 @@ export function useMakeVideos({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
   const { assets } = useWorkspace();
   const { opts } = useCheckOpts(sessionId);
-  const models = useSeriesModels(sessionId);
+  const models = useSessionSeries(sessionId)?.models;
   const [scope, setScope] = useState<string[] | null>(null);
 
   const needsCheck = (ids: string[]) => {
@@ -160,7 +167,20 @@ function ReadyCheckBody({
               )}
               {check.blocked.map((c) =>
                 c.blockers.map((b) =>
-                  b.kind === "unknown-speaker" ? (
+                  b.kind === "one-voice" ? (
+                    <Problem
+                      key={`${c.script.id}-one-voice`}
+                      number={number(c)}
+                      text={ONE_VOICE_TEXT}
+                    >
+                      <DialogClose
+                        render={<Button variant="outline" size="xs" />}
+                        onClick={() => editInChat(c.script.id)}
+                      >
+                        Sửa trong chat
+                      </DialogClose>
+                    </Problem>
+                  ) : b.kind === "unknown-speaker" ? (
                     <Problem
                       key={`${c.script.id}-${b.speaker}`}
                       number={number(c)}
@@ -184,6 +204,20 @@ function ReadyCheckBody({
                           </MenuItem>
                         </MenuPopup>
                       </Menu>
+                    </Problem>
+                  ) : b.kind === "voice-not-read" ? (
+                    <Problem
+                      key={`${c.script.id}-${b.characterId}-voice`}
+                      number={number(c)}
+                      text={voiceNotReadText(name(b.characterId))}
+                    >
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setEditing(check.characters.get(b.characterId) ?? null)}
+                      >
+                        Tạo lại giọng
+                      </Button>
                     </Problem>
                   ) : (
                     <Problem

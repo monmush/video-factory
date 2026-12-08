@@ -9,6 +9,8 @@ export interface WritingRuleInput {
   storyOrToneStated: boolean;
   closingStated: boolean;
   accents: readonly VoiceAccent[];
+  formatRules: readonly string[];
+  soundCues: boolean;
 }
 
 export function productRuleFor(
@@ -42,6 +44,7 @@ const cueList = Object.keys(CUES)
 export function writingRules(input: WritingRuleInput): string {
   const rules = [
     "Định hướng series quyết định nhân vật là ai, cách xưng hô, kiểu chuyện, giọng điệu và câu kết. Làm đúng theo đó.",
+    ...input.formatRules,
     `${input.targetSec ? `Video dọc dài khoảng ${input.targetSec} giây. ` : ""}Mỗi kịch bản là một câu chuyện độc lập, không nhắc đến kịch bản khác.`,
     "Chỉ dùng nhân vật trong danh sách. Không thêm người, giọng nói hay con vật khác.",
     "Lời thoại là tiếng Việt nói tự nhiên: câu ngắn, dễ nói nhanh, không văn viết.",
@@ -60,8 +63,10 @@ export function writingRules(input: WritingRuleInput): string {
     input.closingStated
       ? 'Câu thoại cuối cùng theo đúng "Câu kết" của định hướng, tính trong tổng âm tiết.'
       : null,
-    `Khi câu chuyện cần (ví dụ người nói cười sau câu đùa của mình), một lượt thoại được kết thúc bằng đúng một tiếng không lời trong ngoặc vuông: ${cueList}. Tiếng này nghe được nhưng không có phụ đề. Nhiều nhất hai lần mỗi kịch bản.`,
-    "Ngoài tiếng đó, không lời thoại trong ngoặc, không chỉ dẫn diễn xuất trong lời thoại.",
+    input.soundCues
+      ? `Khi câu chuyện cần (ví dụ người nói cười sau câu đùa của mình), một lượt thoại được kết thúc bằng đúng một tiếng không lời trong ngoặc vuông: ${cueList}. Tiếng này nghe được nhưng không có phụ đề. Nhiều nhất hai lần mỗi kịch bản.`
+      : null,
+    `${input.soundCues ? "Ngoài tiếng đó, không" : "Không"} lời thoại trong ngoặc, không chỉ dẫn diễn xuất trong lời thoại.`,
   ];
   return `## Quy tắc viết\n${rules
     .filter((rule): rule is string => rule !== null)

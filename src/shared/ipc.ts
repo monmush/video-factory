@@ -1,4 +1,5 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
+import type { AvailableFormatKind } from "./formats";
 import type { MaterialItem } from "./material";
 import type { ModelKind, SeriesModels } from "./models";
 import type { Note } from "./notes";
@@ -7,6 +8,7 @@ import type { PictureModelId, PictureShape } from "./picture-models";
 import type { PictureChange, PictureKind } from "./picture-prompt";
 import type { ProductMix } from "./product-mix";
 import type { GuideEdit, SeriesGuide } from "./series-guide";
+import type { StarterKind } from "./starters";
 import type { UsageData } from "./usage-stats";
 import type { FixChange } from "./video-fix";
 import type { StepAverages, VideoJob } from "./video-job";
@@ -21,6 +23,7 @@ export interface Series {
   id: string;
   name: string;
   guidance: string;
+  format?: AvailableFormatKind;
   guide?: SeriesGuide;
   characterIds: string[];
   productIds: string[];
@@ -282,6 +285,7 @@ export interface Asset {
 export interface SeriesInput {
   name: string;
   guidance: string;
+  format?: AvailableFormatKind;
   characterIds: string[];
   productIds: string[];
   environmentIds: string[];
@@ -294,7 +298,7 @@ export type SeriesUpdate = {
   pinned?: boolean;
   guide?: GuideEdit;
   bookends?: BookendChanges;
-} & Partial<SeriesInput>;
+} & Partial<Omit<SeriesInput, "format">>;
 
 export interface Workspace {
   version: 1;
@@ -559,6 +563,10 @@ export interface IpcContract {
   "agent:start-spending-over": { args: []; result: AgentSpending };
   "setup:export": { args: []; result: { file: string } };
   "setup:import": { args: []; result: ImportOutcome | null };
+  "starters:add": {
+    args: [input: { force: boolean; kind?: StarterKind }];
+    result: string[];
+  };
   "data-copy:size": { args: []; result: { files: number; bytes: number } };
   "data-copy:export": { args: []; result: { file: string } };
   "app:activity-export": { args: []; result: { file: string } };
@@ -821,6 +829,7 @@ export const IPC_CHANNELS = [
   "agent:start-spending-over",
   "setup:export",
   "setup:import",
+  "starters:add",
   "data-copy:size",
   "data-copy:export",
   "app:activity-export",

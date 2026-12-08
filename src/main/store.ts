@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { BrowserWindow, shell } from "electron";
 import { type Bookend, type BookendSlot, seriesBookends } from "../shared/bookends";
+import { type AvailableFormat, availableFormat } from "../shared/formats";
 import {
   type AssetKind,
   SERIES_ASSET_FIELD,
@@ -114,8 +115,15 @@ export interface NewSeriesDirection {
   castMentioned?: number;
 }
 
-function directionGuide(direction: NewSeriesDirection): SeriesGuide {
-  const guide = editGuide(guideFromText(""), direction.edit);
+function directionGuide(
+  direction: NewSeriesDirection,
+  format: AvailableFormat | null,
+): SeriesGuide {
+  const start = guideFromText("");
+  const guide = editGuide(
+    format ? { ...start, targetSec: format.targetSec } : start,
+    direction.edit,
+  );
   return direction.castMentioned ? { ...guide, castMentioned: direction.castMentioned } : guide;
 }
 
@@ -126,11 +134,13 @@ export function createSeries(
   return mutate(async (ws) => {
     const input = typeof given === "function" ? given(ws) : given;
     const guidance = input.guidance.trim();
+    const format = availableFormat(input.format);
     const series: Series = {
       id: randomUUID(),
       name: input.name.trim() || nameFrom(guidance) || "Series mới",
       guidance,
-      ...(direction ? { guide: directionGuide(direction) } : {}),
+      ...(format ? { format: format.kind } : {}),
+      ...(direction ? { guide: directionGuide(direction, format) } : {}),
       characterIds: assetIds(ws, input.characterIds, "character"),
       productIds: assetIds(ws, input.productIds, "product"),
       environmentIds: assetIds(ws, input.environmentIds ?? [], "environment"),
@@ -195,7 +205,7 @@ export function changeSeries(
     if (input.reuseMaterial !== undefined) series.reuseMaterial = input.reuseMaterial !== false;
     for (const [kind, field] of Object.entries(SERIES_ASSET_FIELD) as [
       AssetKind,
-      keyof SeriesInput & keyof Series,
+      (typeof SERIES_ASSET_FIELD)[AssetKind],
     ][]) {
       const ids = input[field];
       if (Array.isArray(ids)) (series[field] as string[]) = assetIds(ws, ids, kind);

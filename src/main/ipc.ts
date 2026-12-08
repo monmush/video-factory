@@ -15,6 +15,7 @@ import {
 } from "../shared/ipc";
 import { isPictureModelId, isPictureShape } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
+import { isStarterKind } from "../shared/starters";
 import { usageData } from "../shared/usage-stats";
 import { isRoleModelId } from "../shared/video-models";
 import {
@@ -84,6 +85,7 @@ import { saveNewSeries, saveSeriesChange, startSession } from "./series-actions"
 import { draftGuide } from "./series-guide";
 import { readSettings, writeSettings } from "./settings";
 import { exportSetup, importSetup, SETUP_EXTENSION } from "./setup-file";
+import { addStarters } from "./starters";
 import { storageUsage } from "./storage";
 import {
   answerSeriesQuestion,
@@ -203,6 +205,9 @@ export function registerIpc() {
     await openDataCopyAsProfile({ file, manifest, onProgress: progressSender("open") });
     return { kind: "data-copy" as const };
   });
+  handle("starters:add", ({ force, kind }) =>
+    addStarters({ force: force === true, kind: isStarterKind(kind) ? kind : undefined }),
+  );
   handle("data-copy:size", () => dataCopySize(dataDir()));
   handle("data-copy:export", async () => {
     if (video.isMakingVideo())

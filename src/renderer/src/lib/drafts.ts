@@ -16,5 +16,5 @@ export function useDraft<T>(key: string, initial: T) {
     draftsSurvivingNavigation.delete(key);
     setValue(initial);
   };
-  return [value, set, clear] as const;
+  return [value, set, clear, latestStoredDraft] as const;
 }

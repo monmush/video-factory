@@ -29,6 +29,7 @@ import {
   type PictureKind,
   PLACE_CHANGES,
 } from "../../shared/picture-prompt";
+import type { StarterKind } from "../../shared/starters";
 import {
   cleanSpoken,
   DEFAULT_VOICE_MODEL,
@@ -45,9 +46,10 @@ import { afterAssetSaved, followVoices } from "../asset-saved";
 import { changeAsset, createAsset } from "../assets";
 import { assetDir } from "../media";
 import { makePicture } from "../picture-maker";
+import { addStarters } from "../starters";
 import { getWorkspace } from "../store";
 import { makeTake } from "../voice-maker";
-import { assetArg, defineOutside, KIND_NAME, type OutsideTool } from "./outside-tools";
+import { assetArg, defineOutside, KIND_NAME, libraryLine, type OutsideTool } from "./outside-tools";
 import { assertPlanHolds } from "./quotes";
 
 const ANGLES: readonly CoreAngle[] = ["closeup", "three-quarter", "full-body"];
@@ -255,11 +257,18 @@ function handleOf(asked: string | undefined, name: string): string {
   return handle;
 }
 
+async function starterLines(kind: StarterKind, title: string): Promise<string> {
+  const ids = await addStarters({ force: true, kind });
+  const { assets } = await getWorkspace();
+  const lines = assets.filter((a) => a.kind === kind && ids.includes(a.id)).map(libraryLine);
+  return `${title} trong Thư viện, người dùng thấy ngay:\n${lines.join("\n")}`;
+}
+
 export const LIBRARY_TOOLS: readonly OutsideTool[] = [
   defineOutside({
     name: "create_library_item",
     description:
-      "Tạo nhân vật hoặc bối cảnh mới trong Thư viện, như nút thêm trong Thư viện của M5 Studio. Miễn phí; chưa có ảnh và giọng. Sau đó make_library_picture (ảnh) và make_voice (giọng nhân vật), cả hai tốn tiền và có báo giá. Nhân vật chỉ có giọng (người dẫn chuyện) tạo được, nhưng video cần ảnh cho mọi nhân vật có lời thoại. Sản phẩm cần ảnh gốc từ máy người dùng nên chỉ tạo được trong M5 Studio.",
+      "Tạo nhân vật hoặc bối cảnh mới trong Thư viện, như nút thêm trong Thư viện của M5 Studio. Miễn phí; chưa có ảnh và giọng. Sau đó make_library_picture (ảnh) và make_voice (giọng nhân vật), cả hai tốn tiền và có báo giá. Nhân vật chỉ có giọng (người dẫn chuyện) tạo được; video cần ảnh cho mọi nhân vật có lời thoại, trừ thể loại chỉ nghe giọng. Sản phẩm cần ảnh gốc từ máy người dùng nên chỉ tạo được trong M5 Studio.",
     shape: {
       kind: z.enum(["character", "place"]),
       name: NAME_ARG,
@@ -287,6 +296,24 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
           : "Chưa có ảnh: make_library_picture.";
       return `Đã tạo ${KIND_NAME[kind]} ${itemLine(asset)}. Người dùng thấy ngay trong Thư viện. ${next}${asset.voice ? `\nGiọng: ${asset.voice}` : ""}`;
     },
+  }),
+
+  defineOutside({
+    name: "add_starter_characters",
+    description:
+      "Thêm ba nhân vật mẫu có sẵn trong M5 Studio (Linh, Khoa, cô Hạnh) vào Thư viện, mỗi nhân vật đã có ảnh và giọng. Miễn phí, không tạo gì mới; nhân vật mẫu đã có thì giữ nguyên. Dùng khi Thư viện chưa có nhân vật nào để bắt đầu series ngay.",
+    shape: {},
+    changes: "adds",
+    run: () => starterLines("character", "Nhân vật mẫu"),
+  }),
+
+  defineOutside({
+    name: "add_starter_places",
+    description:
+      "Thêm bốn bối cảnh mẫu có sẵn trong M5 Studio (Quán cà phê, Phòng khách, Bàn bếp, Studio màu) vào Thư viện, mỗi bối cảnh đã có ảnh. Miễn phí, không tạo gì mới; bối cảnh mẫu đã có thì giữ nguyên. Dùng khi Thư viện chưa có bối cảnh nào để dàn dựng ngay.",
+    shape: {},
+    changes: "adds",
+    run: () => starterLines("environment", "Bối cảnh mẫu"),
   }),
 
   defineOutside({

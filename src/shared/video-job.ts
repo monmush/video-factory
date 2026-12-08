@@ -106,6 +106,7 @@ import {
   voiceOf,
   voiceReady,
   voiceRetried,
+  voicesNeeded,
   voicesToRecord,
   voiceToSend,
   voiceWithdrawn,
@@ -230,6 +231,7 @@ export interface VideoJob {
   plan?: ShotPlan;
   live?: LiveDirection;
   models?: JobModels;
+  speechReadOnly?: true;
   modelsKept?: true;
   ownModels?: SeriesModels;
   voices?: JobVoice[];
@@ -345,6 +347,7 @@ export function newJob(input: {
   pace?: number;
   useEnvironment: boolean;
   models: JobModels;
+  speechReadOnly?: boolean;
   now: string;
 }): VideoJob {
   return {
@@ -361,6 +364,7 @@ export function newJob(input: {
     ...(input.pace === undefined ? {} : { pace: input.pace }),
     useEnvironment: input.useEnvironment,
     models: input.models,
+    ...(input.speechReadOnly ? { speechReadOnly: true as const } : {}),
     frames: [],
     shots: [],
   };
@@ -538,6 +542,7 @@ export function withSpeech(job: VideoJob): VideoJob {
     (id) => pictureOfSpeaker(job, id),
     job.pace,
     readsWith(job),
+    Boolean(job.speechReadOnly),
   );
   const segments = withSegments(job.segments, planned);
   return {
@@ -564,6 +569,15 @@ export function withVoicesChosen(job: VideoJob, choices: readonly VoiceChoice[])
 
 export const withVoicesKept = (job: VideoJob, choices: readonly VoiceChoice[]): VideoJob =>
   withSpeech(keptVoices(job, choices));
+
+export function narratorWhoCannotRead(job: VideoJob): string | null {
+  if (!job.speechReadOnly) return null;
+  const cannotRead = (id: string) => {
+    const voice = voiceOf(job, id);
+    return voice !== undefined && !canBeRead(voice);
+  };
+  return voicesNeeded(job).find(cannotRead) ?? null;
+}
 
 export const jobPace = (job: Pick<VideoJob, "pace">) =>
   job.pace ?? PACE_OF_VIDEOS_MADE_BEFORE_PACES;
@@ -1224,7 +1238,11 @@ const segmentsToSubmit = (job: VideoJob): JobAction[] =>
     ? []
     : (job.segments ?? [])
         .filter((s) => s.state === "queued" && !s.requestId)
-        .filter((s) => (isRead(s) ? canBeRead(voiceOf(job, s.characterId)) : clipCanBeSent(job, s)))
+        .filter((s) =>
+          isRead(s)
+            ? canBeRead(voiceOf(job, s.characterId))
+            : !job.speechReadOnly && clipCanBeSent(job, s),
+        )
         .map((s): JobAction => ({ kind: "submit-segment", segment: s.id }));
 
 const swapsToSubmit = (job: VideoJob): JobAction[] =>
@@ -1329,6 +1347,19 @@ export const stillToDrawAgain = (
   submittedAt: undefined,
   costUsd: undefined,
   costBilled: undefined,
+});
+
+export const stillRefused = (frame: JobFrame, message: string): JobFrame => ({
+  ...frame,
+  requestId: undefined,
+  submittedAt: undefined,
+  resultUrl: undefined,
+  sending: undefined,
+  busyAnswers: undefined,
+  costUsd: undefined,
+  costBilled: undefined,
+  retried: true,
+  error: message,
 });
 
 export const plannedFrame = (job: Pick<VideoJob, "live">, frame: JobFrame) =>

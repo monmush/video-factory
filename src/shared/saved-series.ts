@@ -1,4 +1,5 @@
 import { seriesBookends } from "./bookends";
+import { isAvailableFormatKind } from "./formats";
 import type { Series } from "./ipc";
 import { seriesModels } from "./models";
 
@@ -12,6 +13,7 @@ export function withoutOldSeriesFields(saved: SavedSeries): Series {
     mediaLevel: _level,
     models,
     bookends: savedBookends,
+    format,
     ...series
   } = saved;
   const picked = seriesModels(models);
@@ -21,6 +23,7 @@ export function withoutOldSeriesFields(saved: SavedSeries): Series {
     characterIds: series.characterIds ?? [],
     productIds: series.productIds ?? [],
     environmentIds: series.environmentIds ?? [],
+    ...(isAvailableFormatKind(format) ? { format } : {}),
     ...(picked ? { models: picked } : {}),
     ...(bookends ? { bookends } : {}),
   };

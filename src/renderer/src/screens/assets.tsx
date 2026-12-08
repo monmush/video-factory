@@ -1,6 +1,7 @@
 import { type Asset, type AssetInput, type AssetKind, mediaUrl } from "@shared/ipc";
+import { allStartersPresent, isStarterKind, type StarterKind } from "@shared/starters";
 import { useParams } from "@tanstack/react-router";
-import { ImagePlus, Plus } from "lucide-react";
+import { HousePlus, ImagePlus, type LucideIcon, Plus, UserRoundPlus } from "lucide-react";
 import { type DragEvent, useState } from "react";
 import { AssetDialog } from "@/components/asset-dialog";
 import { Page, Placeholder } from "@/components/page";
@@ -10,11 +11,16 @@ import { api } from "@/lib/api";
 import { findCategory } from "@/lib/asset-categories";
 import { ASSET_KINDS, CATEGORY_KIND } from "@/lib/asset-kinds";
 import { errorMessage } from "@/lib/errors";
+import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
 import { NotFound } from "./not-found";
 
 const CARD = "x-hyan/asset";
+const ADD_STARTERS: Record<StarterKind, { label: string; icon: LucideIcon }> = {
+  character: { label: "Thêm nhân vật mẫu", icon: UserRoundPlus },
+  environment: { label: "Thêm bối cảnh mẫu", icon: HousePlus },
+};
 
 export const withContains = (asset: Asset, contains: string[]): AssetInput => ({
   kind: asset.kind,
@@ -38,6 +44,8 @@ export function AssetsPage() {
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const starters = useAction();
+  const [addingStarters, setAddingStarters] = useState(false);
 
   if (category && !found) return <NotFound />;
 
@@ -46,6 +54,17 @@ export function AssetsPage() {
   const assets = kind ? workspace.assets.filter((a) => a.kind === kind) : workspace.assets;
   const copy = kind ? ASSET_KINDS[kind] : null;
   const isProducts = kind === "product";
+  const starterKind = isStarterKind(kind) ? kind : null;
+  const offerStarters = starterKind && !allStartersPresent(workspace.assets, starterKind);
+
+  const addStarters = async (kind: StarterKind) => {
+    setAddingStarters(true);
+    await starters.run(async () => {
+      await api.invoke("starters:add", { force: true, kind });
+      await refreshWorkspace();
+    });
+    setAddingStarters(false);
+  };
 
   const groupInto = async (childId: string, targetId: string) => {
     const child = workspace.assets.find((a) => a.id === childId);
@@ -88,6 +107,13 @@ export function AssetsPage() {
             Nhập nhiều ảnh
           </Button>
         )}
+        {offerStarters && assets.length > 0 && (
+          <StartersButton
+            kind={starterKind}
+            disabled={addingStarters}
+            onClick={() => void addStarters(starterKind)}
+          />
+        )}
         {copy && assets.length > 0 && (
           <Button onClick={() => setCreating(true)}>
             <Plus />
@@ -95,6 +121,10 @@ export function AssetsPage() {
           </Button>
         )}
       </div>
+
+      {starters.error && (
+        <p className="-mt-4 mb-5 text-xs text-destructive-foreground">{starters.error}</p>
+      )}
 
       {isProducts && assets.length > 1 && (
         <p className="-mt-4 mb-5 text-xs text-muted-foreground">
@@ -110,6 +140,8 @@ export function AssetsPage() {
             kind={kind}
             onCreate={() => setCreating(true)}
             onImport={isProducts ? () => setImporting(true) : undefined}
+            onAddStarters={offerStarters ? () => void addStarters(starterKind) : undefined}
+            addingStarters={addingStarters}
           />
         ) : (
           <Placeholder title="Chưa có tài nguyên" />
@@ -229,10 +261,14 @@ function EmptyKind({
   kind,
   onCreate,
   onImport,
+  onAddStarters,
+  addingStarters,
 }: {
   kind: AssetKind;
   onCreate: () => void;
   onImport?: () => void;
+  onAddStarters?: () => void;
+  addingStarters: boolean;
 }) {
   const copy = ASSET_KINDS[kind];
   const Icon = copy.icon;
@@ -254,7 +290,28 @@ function EmptyKind({
           <Plus />
           {copy.create}
         </Button>
+        {onAddStarters && isStarterKind(kind) && (
+          <StartersButton kind={kind} disabled={addingStarters} onClick={onAddStarters} />
+        )}
       </div>
     </div>
+  );
+}
+
+function StartersButton({
+  kind,
+  disabled,
+  onClick,
+}: {
+  kind: StarterKind;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const { label, icon: Icon } = ADD_STARTERS[kind];
+  return (
+    <Button variant="outline" disabled={disabled} onClick={onClick}>
+      <Icon />
+      {label}
+    </Button>
   );
 }

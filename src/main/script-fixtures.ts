@@ -126,3 +126,10 @@ export const FIXTURE_STORIES: FixtureStory[] = [
     ],
   },
 ];
+
+export const FIXTURE_NARRATION: string[] = [
+  "Sáng nào ông cũng tráng ấm bằng nước sôi trước tiên.",
+  "Rồi ông bỏ một nhúm trà, chờ đúng một hơi thở.",
+  "Hôm ấy nước nguội hơn, trà nhạt đi, mà ông vẫn mỉm cười.",
+  "Vì chén trà ngon nhất là chén có người ngồi uống cùng.",
+];

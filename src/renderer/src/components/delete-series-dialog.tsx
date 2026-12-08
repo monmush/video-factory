@@ -37,7 +37,7 @@ export function DeleteSeriesDialog({
       if (viewing) {
         if (next) {
           await navigate({ to: "/series/$seriesId", params: { seriesId: next.id }, replace: true });
-        } else await navigate({ to: "/series/new", replace: true });
+        } else await navigate({ to: "/", replace: true });
       }
       await refreshWorkspace();
     } catch (e) {

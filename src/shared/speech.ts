@@ -71,22 +71,27 @@ export function speechSegments<S extends GroupedShot>(
   pictureOfSpeaker: (characterId: string) => string | null,
   pace: number | undefined,
   readable: (segment: { id: string; characterId: string }) => boolean = () => false,
+  onlyRead = false,
 ): SpeechSegment[] {
   const segments: SpeechSegment[] = [];
   lines.forEach((line, lineIndex) => {
     const speaker = line.characterId;
     const own = shots.filter((s) => s.lineIndex === lineIndex);
     if (!speaker || !own.length) return;
-    const starts = own.flatMap((s, i) => (s.kind === "speaker" ? [i] : []));
+    const starts = onlyRead ? [] : own.flatMap((s, i) => (s.kind === "speaker" ? [i] : []));
     const groups = starts.length
       ? starts.map((at, k) => own.slice(k === 0 ? 0 : at, starts[k + 1] ?? own.length))
       : [own];
     groups.forEach((group, k) => {
-      const speakerShot = group.find((s) => s.kind === "speaker") ?? null;
+      const speakerShot = onlyRead ? null : (group.find((s) => s.kind === "speaker") ?? null);
       const frame = speakerShot ? frameOf(speakerShot) : pictureOfSpeaker(speaker);
       const id = `line-${lineIndex + 1}-${k + 1}`;
       const text = norm(group.map((s) => s.text).join(" "));
-      const read = !speakerShot && hasWordsToRead(text) && readable({ id, characterId: speaker });
+      const read =
+        !speakerShot &&
+        hasWordsToRead(text) &&
+        (onlyRead || readable({ id, characterId: speaker }));
+      if (onlyRead && !read) return;
       if (!frame && !read) return;
       segments.push({
         id,

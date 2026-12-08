@@ -17,9 +17,8 @@ export function Breadcrumb() {
 
   let current: ReactNode = null;
   if (routeIds.includes("/settings")) current = "Cài đặt";
-  else if (routeIds.includes("/series/new")) current = "Series mới";
   else if (session) current = <SessionLabel session={session} />;
-  else if (leaf?.routeId === "/") current = "Bắt đầu";
+  else if (leaf?.routeId === "/") current = "Trang chủ";
 
   const showParent = series && current;
 

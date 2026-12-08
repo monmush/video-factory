@@ -6,7 +6,7 @@ import { refreshWorkspace } from "./workspace";
 export function useCreateActions() {
   const navigate = useNavigate();
 
-  const createSeries = useCallback(() => navigate({ to: "/series/new" }), [navigate]);
+  const createSeries = useCallback(() => navigate({ to: "/" }), [navigate]);
 
   const createSession = useCallback(
     async (seriesId: string, request?: string) => {

@@ -12,6 +12,9 @@ files:
   - "!**/*.map"
   - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
 asarUnpack: []
+extraResources:
+  - from: resources/starters
+    to: starters
 mac:
   category: public.app-category.video
   target:

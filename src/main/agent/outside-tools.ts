@@ -5,6 +5,12 @@ import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { formatCost } from "../../shared/credits";
 import {
+  AVAILABLE_FORMAT_KINDS,
+  AVAILABLE_FORMATS,
+  availableFormat,
+  pictureNeeded,
+} from "../../shared/formats";
+import {
   type Asset,
   type AssetKind,
   SERIES_ASSET_FIELD,
@@ -154,12 +160,23 @@ export function assetArg(ws: Readonly<Workspace>, ref: string, kind?: AssetKind)
   return findOne(ofKind, ref, assetWords);
 }
 
+const castText = ({ min, max }: { min: number; max: number }) =>
+  min === max ? `${min} nhân vật` : `${min} đến ${max} nhân vật`;
+
+const FORMATS_TEXT = AVAILABLE_FORMATS.map(
+  (f) =>
+    `${f.kind} là ${f.title} (${castText(f.cast)}${f.speakerUnseen ? ", chỉ nghe giọng, không lên hình" : ""}): ${f.description.charAt(0).toLowerCase()}${f.description.slice(1).replace(/\.$/, "")}`,
+).join("; ");
+
 const SUMMARY_LENGTH = 160;
 
 const shortLine = (text: string) =>
   text.length <= SUMMARY_LENGTH ? text : `${text.slice(0, SUMMARY_LENGTH).replace(/\s+\S*$/, "")}…`;
 
 const assetLine = (a: Asset) => `- ${a.name} (@${a.handle}, id ${a.id})`;
+
+export const libraryLine = (a: Asset) =>
+  `${assetLine(a)} [${KIND_NAME[a.kind]}, ${a.images.length} ảnh]${a.voice ? ` Giọng: ${a.voice}` : ""}`;
 
 const SLOT_TEXT = z.string().max(GUIDE_LINE_MAX);
 
@@ -260,7 +277,14 @@ function leftInApp(ws: Workspace, series: Series): string[] {
     );
   }
   const chosen = [...series.characterIds, ...series.productIds];
-  for (const asset of ws.assets.filter((a) => chosen.includes(a.id) && !a.images.length)) {
+  const unpictured = ws.assets.filter(
+    (a) =>
+      chosen.includes(a.id) &&
+      !a.images.length &&
+      (a.kind === "character" || a.kind === "product") &&
+      pictureNeeded(a.kind, series.format),
+  );
+  for (const asset of unpictured) {
     left.push(
       asset.kind === "product"
         ? `${asset.name} chưa có ảnh: người dùng thêm ảnh sản phẩm trong Thư viện.`
@@ -284,8 +308,10 @@ async function seriesText(seriesId: string): Promise<string> {
     Boolean,
   );
   const left = leftInApp(ws, series);
+  const format = availableFormat(series.format);
   return [
     `Series ${series.name} (id ${series.id})`,
+    format ? `Thể loại: ${format.title} (${format.kind})` : "",
     `Định hướng${series.guide && !series.guide.confirmedAt ? " (chờ người dùng xác nhận)" : ""}:\n${directionLines(series)}`,
     `Độ dài mặc định: ${seriesTargetSec(series)} giây`,
     `Cách nhắc sản phẩm: ${PRODUCT_MENTION_LABEL[effectiveMention(series.guide, series.productIds.length)]}`,
@@ -440,7 +466,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "list_series",
     description:
-      "Danh sách series trong M5 Studio: id, tên, một dòng định hướng, số phiên làm việc. Bắt đầu từ đây.",
+      "Danh sách series trong M5 Studio: id, tên, thể loại, một dòng định hướng, số phiên làm việc. Bắt đầu từ đây.",
     shape: {},
     async run() {
       const ws = await getWorkspace();
@@ -449,7 +475,8 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         .map((s) => {
           const sessions = ws.sessions.filter((x) => x.seriesId === s.id && !x.archivedAt).length;
           const direction = shortLine(summaryLine(s));
-          return `- ${s.name} (id ${s.id}): ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
+          const format = availableFormat(s.format);
+          return `- ${s.name} (id ${s.id})${format ? `, ${format.title}` : ""}: ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
         })
         .join("\n");
     },
@@ -458,17 +485,20 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "read_series",
     description:
-      "Đọc đầy đủ một series như người dùng thấy: định hướng theo từng mục (people, story, tone, closing, look, never, other), độ dài mặc định, cách nhắc sản phẩm, nhân vật (kèm giọng), sản phẩm, bối cảnh, mô hình, ghi nhớ và việc còn phải làm trong M5 Studio. series là id hoặc tên.",
+      "Đọc đầy đủ một series như người dùng thấy: thể loại, định hướng theo từng mục (people, story, tone, closing, look, never, other), độ dài mặc định, cách nhắc sản phẩm, nhân vật (kèm giọng), sản phẩm, bối cảnh, mô hình, ghi nhớ và việc còn phải làm trong M5 Studio. series là id hoặc tên.",
     shape: { series: z.string().min(1) },
     run: ({ series }) => seriesText(series),
   }),
 
   define({
     name: "create_series",
-    description:
-      "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Trả về series như read_series, kèm việc còn lại.",
+    description: `Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): ${FORMATS_TEXT}. Trả về series như read_series, kèm việc còn lại.`,
     shape: {
       name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
+      format: z
+        .enum(AVAILABLE_FORMAT_KINDS)
+        .optional()
+        .describe("Thể loại video; bỏ trống thì không theo thể loại nào"),
       direction: DIRECTION.optional(),
       product_mention: PRODUCT_MENTION_ARG.optional(),
       target_seconds: TARGET_SECONDS_ARG.optional(),
@@ -495,6 +525,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
           return {
             name: args.name ?? "",
             guidance: "",
+            ...(args.format ? { format: args.format } : {}),
             characterIds: ids(args.characters, "character"),
             productIds: ids(args.products, "product"),
             environmentIds: ids(args.places, "environment"),
@@ -640,12 +671,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       const ws = await getWorkspace();
       const assets = ws.assets.filter((a) => !kind || a.kind === KIND_ARG[kind]);
       if (!assets.length) return "Thư viện chưa có gì.";
-      return assets
-        .map(
-          (a) =>
-            `${assetLine(a)} [${KIND_NAME[a.kind]}, ${a.images.length} ảnh]${a.voice ? ` Giọng: ${a.voice}` : ""}`,
-        )
-        .join("\n");
+      return assets.map(libraryLine).join("\n");
     },
   }),
 

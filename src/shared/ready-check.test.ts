@@ -72,6 +72,37 @@ describe("readyCheck", () => {
     expect(check.toMake.map((c) => c.script.id)).toEqual(["3"]);
   });
 
+  it("lets an unseen narrator go without a photo, but not with a voice that cannot read", () => {
+    const madeOld = `${"a".repeat(64)}.mp3`;
+    const narrator = character("n", { images: [] });
+    const oldVoice = character("o", {
+      voiceSample: madeOld,
+      voiceTakes: [{ file: madeOld, source: "made", at: "2026-01-01T00:00:00Z" }],
+    });
+    const scripts = [script("1", [line("n")]), script("2", [line("o")])];
+    const narrated = readyCheck(scripts, ["1", "2"], [narrator, oldVoice], {
+      ...SERIES,
+      format: "narrated",
+    });
+    expect(narrated.toMake.map((c) => c.script.id)).toEqual(["1"]);
+    expect(narrated.blocked[0]?.blockers).toEqual([{ kind: "voice-not-read", characterId: "o" }]);
+    const dialogue = readyCheck(scripts, ["1", "2"], [narrator, oldVoice], {
+      ...SERIES,
+      format: "dialogue",
+    });
+    expect(dialogue.blocked[0]?.blockers).toEqual([{ kind: "no-image", characterId: "n" }]);
+    expect(dialogue.toMake.map((c) => c.script.id)).toEqual(["2"]);
+  });
+
+  it("holds back a script with two voices in a format that has only one", () => {
+    const scripts = [script("1", [line("a"), line("b")]), script("2", [line("a"), line("a")])];
+    const faceless = readyCheck(scripts, ["1", "2"], [a, b], { ...SERIES, format: "faceless" });
+    expect(faceless.toMake.map((c) => c.script.id)).toEqual(["2"]);
+    expect(faceless.blocked[0]?.blockers).toEqual([{ kind: "one-voice" }]);
+    const dialogue = readyCheck(scripts, ["1", "2"], [a, b], { ...SERIES, format: "dialogue" });
+    expect(dialogue.toMake.map((c) => c.script.id)).toEqual(["1", "2"]);
+  });
+
   it("treats a deleted character as not in the library", () => {
     const check = readyCheck([script("1", [line("gone")])], ["1"], [a], SERIES);
     expect(check.blocked).toHaveLength(1);

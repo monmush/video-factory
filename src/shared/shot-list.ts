@@ -127,7 +127,11 @@ export function shotListErrors(list: ShotList, ctx: PlanContext, caps: ShotListC
   }
   if (ctx.hasPlace) {
     if (list.pictures[0]?.kind !== "master") {
-      errors.push("The first picture is the master: the whole place with the whole cast.");
+      errors.push(
+        ctx.cast.length
+          ? "The first picture is the master: the whole place with the whole cast."
+          : "The first picture is the master: the whole place, with nobody in it.",
+      );
     }
     if (list.pictures.filter((p) => p.kind === "master").length > 1) {
       errors.push("Make only one master picture.");
@@ -542,6 +546,8 @@ const sentence = (s: string) => {
   return t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}.` : "";
 };
 
+const detailOf = (visual: string) => visual || "A close detail of the scene.";
+
 export function rulesShotList(
   ctx: PlanContext,
   plan: ShotPlan = rulesPlan(ctx),
@@ -617,9 +623,15 @@ function rulesShotListOf(ctx: PlanContext, plan: ShotPlan): ShotList {
     if (!shot.productId && (shot.kind === "wide" || !ctx.hasPlace)) {
       return { route: "still-move", picture: master, motion: "" };
     }
-    const id = `${shot.productId ? "product" : "detail"}-${i + 1}`;
     const product = shot.productId ? productName(shot.productId) : "";
     const visual = product ? shot.visual : withoutProducts(shot.visual, productNames);
+    const alike = shot.productId
+      ? undefined
+      : pictures.find(
+          (p) => p.kind === "action" && !p.products.length && p.description === detailOf(visual),
+        );
+    if (alike) return { route: "still-move", picture: alike.id, motion: "" };
+    const id = `${shot.productId ? "product" : "detail"}-${i + 1}`;
     pictures.push({
       id,
       kind: "action",
@@ -635,7 +647,7 @@ function rulesShotListOf(ctx: PlanContext, plan: ShotPlan): ShotList {
           ]
             .filter(Boolean)
             .join(" ")
-        : visual || "A close detail of the scene.",
+        : detailOf(visual),
     });
     return { route: "still-move", picture: id, motion: "" };
   });

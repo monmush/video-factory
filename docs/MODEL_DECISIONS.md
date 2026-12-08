@@ -104,7 +104,7 @@ From the provider's pages: a silent Wan 3.0 clip at 720p is $0.10 a second (the 
 
 ## Other video formats later (direction discussed 4 December 2026, not decided)
 
-The marketing page lists formats beyond the two built ones (a dialogue skit, one person to camera): a story with a narrator, a product advert with a voice-over, an AI host, episodes, videos without a face, animation. They differ in who makes the voice, and there are three ways:
+The marketing page lists formats beyond the two built ones (a dialogue skit, one person to camera): a story with a narrator, a product advert with a voice-over, an AI host, episodes, videos without a face, animation. Since 8 December 2026 the narrator story and the video without a face are built on the per-line reading by a voice model ("Lồng tiếng"), with no new kind: see [video generation](VIDEO_GENERATION_DECISIONS.md#formats-whose-speaker-is-never-seen-8-december-2026-built-fixture-mode-only). They differ in who makes the voice, and there are three ways:
 
 1. **The video model speaks**, clip by clip, with the character's voice sample. Built; right for people seen talking in short lines.
 2. **A voice model reads the whole script** as one recording, and the pictures are cut to it. Right for a narrator, a voice-over and videos without a face: one even voice, cheaper, and any scene model can be used because none has to speak.

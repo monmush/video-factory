@@ -1,5 +1,6 @@
 import { MAX_HOLDS_SEC, syllables } from "./board";
 import { withoutCues } from "./cues";
+import { type FormatKind, isSpeakerUnseen } from "./formats";
 import type { ScriptLine } from "./ipc";
 import { cleanSoundText } from "./sound";
 
@@ -55,6 +56,11 @@ export function castOf(lines: ScriptLine[]): string[] {
   return ids;
 }
 
+export const onScreenCast = (
+  lines: ScriptLine[],
+  format: FormatKind | null | undefined,
+): string[] => (isSpeakerUnseen(format) ? [] : castOf(lines));
+
 export function seatsFor(cast: string[]): Omit<PlanSeat, "behind">[] {
   if (cast.length === 1)
     return [{ characterId: cast[0] as string, side: "centre", looks: "camera" }];
@@ -66,19 +72,40 @@ export function seatsFor(cast: string[]): Omit<PlanSeat, "behind">[] {
   });
 }
 
+type ShownAs = Pick<PlannedShot, "kind" | "characterId" | "framing">;
+
+function rulesShotsShown(ctx: PlanContext, spoken: ScriptLine[]): ShownAs[] {
+  const seen = new Set(ctx.cast.map((c) => c.id));
+  let unseen = 0;
+  return spoken.map((line, i) => {
+    if (line.characterId && seen.has(line.characterId)) {
+      const last = i === spoken.length - 1;
+      return {
+        kind: "speaker",
+        characterId: line.characterId,
+        framing: last ? "close" : "medium_close",
+      };
+    }
+    const kind = unseen++ % 2 === 0 ? "wide" : "detail";
+    return { kind, characterId: null, framing: null };
+  });
+}
+
 export function rulesPlan(ctx: PlanContext, problems?: string[]): ShotPlan {
   const spoken = ctx.lines
     .map((line, index) => ({ line, index }))
     .filter(({ line }) => line.characterId && line.text.trim());
+  const shown = rulesShotsShown(
+    ctx,
+    spoken.map(({ line }) => line),
+  );
   return {
     source: "rules",
-    seats: seatsFor(castOf(ctx.lines)).map((s) => ({ ...s, behind: "" })),
+    seats: seatsFor(ctx.cast.map((c) => c.id)).map((s) => ({ ...s, behind: "" })),
     props: [],
     stateChanges: [],
     shots: spoken.map(({ line, index }, i) => ({
-      kind: "speaker",
-      characterId: line.characterId,
-      framing: i === spoken.length - 1 ? "close" : "medium_close",
+      ...(shown[i] as ShownAs),
       line: index,
       text: line.text.trim(),
       visual: "",

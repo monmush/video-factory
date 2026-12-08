@@ -7,7 +7,13 @@ import { assetDir } from "../media";
 import { providerMode } from "../providers";
 import { askClaudeToLook, parseJsonObject, textAiMode } from "../text-ai";
 import { logUsage } from "../usage";
-import { characterPeopleProblem } from "./still-people";
+import {
+  characterPeopleProblem,
+  facesWhereNoneBelong,
+  NO_PROBLEM,
+  type StillCheck,
+  scenePeopleProblem,
+} from "./still-people";
 
 interface SeenProduct {
   name?: string;
@@ -17,6 +23,7 @@ interface SeenProduct {
 
 interface Seen {
   people?: number;
+  faces?: number;
   looks?: "frame_left" | "frame_right" | "camera";
   text?: string | null;
   packaging?: string | null;
@@ -26,6 +33,7 @@ interface Seen {
 const SYSTEM = "You inspect images for a video production. Answer with one JSON object only.";
 
 const PEOPLE = `"people": number of people visible (count faces or bodies),
+ "faces": number of human faces whose eyes or mouth can be made out; hands, arms, a back or a far-away figure without a readable face do not count,
  "looks": for the main person, where their face and eyes point: "frame_left" (toward the viewer's left edge), "frame_right" (toward the viewer's right edge) or "camera",`;
 
 const QUESTION = `Look at the image and answer:
@@ -92,8 +100,8 @@ export async function checkStill(
   plan: ShotPlan,
   sessionId: string,
   products: readonly Asset[] = [],
-): Promise<string | null> {
-  if (!checksEnabled()) return null;
+): Promise<StillCheck> {
+  if (!checksEnabled()) return NO_PROBLEM;
   const shown = compared(products);
   try {
     const answer = await askClaudeToLook({
@@ -127,14 +135,16 @@ export async function checkStill(
       if (expected && expected !== "camera" && seen.looks && seen.looks !== expected) {
         problems.push(`looks ${seen.looks}, should look ${expected}`);
       }
-    } else if (frame.kind === "wide") {
-      if (seen.people !== undefined && seen.people !== plan.seats.length) {
-        problems.push(`${seen.people} people, should be ${plan.seats.length}`);
-      }
+    } else {
+      const people = scenePeopleProblem(frame, seen, plan.seats.length);
+      if (people) problems.push(people);
     }
-    return problems.length ? problems.join("; ") : null;
+    return {
+      problem: problems.length ? problems.join("; ") : null,
+      facesShown: facesWhereNoneBelong(frame, seen, plan.seats.length),
+    };
   } catch (error) {
     console.warn("[video] still check skipped:", (error as Error).message);
-    return null;
+    return NO_PROBLEM;
   }
 }

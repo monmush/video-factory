@@ -10,3 +10,49 @@ export function characterPeopleProblem(
   }
   return !/shoulder/i.test(frame.framing ?? "") && seen !== 1 ? `${seen} people` : null;
 }
+
+export interface SeenPeople {
+  people?: number;
+  faces?: number;
+}
+
+const facesProblem = (faces: number | undefined) =>
+  faces ? `${faces} readable face${faces > 1 ? "s" : ""}, should show none` : null;
+
+export const facesWhereNoneBelong = (
+  frame: Pick<JobFrame, "kind">,
+  seen: SeenPeople,
+  seated: number,
+): boolean => frame.kind !== "character" && seated === 0 && Boolean(seen.faces);
+
+export interface StillCheck {
+  problem: string | null;
+  facesShown: boolean;
+}
+
+export const NO_PROBLEM: StillCheck = { problem: null, facesShown: false };
+
+export type StillVerdict = "keep" | "draw-again" | "refuse";
+
+export function stillVerdict(
+  check: StillCheck,
+  frame: Pick<JobFrame, "redone">,
+  speakerUnseen: boolean,
+): StillVerdict {
+  if (!check.problem) return "keep";
+  if (!frame.redone) return "draw-again";
+  return speakerUnseen && check.facesShown ? "refuse" : "keep";
+}
+
+export const FACE_STILL_SHOWN = "Ảnh vẫn lộ mặt. Hãy làm lại ảnh này.";
+
+export function scenePeopleProblem(
+  frame: Pick<JobFrame, "kind">,
+  seen: SeenPeople,
+  seated: number,
+): string | null {
+  if (frame.kind === "character") return null;
+  if (seated === 0) return facesProblem(seen.faces);
+  if (frame.kind !== "wide" || seen.people === undefined) return null;
+  return seen.people === seated ? null : `${seen.people} people, should be ${seated}`;
+}

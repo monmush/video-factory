@@ -1,4 +1,5 @@
 import { DEFAULT_TARGET_SEC, statedLength } from "../shared/board";
+import { type AvailableFormat, availableFormat } from "../shared/formats";
 import { type Asset, resolveChoice, type Series } from "../shared/ipc";
 import { guideFromAnswer, guideFromText, type SeriesGuide } from "../shared/series-guide";
 import { characterVoice } from "../shared/voices";
@@ -14,7 +15,7 @@ const DRAFT_SYSTEM = `Bạn đọc mô tả thô của người dùng về một
 Người dùng không phải biên kịch hay đạo diễn. Họ đọc bản định hướng để kiểm tra bạn hiểu đúng chưa, nên viết ngắn, cụ thể, bằng lời thường, tiếng Việt. Mỗi mục một đến hai câu ngắn.
 
 Các mục:
-- people: từng nhân vật là ai trong series (vai, tính cách, cách nói) và họ xưng hô với nhau thế nào. Dùng đúng tên trong danh sách nhân vật. Không tả ngoại hình.
+- people: từng nhân vật là ai trong series (vai, tính cách, cách nói) và cách xưng hô: với nhau, hoặc với người xem khi chỉ một người nói. Dùng đúng tên trong danh sách nhân vật. Không tả ngoại hình.
 - story: mỗi video kể chuyện gì và đi theo trình tự nào (mở đầu, diễn biến, kết).
 - tone: giọng điệu và mức độ của nó. Người dùng có đưa câu thoại mẫu thì chép nguyên văn vào đây.
 - closing: câu kết lặp lại ở mọi video. Người dùng có đưa thì chép nguyên văn.
@@ -40,6 +41,7 @@ Chỉ trả về một đối tượng JSON hợp lệ, không markdown, đúng 
 {"title":"","people":{"text":"","guessed":false},"story":{"text":"","guessed":false},"tone":{"text":"","guessed":false},"closing":{"text":"","guessed":false},"look":{"text":"","guessed":false},"never":{"text":"","guessed":false},"other":{"text":"","guessed":false},"productMention":"natural","productMentionGuessed":false,"targetSec":null,"castMentioned":0,"questions":[{"slot":"people","ask":"","options":[{"label":"","text":""}]}]}`;
 
 interface SeriesAssets {
+  format: AvailableFormat | null;
   characters: Asset[];
   products: Asset[];
   environments: Asset[];
@@ -72,6 +74,7 @@ async function draft(seriesId: string): Promise<Series> {
   if (series.guide || !series.guidance.trim() || !textAiIsOwn()) return series;
   const pick = (ids: string[]) => ids.flatMap((id) => ws.assets.find((a) => a.id === id) ?? []);
   const assets: SeriesAssets = {
+    format: availableFormat(series.format),
     characters: pick(series.characterIds),
     products: pick(series.productIds),
     environments: pick(series.environmentIds),
@@ -79,7 +82,7 @@ async function draft(seriesId: string): Promise<Series> {
   };
   const drafted =
     textAiMode() === "fixture"
-      ? await fixtureDraft(series.guidance, assets.characters)
+      ? await fixtureDraft(series.guidance, assets)
       : await askDraft(series.guidance, assets);
   return saveDraftedGuide(series.id, drafted.guide, drafted.title);
 }
@@ -91,11 +94,19 @@ const castLine = (cast: readonly Asset[]) => (character: Asset) =>
     character.description ? `: ${character.description}` : ""
   }`;
 
+const formatBlock = (format: AvailableFormat | null) =>
+  format
+    ? `Thể loại của series (định hướng phải theo đúng thể loại này; mô tả của người dùng nói khác ở điểm nào thì theo người dùng ở điểm đó):
+${format.direction}
+
+`
+    : "";
+
 function draftPrompt(guidance: string, assets: SeriesAssets) {
   return `Mô tả của người dùng:
 ${guidance.trim()}
 
-Nhân vật:
+${formatBlock(assets.format)}Nhân vật:
 ${listed(assets.characters.map(castLine(assets.characters)))}
 
 Sản phẩm:
@@ -119,7 +130,7 @@ async function askDraft(guidance: string, assets: SeriesAssets): Promise<Draft> 
     effort: choice.effort,
     timeoutMs: DRAFT_TIMEOUT_MS,
   });
-  return guideFromAnswer(parseJsonObject<unknown>(answer));
+  return guideFromAnswer(parseJsonObject<unknown>(answer), defaultLength(assets.format));
 }
 
 function namesTogether(names: string[]) {
@@ -127,7 +138,12 @@ function namesTogether(names: string[]) {
   return `${names.slice(0, -1).join(", ")} và ${names.at(-1)}`;
 }
 
-async function fixtureDraft(guidance: string, characters: Asset[]): Promise<Draft> {
+const defaultLength = (format: AvailableFormat | null) => format?.targetSec ?? DEFAULT_TARGET_SEC;
+
+async function fixtureDraft(
+  guidance: string,
+  { characters, format }: SeriesAssets,
+): Promise<Draft> {
   await new Promise((resolve) => setTimeout(resolve, FIXTURE_PAUSE_MS));
   const stated = statedLength(guidance)?.seconds ?? null;
   const cast = characters.length >= 2 ? namesTogether(characters.map((c) => c.name)) : null;
@@ -140,7 +156,7 @@ async function fixtureDraft(guidance: string, characters: Asset[]): Promise<Draf
     },
     productMention: "natural",
     productMentionGuessed: true,
-    targetSec: stated ?? DEFAULT_TARGET_SEC,
+    targetSec: stated ?? defaultLength(format),
     ...(stated === null ? { targetSecGuessed: true } : {}),
     ...(cast
       ? {

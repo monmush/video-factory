@@ -1,5 +1,6 @@
 import { daysUntilPacked } from "@shared/archive";
 import { boardOrder, formatSeconds } from "@shared/board";
+import { availableFormat } from "@shared/formats";
 import type { Asset, Series, Session } from "@shared/ipc";
 import type { SeriesModels } from "@shared/models";
 import {
@@ -109,6 +110,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
   });
   if (!series) return <NotFound />;
 
+  const format = availableFormat(series.format);
   const sessions = workspace.sessions
     .filter((s) => s.seriesId === series.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -141,6 +143,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
     <Page className="max-w-3xl">
       <div className="flex items-center gap-2">
         <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold">{series.name}</h1>
+        {format && <span className="shrink-0 text-xs text-muted-foreground">{format.title}</span>}
         <Menu>
           <MenuTrigger
             render={<Button variant="ghost-muted" size="icon" aria-label="Tùy chọn series" />}

@@ -77,6 +77,8 @@ function fal(): Promise<Fal> {
   return falPromise;
 }
 
+const SPEECH_READ_ONLY = "Thể loại này chỉ lồng tiếng, không tạo cảnh nói";
+
 export async function submitSegment(input: {
   job: VideoJob;
   segment: JobSegment;
@@ -87,6 +89,7 @@ export async function submitSegment(input: {
   prompt: string;
 }): Promise<string> {
   const { job, segment, model, seconds } = input;
+  if (job.speechReadOnly) throw new Error(SPEECH_READ_ONLY);
   if (isFixture()) {
     fixtureNetwork();
     return `fixture-${randomUUID()}`;

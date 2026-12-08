@@ -6,6 +6,12 @@ export interface Release {
 
 export const nextBuildChanges: string[] = [
   'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
+  "Trang chủ mới: chọn thể loại video rồi mô tả series ngay tại đó. Kịch bản và cách dựng cảnh đi theo thể loại đã chọn.",
+  "Có sẵn ba nhân vật mẫu, kèm ảnh và giọng, để bắt đầu series ngay mà không phải tạo nhân vật.",
+  "Thêm hai thể loại: Kể chuyện có giọng đọc và Video không lộ mặt.",
+  "Chọn thể loại sẽ điền sẵn một mô tả mẫu để bạn sửa lại.",
+  "Có sẵn bốn bối cảnh mẫu để dùng ngay cho series mới.",
+  "Trang chủ có lựa chọn Tự do khi bạn không theo thể loại nào.",
 ];
 
 const RELEASES: Release[] = [
