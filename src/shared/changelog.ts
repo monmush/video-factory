@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Độ dài video chọn được từ 15 giây tới 3 phút 30 giây.",
   "Câu thoại của nhân vật không có mặt trong cảnh giờ được lồng tiếng, nhanh hơn và rẻ hơn.",
   "Có thể làm lại riêng giọng của một cảnh.",
   "Gemini và Eleven được đề xuất khi chọn giọng cho nhân vật.",

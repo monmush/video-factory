@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nativeImage } from "electron";
 import { z } from "zod";
+import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import {
   type Asset,
   type AssetKind,
@@ -175,8 +176,8 @@ const PRODUCT_MENTION_ARG = z
 const TARGET_SECONDS_ARG = z
   .number()
   .int()
-  .min(10)
-  .max(180)
+  .min(MIN_TARGET_SEC)
+  .max(MAX_TARGET_SEC)
   .describe("Độ dài mặc định của video (giây)");
 
 const NAME_ARG = z.string().trim().min(1);

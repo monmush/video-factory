@@ -60,7 +60,7 @@ describe("reading the drafted guide", () => {
     });
     expect(guide.productMention).toBe("natural");
     expect(guide.productMentionGuessed).toBe(true);
-    expect(guide.targetSec).toBe(180);
+    expect(guide.targetSec).toBe(210);
     expect(guide.targetSecGuessed).toBeUndefined();
     expect(guide.castMentioned).toBeUndefined();
     expect(guide.questions?.map((q) => [q.id, q.slot, q.options.length])).toEqual([

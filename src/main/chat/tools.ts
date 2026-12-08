@@ -1,7 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PACKED_NO_FIX } from "../../shared/archive";
-import { clampTarget } from "../../shared/board";
+import { clampTarget, MAX_SCRIPT_LINES, MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { spentUsd } from "../../shared/cost/charges";
 import { holdPriceUsd, inFlightUsd, unknownPriceSteps } from "../../shared/cost/estimate";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
@@ -779,7 +779,7 @@ export const TOOLS = [
       number: z.number().int().min(1),
       title: z.string().max(80).optional(),
       hook: z.string().max(160).optional(),
-      lines: z.array(lineShape).min(2).max(30).optional(),
+      lines: z.array(lineShape).min(2).max(MAX_SCRIPT_LINES).optional(),
       products: z.array(z.string()).optional().describe("@handle sản phẩm"),
       staging: z.string().max(400).optional(),
     },
@@ -885,10 +885,16 @@ export const TOOLS = [
     shape: {
       title: z.string().min(1).max(80),
       hook: z.string().min(1).max(160),
-      lines: z.array(lineShape).min(2).max(30),
+      lines: z.array(lineShape).min(2).max(MAX_SCRIPT_LINES),
       product: z.string().optional().describe('@handle sản phẩm của video này, hoặc "không"'),
       staging: z.string().max(400).optional(),
-      seconds: z.number().int().min(10).max(180).optional().describe("Độ dài video (giây)"),
+      seconds: z
+        .number()
+        .int()
+        .min(MIN_TARGET_SEC)
+        .max(MAX_TARGET_SEC)
+        .optional()
+        .describe("Độ dài video (giây)"),
     },
     pending: "Thêm kịch bản",
     cost: "free",
@@ -940,7 +946,7 @@ export const TOOLS = [
       "Đặt độ dài video (giây) cho các kịch bản mà không đổi lời thoại: nhân vật tự nói nhanh hơn khi lời nhiều để vừa độ dài. Dùng khi người dùng muốn độ dài mới hay nhịp nhanh hơn cho kịch bản đang có. Kịch bản [đã có video] được đặt trên bản mới. Trả về độ dài ước tính của từng kịch bản.",
     shape: {
       numbers: z.array(z.number().int().min(1)).min(1).max(30),
-      seconds: z.number().int().min(10).max(180),
+      seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC),
     },
     pending: "Đặt độ dài",
     cost: "free",
@@ -992,7 +998,7 @@ export const TOOLS = [
         .min(1)
         .max(writer.MAX_COUNT),
       direction: z.string().optional().describe("Yêu cầu chung cho người viết"),
-      target_seconds: z.number().int().min(10).max(180).optional(),
+      target_seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
     },
     pending: "Lập đề tài",
     cost: "own-ai",
@@ -1046,7 +1052,7 @@ export const TOOLS = [
       numbers: z.array(z.number().int().min(1)).optional().describe("Bỏ trống khi all = true"),
       all: z.boolean().optional(),
       instruction: z.string().min(1),
-      target_seconds: z.number().int().min(10).max(180).optional(),
+      target_seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
     },
     pending: "Sửa kịch bản",
     cost: "own-ai",
@@ -1609,7 +1615,7 @@ export const TOOLS = [
       slot: z.enum(GUIDE_SLOTS).optional(),
       text: z.string().max(GUIDE_LINE_MAX).optional().describe("Toàn bộ nội dung mới của mục"),
       product: z.enum(PRODUCT_MENTIONS).optional(),
-      target_seconds: z.number().int().min(10).max(180).optional(),
+      target_seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
     },
     pending: "Lưu vào series",
     cost: "free",
