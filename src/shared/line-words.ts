@@ -141,6 +141,9 @@ export function videoLineOf(scriptLines: readonly ScriptLine[], index: number): 
   return at < 0 ? null : at;
 }
 
+export const scriptLineOf = (scriptLines: readonly ScriptLine[], videoLine: number) =>
+  spokenAt(scriptLines)[videoLine] ?? null;
+
 export function scriptLinesFollowing(
   scriptLines: readonly ScriptLine[],
   videoLines: readonly ScriptLine[],

@@ -1,10 +1,12 @@
 import { boardOrder, formatSeconds, formatSecondsShort } from "@shared/board";
 import { editsInPlace } from "@shared/edit-in-place";
 import type { Script } from "@shared/ipc";
+import { cleanWords, draftOf, videoLineOf } from "@shared/line-words";
 import { estimateSeconds, scriptSeconds, scriptTargetSec } from "@shared/pace";
 import { committedIds } from "@shared/ready-check";
 import { seriesTargetSec } from "@shared/series-guide";
 import { hasVideo } from "@shared/session-steps";
+import { wordsChangeable } from "@shared/video-fix";
 import type { VideoJob } from "@shared/video-job";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -63,9 +65,11 @@ import { type ScriptStaging, stagingOf, useHasPlace, useStaging } from "@/lib/st
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
+import { useWordsOnVideo } from "@/lib/words-on-video";
 import { useWorkspace } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { BoardToast } from "./board-notice";
+import { LineEditor } from "./line-editor";
 import { ProductPicker } from "./product-picker";
 import { Button } from "./ui/button";
 import {
@@ -76,7 +80,6 @@ import {
 } from "./ui/context-menu";
 import { Input } from "./ui/input";
 import { MenuItem } from "./ui/menu";
-import { Textarea } from "./ui/textarea";
 
 const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
@@ -611,11 +614,38 @@ function ScriptCard({
         : line,
   );
   const seconds = estimateSeconds(shownLines, scriptTargetSec(script, shared.seriesTargetSec));
+  const words = useWordsOnVideo(shared.sessionId);
+  const { error: videoError, run: runOnVideo } = useAction();
+  const finishedJob = job && !inPlace && wordsChangeable(job) ? job : null;
+  const videoLine = (index: number) => (finishedJob ? videoLineOf(script.lines, index) : null);
+  const draftAt = (index: number) => {
+    const line = videoLine(index);
+    return finishedJob && line !== null ? draftOf(finishedJob, line) : undefined;
+  };
   const openLine = (index: number) => {
     const was = script.lines[index]?.text;
     if (was === undefined) return;
     setRevealAt(null);
-    setEditing({ index, was, text: was });
+    setEditing({ index, was, text: draftAt(index)?.text ?? was });
+  };
+  const editOnVideo = (keyboard: boolean) => {
+    const edit = editing;
+    closeLine(keyboard);
+    const line = edit ? videoLine(edit.index) : null;
+    if (!edit || line === null) return;
+    const text = cleanWords(edit.text);
+    if (text && text !== cleanWords(edit.was)) {
+      void runOnVideo(() => words.draftAndOpen(script.id, line, text));
+    } else if (draftAt(edit.index)) {
+      void runOnVideo(() =>
+        api.invoke("video:draft-words", {
+          sessionId: shared.sessionId,
+          scriptId: script.id,
+          line,
+          text: "",
+        }),
+      );
+    }
   };
   const closeLine = (keyboard: boolean) => {
     if (keyboard && editing) refocusLine.current = editing.index;
@@ -735,16 +765,29 @@ function ScriptCard({
                           onSave={(keyboard) => void saveLine(keyboard)}
                           onCancel={() => closeLine(true)}
                           onRemove={script.lines.length > 1 ? () => void removeLine() : undefined}
+                          onVideo={videoLine(i) !== null ? editOnVideo : undefined}
                         />
                       ) : (
-                        <LineText
-                          text={line.text}
-                          highlighted={rewrote(i)}
-                          editable={lineEditable && !saving && !removing && !editing}
-                          focusOnMount={refocusLine}
-                          index={i}
-                          onOpen={() => openLine(i)}
-                        />
+                        <>
+                          <LineText
+                            text={line.text}
+                            highlighted={rewrote(i)}
+                            editable={lineEditable && !saving && !removing && !editing}
+                            focusOnMount={refocusLine}
+                            index={i}
+                            onOpen={() => openLine(i)}
+                          />
+                          {draftAt(i) && (
+                            <Button
+                              variant="ghost-muted"
+                              size="xs"
+                              className="-ml-1.5"
+                              onClick={() => words.openScene(script.id, videoLine(i) as number)}
+                            >
+                              Chờ làm lại
+                            </Button>
+                          )}
+                        </>
                       )}
                     </dd>
                   </Fragment>
@@ -752,6 +795,7 @@ function ScriptCard({
               })}
             </dl>
             {writing && <div className="shimmer pointer-events-none absolute inset-0 rounded-md" />}
+            {videoError && <p className="mt-2 text-xs text-destructive-foreground">{videoError}</p>}
           </div>
         ) : writing ? (
           <Bars count={5} className="mt-4" />
@@ -1228,82 +1272,6 @@ function LineText({
         aria-hidden
       />
     </span>
-  );
-}
-
-function LineEditor({
-  label,
-  initial,
-  note,
-  onChange,
-  onSave,
-  onCancel,
-  onRemove,
-}: {
-  label: string;
-  initial: string;
-  note?: string;
-  onChange: (text: string) => void;
-  onSave: (keyboard: boolean) => void;
-  onCancel: () => void;
-  onRemove?: () => void;
-}) {
-  const done = useRef(false);
-  const finishWith = (handler: () => void) => {
-    if (done.current) return;
-    done.current = true;
-    handler();
-  };
-  const finish = (save: boolean, keyboard: boolean) =>
-    finishWith(() => (save ? onSave(keyboard) : onCancel()));
-  return (
-    <>
-      <fieldset
-        aria-label={label}
-        className="-mx-1 flex min-w-0 items-start gap-1"
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) finish(true, false);
-        }}
-      >
-        <Textarea
-          autoFocus
-          rows={1}
-          defaultValue={initial}
-          aria-label={label}
-          className="field-sizing-content min-h-0 flex-1 rounded-sm px-1 py-0 leading-relaxed"
-          onFocus={(e) => {
-            const end = e.currentTarget.value.length;
-            e.currentTarget.setSelectionRange(end, end);
-          }}
-          onChange={(e) => onChange(e.currentTarget.value)}
-          onContextMenu={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              finish(true, true);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              finish(false, true);
-            }
-          }}
-        />
-        {onRemove && (
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            className="-my-0.5"
-            aria-label="Xóa lời thoại"
-            title="Xóa lời thoại"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => finishWith(onRemove)}
-          >
-            <Trash2 />
-          </Button>
-        )}
-      </fieldset>
-      {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
-    </>
   );
 }
 
