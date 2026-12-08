@@ -7,6 +7,7 @@ import { AssetDialog } from "@/components/asset-dialog";
 import { SeriesAssetFields } from "@/components/asset-picker";
 import { Composer } from "@/components/composer";
 import { FormatCard } from "@/components/format-card";
+import { Plate } from "@/components/plate";
 import { SeriesOutputFields } from "@/components/video-model-menu";
 import { api } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
@@ -102,10 +103,10 @@ export function HomePage() {
   };
 
   return (
-    <div className="@container mx-auto max-w-4xl px-8 pt-[7vh] pb-16">
-      <h1 className="mb-6 text-center text-2xl font-semibold text-balance">
-        Bạn muốn làm video gì?
-      </h1>
+    <div className="@container mx-auto max-w-4xl px-8 pt-8 pb-16">
+      <Plate name="kinh-man" className="mb-8 grid h-32 place-items-center px-6">
+        <h1 className="text-center text-2xl font-semibold text-balance">Bạn muốn làm video gì?</h1>
+      </Plate>
       <div className="mx-auto max-w-2xl">
         <Composer
           value={guidance}
