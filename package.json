@@ -1,7 +1,7 @@
 {
   "name": "m5-studio",
   "productName": "M5 Studio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Sản xuất hàng loạt video ngắn kể chuyện bằng AI: dựng series, viết kịch bản cùng trợ lý AI, quản lý thư viện nhân vật, sản phẩm và bối cảnh.",
   "main": "./out/main/index.js",

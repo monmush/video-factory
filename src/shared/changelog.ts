@@ -4,20 +4,25 @@ export interface Release {
   changes: string[];
 }
 
-export const nextBuildChanges: string[] = [
-  "Sửa lời vài câu trên video đã xong mà không phải tạo lại cả video: chỉ cảnh có lời đổi được làm lại.",
-  "Độ dài video chọn được từ 15 giây tới 3 phút 30 giây.",
-  "Câu thoại của nhân vật không có mặt trong cảnh giờ được lồng tiếng, nhanh hơn và rẻ hơn.",
-  "Có thể làm lại riêng giọng của một cảnh.",
-  "Gemini và Eleven được đề xuất khi chọn giọng cho nhân vật.",
-  "Thêm Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite và Gemini Omni Flash 1.2 cho cảnh nhân vật nói.",
-  "Số phiên bản của ứng dụng hiện ở thanh trên cùng.",
-  "Kết nối Claude trên máy tính trong Cài đặt để Claude làm từ nhân vật, series, kịch bản tới video; Claude báo giá trước mỗi việc tốn tiền và chi trong giới hạn mỗi ngày bạn đặt.",
-  "Cảnh động dùng lại giờ luôn vừa với độ dài của cảnh.",
-  "Thống kê cho biết số tiền tiết kiệm được nhờ dùng lại tư liệu.",
-];
+export const nextBuildChanges: string[] = [];
 
 const RELEASES: Release[] = [
+  {
+    date: "2026-12-08",
+    version: "0.4.0",
+    changes: [
+      "Sửa lời vài câu trên video đã xong mà không phải tạo lại cả video: chỉ cảnh có lời đổi được làm lại.",
+      "Độ dài video chọn được từ 15 giây tới 3 phút 30 giây.",
+      "Câu thoại của nhân vật không có mặt trong cảnh giờ được lồng tiếng, nhanh hơn và rẻ hơn.",
+      "Có thể làm lại riêng giọng của một cảnh.",
+      "Gemini và Eleven được đề xuất khi chọn giọng cho nhân vật.",
+      "Thêm Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite và Gemini Omni Flash 1.2 cho cảnh nhân vật nói.",
+      "Số phiên bản của ứng dụng hiện ở thanh trên cùng.",
+      "Kết nối Claude trên máy tính trong Cài đặt để Claude làm từ nhân vật, series, kịch bản tới video; Claude báo giá trước mỗi việc tốn tiền và chi trong giới hạn mỗi ngày bạn đặt.",
+      "Cảnh động dùng lại giờ luôn vừa với độ dài của cảnh.",
+      "Thống kê cho biết số tiền tiết kiệm được nhờ dùng lại tư liệu.",
+    ],
+  },
   {
     date: "2026-12-07",
     version: "0.3.0",
