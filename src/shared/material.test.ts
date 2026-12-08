@@ -5,12 +5,14 @@ import {
   type MaterialItem,
   materialOfVideo,
   materialState,
+  reuseSavings,
   sceneIdOfVideo,
   supersededItems,
   unkeptItemsOf,
 } from "./material";
 import type { Picture } from "./shot-list";
 import type { ShotPlan } from "./shot-plan";
+import { clearShot } from "./video-fix";
 import type { JobFrame, JobShot, VideoJob } from "./video-job";
 
 const NOW = "2026-11-25T10:00:00.000Z";
@@ -248,5 +250,28 @@ describe("unkeptItemsOf", () => {
       item({ id: "other", source: { ...item().source, scriptId: "9" } }),
     ];
     expect(unkeptItemsOf(items, packed).map((i) => i.id)).toEqual(["lonely", "lonely-clip"]);
+  });
+});
+
+describe("reuseSavings", () => {
+  const takenPicture = frame("a", { source: "material", material: "m-pic", reuseSavedUsd: 0.05 });
+  const replayedClip = shot(0, "a", { reused: "m-clip", reuseSavedUsd: 0.4 });
+
+  it("adds a reused picture and a replayed clip", () => {
+    const savings = reuseSavings({ frames: [takenPicture, frame("b")], shots: [replayedClip] });
+    expect(savings?.items).toBe(2);
+    expect(savings?.usd).toBeCloseTo(0.45);
+  });
+
+  it("stops counting a replayed clip once its shot is made again", () => {
+    expect(reuseSavings({ frames: [takenPicture], shots: [clearShot(replayedClip)] })).toEqual({
+      usd: 0.05,
+      items: 1,
+    });
+  });
+
+  it("does not know the saving of a reuse recorded before amounts were kept", () => {
+    const { reuseSavedUsd: _, ...unrecorded } = takenPicture;
+    expect(reuseSavings({ frames: [unrecorded], shots: [replayedClip] })).toBeNull();
   });
 });

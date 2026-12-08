@@ -1,6 +1,7 @@
 import { type ActivityRecord, videoDoneEvent } from "./activity";
 import type { ChargeKind } from "./cost/charges";
 import type { Workspace } from "./ipc";
+import { type MaterialItem, type ReuseSavings, savingsFromUses } from "./material";
 import { MISHAP_KINDS } from "./mishaps";
 import { READ_PURPOSE } from "./speech-reading";
 import type { TimedPhase, VideoJob } from "./video-job";
@@ -109,6 +110,7 @@ type Done = Extract<ActivityRecord, { name: "video-done" }>;
 export interface CurrentVideos {
   jobs: readonly VideoJob[];
   scripts: readonly { sessionId: string; scriptId: string; title: string }[];
+  material: readonly Pick<MaterialItem, "costUsd" | "uses">[];
 }
 
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
@@ -387,7 +389,22 @@ function callsTable(calls: readonly CallRow[]): Table {
   };
 }
 
-function videosTable(calls: readonly CallRow[], names: Names): Table {
+function videoSavings(
+  done: Done | undefined,
+  first: CallRow,
+  material: CurrentVideos["material"],
+): ReuseSavings {
+  if (done?.reuseSavedUsd !== undefined && done.reusedItems !== undefined) {
+    return { usd: done.reuseSavedUsd, items: done.reusedItems };
+  }
+  return savingsFromUses(material, first);
+}
+
+function videosTable(
+  calls: readonly CallRow[],
+  names: Names,
+  material: CurrentVideos["material"],
+): Table {
   const videoCalls = grouped(
     calls.filter((c) => c.sessionId && c.scriptId),
     (c) => videoKey(c.sessionId, c.scriptId),
@@ -397,6 +414,7 @@ function videosTable(calls: readonly CallRow[], names: Names): Table {
     const done = names.latestDone.get(key);
     const sums = summed(own);
     const finalSec = done?.finalSec ?? null;
+    const savings = videoSavings(done, first, material);
     return [
       first.seriesId,
       first.seriesName,
@@ -417,6 +435,8 @@ function videosTable(calls: readonly CallRow[], names: Names): Table {
       done?.totalSec ?? null,
       ...MISHAP_KINDS.map((k) => (done ? (done.mishaps[k] ?? 0) : null)),
       sums.notionalUsd,
+      savings.usd,
+      savings.items,
     ];
   });
   return {
@@ -440,6 +460,8 @@ function videosTable(calls: readonly CallRow[], names: Names): Table {
       "total_making_sec",
       ...MISHAP_KINDS.map((k) => `mishap_${k}`),
       "notional_text_ai_usd",
+      "reuse_saved_usd",
+      "reused_items",
     ],
     rows,
   };
@@ -534,7 +556,7 @@ export function costReport(
   const calls = usage.map((line) => callRow(line, names));
   return {
     calls: callsTable(calls),
-    videos: videosTable(calls, names),
+    videos: videosTable(calls, names, current.material),
     batches: batchesTable(calls, names),
     series: seriesTable(calls, names),
   };

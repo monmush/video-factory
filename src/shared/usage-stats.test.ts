@@ -33,6 +33,8 @@ const video = (fields: Partial<StatsVideo>): StatsVideo => ({
   finalSec: 30,
   makingSec: 120,
   savedAt: null,
+  reuseSavedUsd: 0,
+  reusedItems: 0,
   ...fields,
 });
 
@@ -43,6 +45,23 @@ const data = (calls: StatsCall[], videos: StatsVideo[]): UsageData => ({
 });
 
 describe("usageStats", () => {
+  it("adds the saving by reuse of videos finished inside the period only", () => {
+    const stats = usageStats(
+      data(
+        [],
+        [
+          video({ scriptId: "a", doneAt: day(-2), reuseSavedUsd: 0.5, reusedItems: 3 }),
+          video({ scriptId: "b", doneAt: day(-10), reuseSavedUsd: 2, reusedItems: 4 }),
+          video({ scriptId: "c", doneAt: null, reuseSavedUsd: 1, reusedItems: 1 }),
+        ],
+      ),
+      "7d",
+      NOW,
+    );
+    expect(stats.reuseSavedUsd).toBe(0.5);
+    expect(stats.reusedItems).toBe(3);
+  });
+
   it("counts a call by its own day, the first day of a 7-day period included", () => {
     const stats = usageStats(
       data(
@@ -230,7 +249,7 @@ describe("usageData", () => {
         } as unknown as ActivityRecord,
       ],
       { series: [], sessions: [] },
-      { jobs: [], scripts: [] },
+      { jobs: [], scripts: [], material: [] },
     );
     expect(usageData(report).videos[0]?.makingSec).toBeNull();
   });
@@ -282,7 +301,11 @@ describe("usageData", () => {
       rev: 0,
     } as ActivityRecord;
     const result = usageData(
-      costReport(usage, [doneEvent, savedEvent], workspace, { jobs: [], scripts: [] }),
+      costReport(usage, [doneEvent, savedEvent], workspace, {
+        jobs: [],
+        scripts: [],
+        material: [],
+      }),
     );
     expect(result.calls).toEqual([
       expect.objectContaining({ usd: 0.5, kind: "clip", outcome: "used", seriesId: "series-1" }),

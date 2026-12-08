@@ -13,6 +13,7 @@ import type { Workspace } from "../shared/ipc";
 import { parseLines } from "../shared/request-reconcile";
 import { ACTIVITY_EVENTS_FILE } from "./activity";
 import { getBoard } from "./board";
+import { listMaterial } from "./material";
 import { jobsFor } from "./video/runner";
 import { dateStamp, jsonBytes, writeZipUnderFreeName, zipped } from "./zip-file";
 
@@ -22,12 +23,14 @@ async function currentVideos(
   workspace: Pick<Workspace, "series" | "sessions">,
 ): Promise<CurrentVideos> {
   const sessionIds = workspace.sessions.map((s) => s.id);
-  const [jobs, boards] = await Promise.all([
+  const [jobs, boards, material] = await Promise.all([
     Promise.all(sessionIds.map(jobsFor)),
     Promise.all(sessionIds.map((id) => getBoard(id).catch(() => null))),
+    Promise.all(workspace.series.map((s) => listMaterial(s.id).catch(() => []))),
   ]);
   return {
     jobs: jobs.flat(),
+    material: material.flat(),
     scripts: boards.flatMap((board, at) =>
       (board?.scripts ?? []).map((script) => ({
         sessionId: sessionIds[at] as string,

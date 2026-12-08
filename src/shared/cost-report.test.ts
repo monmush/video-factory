@@ -67,7 +67,7 @@ const usage: UsageLine[] = [
   { at: AT, provider: "claude-code", purpose: "draft-series-guide", notionalCostUsd: 2 },
 ];
 
-const NOTHING_CURRENT: CurrentVideos = { jobs: [], scripts: [] };
+const NOTHING_CURRENT: CurrentVideos = { jobs: [], scripts: [], material: [] };
 
 const report = () => costReport(usage, [done("s1", "a", ["kept"])], workspace, NOTHING_CURRENT);
 
@@ -146,6 +146,21 @@ describe("costReport", () => {
     expect(column(tables.batches, "session_name")).toEqual(["Lô cũ"]);
     expect(column(tables.series, "series_name")).toEqual(["Đã xóa"]);
   });
+
+  it("takes the saving by reuse from the finished video, else from the uses in Tư liệu", () => {
+    const recorded = { ...done("s1", "a", ["kept"]), reuseSavedUsd: 0.3, reusedItems: 2 };
+    const use = (sessionId: string, scriptId: string) => ({ sessionId, scriptId, at: AT });
+    const tables = costReport(usage, [recorded as ActivityRecord, done("s2", "b", [])], workspace, {
+      jobs: [],
+      scripts: [],
+      material: [
+        { costUsd: 0.1, uses: [use("s1", "a"), use("s2", "b"), use("s2", "b"), use("s2", "c")] },
+        { costUsd: null, uses: [use("s2", "b")] },
+      ],
+    });
+    expect(column(tables.videos, "reuse_saved_usd")).toEqual([0.3, 0.2]);
+    expect(column(tables.videos, "reused_items")).toEqual([2, 3]);
+  });
 });
 
 describe("costReport for videos made before the activity record", () => {
@@ -170,7 +185,11 @@ describe("costReport for videos made before the activity record", () => {
   const shots = usage.slice(0, 2);
 
   it("takes a finished video, its title, length and kept requests from its saved job", () => {
-    const tables = costReport(shots, [], workspace, { jobs: [madeEarlier()], scripts: [] });
+    const tables = costReport(shots, [], workspace, {
+      jobs: [madeEarlier()],
+      scripts: [],
+      material: [],
+    });
     expect(column(tables.calls, "outcome")).toEqual(["used", "redone"]);
     expect(column(tables.videos, "title")).toEqual(["Sếp họp toàn nói không làm"]);
     expect(column(tables.videos, "finished")).toEqual(["yes"]);
@@ -183,6 +202,7 @@ describe("costReport for videos made before the activity record", () => {
     const tables = costReport(shots, [done("s1", "a", ["old"], "Tên đã ghi")], workspace, {
       jobs: [madeEarlier()],
       scripts: [],
+      material: [],
     });
     expect(column(tables.calls, "outcome")).toEqual(["redone", "used"]);
     expect(column(tables.videos, "title")).toEqual(["Tên đã ghi"]);
@@ -193,7 +213,11 @@ describe("costReport for videos made before the activity record", () => {
     const event = (fields: Record<string, unknown>) =>
       ({ at: AT, run: "r", sessionId: "s1", scriptId: "a", ...fields }) as ActivityRecord;
     const marks = (events: ActivityRecord[], jobs: VideoJob[]) => {
-      const videos = costReport(shots, events, workspace, { jobs, scripts: [] }).videos;
+      const videos = costReport(shots, events, workspace, {
+        jobs,
+        scripts: [],
+        material: [],
+      }).videos;
       return [column(videos, "picked")[0], column(videos, "saved_at")[0]];
     };
     const picked = event({ name: "video-picked", picked: true });
@@ -221,6 +245,7 @@ describe("costReport for videos made before the activity record", () => {
           { sessionId: "s1", scriptId: "a", title: "Tên kịch bản cũ" },
           { sessionId: "s2", scriptId: "b", title: "Chỉ có kịch bản" },
         ],
+        material: [],
       },
     );
     expect(column(tables.videos, "title")).toEqual([

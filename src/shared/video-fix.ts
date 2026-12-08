@@ -102,6 +102,7 @@ export const clearShot = (s: JobShot): JobShot => ({
   costUsd: undefined,
   costBilled: undefined,
   reused: undefined,
+  reuseSavedUsd: undefined,
   materialClip: undefined,
   model: undefined,
   rejectedModels: undefined,
@@ -130,6 +131,7 @@ const clearFrame = (f: JobFrame, note?: string, model?: string): JobFrame => ({
   mishaps: [],
   error: undefined,
   materialFile: undefined,
+  reuseSavedUsd: undefined,
   ...(f.material ? { fresh: true } : {}),
 });
 

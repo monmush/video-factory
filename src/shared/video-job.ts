@@ -161,6 +161,7 @@ export interface JobShot {
   rejectedClips?: number;
   materialClip?: { id: string; file: string; seconds: number };
   reused?: string;
+  reuseSavedUsd?: number;
   note?: string;
   mishaps?: Mishap[];
   error?: string;
@@ -183,6 +184,7 @@ export interface JobFrame {
   source?: "generated" | "cover" | "photo" | "look" | "material";
   material?: string;
   materialFile?: string;
+  reuseSavedUsd?: number;
   fresh?: boolean;
   note?: string;
   plate?: string;
