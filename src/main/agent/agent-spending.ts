@@ -4,15 +4,32 @@ import { dataFile, writeJsonAtomic } from "../paths";
 import { readSettings, writeSettings } from "../settings";
 import type { SpendGuard } from "./outside-dispatch";
 import { quoteBook } from "./quotes";
-import { type DaySpent, spendLimit } from "./spend-limit";
+import { type DaySpent, type StoredSpent, spendLimit, UNREADABLE } from "./spend-limit";
 
 const FILE = "agent-spending.json";
 const MAX_DAILY_LIMIT_USD = 10000;
 
-function load(): DaySpent | null {
+const isMissing = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
+
+function load(): StoredSpent {
+  let text: string;
   try {
-    const saved = JSON.parse(readFileSync(dataFile(FILE), "utf8")) as Partial<DaySpent>;
-    return typeof saved.day === "string" && typeof saved.usd === "number" && saved.usd >= 0
+    text = readFileSync(dataFile(FILE), "utf8");
+  } catch (error) {
+    if (isMissing(error)) return null;
+    console.error("[agent] could not read today's agent spending", error);
+    return UNREADABLE;
+  }
+  const saved = parsed(text);
+  if (saved) return saved;
+  console.error("[agent] today's agent spending is not readable");
+  return UNREADABLE;
+}
+
+function parsed(text: string): DaySpent | null {
+  try {
+    const saved = JSON.parse(text) as Partial<DaySpent> | null;
+    return typeof saved?.day === "string" && typeof saved.usd === "number" && saved.usd >= 0
       ? { day: saved.day, usd: saved.usd }
       : null;
   } catch {
@@ -20,13 +37,7 @@ function load(): DaySpent | null {
   }
 }
 
-let writing = Promise.resolve();
-
-function save(spent: DaySpent) {
-  writing = writing
-    .then(() => writeJsonAtomic(dataFile(FILE), spent))
-    .catch((error) => console.error("[agent] could not save today's agent spending", error));
-}
+const save = (spent: DaySpent) => writeJsonAtomic(dataFile(FILE), spent);
 
 const dailyLimitUsd = () => {
   const limit = readSettings().agentDailyLimitUsd;
@@ -44,8 +55,13 @@ export function spendGuard(): SpendGuard {
 }
 
 export function agentSpending(): AgentSpending {
-  const { limit, spent } = spendGuard().limit.state();
-  return { limitUsd: limit, spentUsd: spent };
+  const { limit, spent, unreadable } = spendGuard().limit.state();
+  return { limitUsd: limit, spentUsd: spent, unreadable };
+}
+
+export async function startSpendingOver(): Promise<AgentSpending> {
+  await spendGuard().limit.startOver();
+  return agentSpending();
 }
 
 export async function setDailyLimit(limitUsd: unknown): Promise<AgentSpending> {

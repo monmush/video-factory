@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export const PAID_FROM_OUTSIDE =
-  "Việc tốn tiền từ ngoài chỉ bắt đầu được qua công cụ có báo giá, sau khi người dùng đồng ý giá.";
+  "Việc tốn tiền từ ngoài chỉ bắt đầu được qua công cụ có báo giá, trong giới hạn mỗi ngày người dùng đặt.";
 
 export class PaidFromOutside extends Error {
   constructor() {
@@ -9,18 +9,25 @@ export class PaidFromOutside extends Error {
   }
 }
 
-type OutsideKind = "free" | "quoted";
+export interface QuotedRecord {
+  submitted: boolean;
+}
+
+type OutsideKind = { kind: "free" } | { kind: "quoted"; record: QuotedRecord };
 
 const outside = new AsyncLocalStorage<OutsideKind>();
 
-export const asOutsideWork = <T>(work: () => T): T => outside.run("free", work);
+export const asOutsideWork = <T>(work: () => T): T => outside.run({ kind: "free" }, work);
 
-export const asQuotedWork = <T>(work: () => T): T => outside.run("quoted", work);
+export const asQuotedWork = <T>(record: QuotedRecord, work: () => T): T =>
+  outside.run({ kind: "quoted", record }, work);
 
 export const asOwnerWork = <T>(work: () => T): T => outside.exit(work);
 
 export const isOutsideWork = () => outside.getStore() !== undefined;
 
-export function refusePaidFromOutside(): void {
-  if (outside.getStore() === "free") throw new PaidFromOutside();
+export function notePaidSubmission(): void {
+  const store = outside.getStore();
+  if (store?.kind === "free") throw new PaidFromOutside();
+  if (store?.kind === "quoted") store.record.submitted = true;
 }

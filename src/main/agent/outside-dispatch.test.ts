@@ -9,26 +9,30 @@ import {
   type SpendGuard,
 } from "./outside-dispatch";
 import { SOMETHING_WENT_WRONG } from "./outside-policy";
-import { PAID_FROM_OUTSIDE, refusePaidFromOutside } from "./outside-work";
+import { notePaidSubmission, PAID_FROM_OUTSIDE } from "./outside-work";
 import { QUOTE_LIFETIME_MS, quoteBook } from "./quotes";
-import { type DaySpent, spendLimit } from "./spend-limit";
+import { type StoredSpent, spendLimit, UNREADABLE_TEXT, UNSAVED_TEXT } from "./spend-limit";
 
-function guardFor(limitUsd = 50, clock = { ms: Date.UTC(2026, 11, 7, 3) }) {
-  let saved: DaySpent | null = null;
+function guardFor(
+  limitUsd = 50,
+  clock = { ms: Date.UTC(2026, 11, 7, 3) },
+  stored: { spent: StoredSpent; failing?: boolean } = { spent: null },
+) {
   const guard: SpendGuard = {
     quotes: quoteBook(() => clock.ms),
     limit: spendLimit({
       limitUsd: () => limitUsd,
       now: () => new Date(clock.ms),
       store: {
-        load: () => saved,
-        save: (spent) => {
-          saved = spent;
+        load: () => stored.spent,
+        save: async (spent) => {
+          if (stored.failing) throw new Error("disk full");
+          stored.spent = spent;
         },
       },
     }),
   };
-  return { guard, clock, saved: () => saved };
+  return { guard, clock, stored, saved: () => stored.spent };
 }
 
 function paidClient() {
@@ -36,7 +40,7 @@ function paidClient() {
   return {
     reached,
     spend(what: string) {
-      refusePaidFromOutside();
+      notePaidSubmission();
       reached.push(what);
     },
   };
@@ -184,7 +188,7 @@ describe("what an outside agent can reach through the registered tools", () => {
 });
 
 function paidTool(paid: ReturnType<typeof paidClient>, deferred: Promise<void>[]) {
-  const state = { value: "v1", usd: 6, fails: false };
+  const state = { value: "v1", usd: 6, fails: false, failsAfterSubmitting: false };
   const tool: OutsideEntry = {
     name: "make_video",
     description: "",
@@ -197,6 +201,7 @@ function paidTool(paid: ReturnType<typeof paidClient>, deferred: Promise<void>[]
     async call({ number }) {
       if (state.fails) throw new Error("Chưa tạo được video này.");
       paid.spend(`video ${number}`);
+      if (state.failsAfterSubmitting) throw new Error("Mất kết nối.");
       deferred.push(later(() => paid.spend(`video ${number} later`)));
       return { kind: "text", text: "Đã bắt đầu." };
     },
@@ -213,7 +218,7 @@ describe("paid work an outside agent starts", () => {
   const call = (tools: OutsideEntry[], guard: SpendGuard, args: Record<string, unknown>) =>
     callOutside(tools, { name: "make_video", args, ownTextAi: true, roots: [] }, guard);
 
-  it("starts only with the quote the person agreed to, once, and never from a free tool", async () => {
+  it("starts only with the quote it was given, once, and never from a free tool", async () => {
     const paid = paidClient();
     const deferred: Promise<void>[] = [];
     const { tool } = paidTool(paid, deferred);
@@ -291,7 +296,7 @@ describe("paid work an outside agent starts", () => {
       limit: spendLimit({
         limitUsd: () => 10,
         now: () => new Date(clock.ms),
-        store: { load: saved, save: () => undefined },
+        store: { load: saved, save: async () => undefined },
       }),
     };
     expect(tokenIn(await call([tool], restarted, { number: 2 }))).toBeUndefined();
@@ -322,5 +327,42 @@ describe("paid work an outside agent starts", () => {
       isError: true,
     });
     expect(guard.limit.state().left).toBe(10);
+  });
+
+  it("keeps the amount counted when the work failed after the provider was paid", async () => {
+    const paid = paidClient();
+    const { tool, state } = paidTool(paid, []);
+    const { guard } = guardFor(10);
+    state.failsAfterSubmitting = true;
+    const token = tokenIn(await call([tool], guard, { number: 1 }));
+    expect(await call([tool], guard, { number: 1, quote: token })).toMatchObject({
+      isError: true,
+    });
+    expect(paid.reached).toEqual(["video 1"]);
+    expect(guard.limit.state().left).toBe(4);
+  });
+
+  it("starts nothing when the amount cannot be written down first", async () => {
+    const paid = paidClient();
+    const { tool } = paidTool(paid, []);
+    const { guard, stored } = guardFor(10);
+    const token = tokenIn(await call([tool], guard, { number: 1 }));
+    stored.failing = true;
+    const refused = await call([tool], guard, { number: 1, quote: token });
+    expect(textOf(refused)).toBe(UNSAVED_TEXT);
+    expect(paid.reached).toEqual([]);
+    expect(guard.limit.state().left).toBe(10);
+  });
+
+  it("refuses all agent spending while the spent file cannot be read", async () => {
+    const paid = paidClient();
+    const { tool } = paidTool(paid, []);
+    const { guard, saved } = guardFor(10, undefined, { spent: "unreadable" });
+    const quoted = await call([tool], guard, { number: 1 });
+    expect(tokenIn(quoted)).toBeUndefined();
+    expect(textOf(quoted)).toContain(UNREADABLE_TEXT);
+    expect(saved()).toBe("unreadable");
+    await guard.limit.startOver();
+    expect(tokenIn(await call([tool], guard, { number: 1 }))).toBeTruthy();
   });
 });

@@ -304,32 +304,45 @@ function AgentDailyLimit() {
     });
   };
 
+  const startOver = () =>
+    void run(async () => setSpending(await api.invoke("agent:start-spending-over")));
+
   if (!spending) return null;
   return (
-    <form
-      className="mt-3 flex items-center gap-2 text-sm"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
-      <label htmlFor="agent-daily-limit">Claude chi tối đa mỗi ngày $</label>
-      <Input
-        id="agent-daily-limit"
-        size="sm"
-        inputMode="decimal"
-        className="w-20"
-        value={draft}
-        onValueChange={setDraft}
-        onBlur={save}
-      />
-      {spending.spentUsd > 0 && (
-        <span className="text-xs text-muted-foreground tabular-nums">
-          hôm nay {formatCost(spending.spentUsd)}
-        </span>
+    <>
+      <form
+        className="mt-3 flex items-center gap-2 text-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <label htmlFor="agent-daily-limit">Claude chi tối đa mỗi ngày $</label>
+        <Input
+          id="agent-daily-limit"
+          size="sm"
+          inputMode="decimal"
+          className="w-20"
+          value={draft}
+          onValueChange={setDraft}
+          onBlur={save}
+        />
+        {spending.spentUsd > 0 && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            hôm nay {formatCost(spending.spentUsd)}
+          </span>
+        )}
+        {error && <span className="text-xs text-destructive-foreground">{error}</span>}
+      </form>
+      {spending.unreadable && (
+        <div className="mt-2 flex items-center gap-2 text-xs text-destructive-foreground">
+          Không đọc được số Claude đã chi hôm nay.
+          <Button variant="outline" size="xs" onClick={startOver}>
+            Tính lại từ $0
+          </Button>
+        </div>
       )}
-      {error && <span className="text-xs text-destructive-foreground">{error}</span>}
-    </form>
+    </>
   );
 }
 

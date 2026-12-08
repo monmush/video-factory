@@ -44,11 +44,13 @@ describe("paid submissions", () => {
 
   it("reach it for quoted outside work, and a free step inside it still cannot spend", async () => {
     const fal = fakeQueue();
-    await asQuotedWork(async () => {
+    const record = { submitted: false };
+    await asQuotedWork(record, async () => {
       await submitPaid(fal, "picture", { input: {} });
       await expect(asOutsideWork(() => submitPaid(fal, "voice", { input: {} }))).rejects.toThrow();
     });
     expect(fal.sent).toEqual(["picture"]);
+    expect(record.submitted).toBe(true);
   });
 
   it("are allowed from outside only where a redeemed quote starts the work", () => {

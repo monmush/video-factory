@@ -375,6 +375,7 @@ export interface ClaudeCodeStatus {
 export interface AgentSpending {
   limitUsd: number;
   spentUsd: number;
+  unreadable: boolean;
 }
 
 export interface AiStatus {
@@ -552,6 +553,7 @@ export interface IpcContract {
   "agent:connect-claude": { args: []; result: null };
   "agent:spending": { args: []; result: AgentSpending };
   "agent:set-daily-limit": { args: [limitUsd: number]; result: AgentSpending };
+  "agent:start-spending-over": { args: []; result: AgentSpending };
   "setup:export": { args: []; result: { file: string } };
   "setup:import": { args: []; result: ImportOutcome | null };
   "data-copy:size": { args: []; result: { files: number; bytes: number } };
@@ -808,6 +810,7 @@ export const IPC_CHANNELS = [
   "agent:connect-claude",
   "agent:spending",
   "agent:set-daily-limit",
+  "agent:start-spending-over",
   "setup:export",
   "setup:import",
   "data-copy:size",

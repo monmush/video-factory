@@ -7,7 +7,7 @@ import {
   outsideText,
   type ToolTerms,
 } from "./outside-policy";
-import { asOutsideWork, asQuotedWork, PaidFromOutside } from "./outside-work";
+import { asOutsideWork, asQuotedWork, PaidFromOutside, type QuotedRecord } from "./outside-work";
 import { type Priced, QUOTE_LIFETIME_MS, type QuoteBook, type Redeemed } from "./quotes";
 import type { SpendLimit } from "./spend-limit";
 
@@ -27,7 +27,7 @@ export interface OutsideEntry extends ToolTerms {
   readOnly?: true;
   destructive?: true;
   price?(args: Record<string, unknown>): Promise<Priced>;
-  call(args: Record<string, unknown>): Promise<OutsideAnswer>;
+  call(args: Record<string, unknown>, quoted?: Priced): Promise<OutsideAnswer>;
 }
 
 export type OutsideContent =
@@ -157,19 +157,22 @@ async function spend(
   if (typeof quote !== "string") return quoteAnswer(entry, args, priced, guard);
   const redeemed = guard.quotes.redeem(quote, entry.name, args, priced);
   if (!redeemed.ok) return quoteRefusal(redeemed);
-  const overLimit = guard.limit.reserve(priced.usd);
-  if (overLimit) return overLimit;
+  const reserved = await guard.limit.reserve(priced.usd);
+  if (typeof reserved === "string") return reserved;
   console.log(`[agent] ${entry.name} started from outside, estimated ${formatCost(priced.usd)}`);
+  const record: QuotedRecord = { submitted: false };
+  const giveBack = (usd: number) =>
+    guard.limit
+      .release(reserved, usd)
+      .catch((error) => console.error("[agent] could not give back unspent agent money", error));
   let answer: OutsideAnswer;
   try {
-    answer = await asQuotedWork(() => entry.call(args));
+    answer = await asQuotedWork(record, () => entry.call(args, priced));
   } catch (error) {
-    guard.limit.release(priced.usd);
+    if (!record.submitted) await giveBack(reserved.usd);
     throw error;
   }
-  if (answer.kind === "text" && answer.unspentUsd) {
-    guard.limit.release(Math.min(priced.usd, answer.unspentUsd));
-  }
+  if (answer.kind === "text" && answer.unspentUsd) await giveBack(answer.unspentUsd);
   return answer;
 }
 

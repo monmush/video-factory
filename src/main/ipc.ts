@@ -27,7 +27,7 @@ import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record } from "./activity";
 import { readCostReport, writeActivityExport } from "./activity-export";
-import { agentSpending, setDailyLimit } from "./agent/agent-spending";
+import { agentSpending, setDailyLimit, startSpendingOver } from "./agent/agent-spending";
 import { connectClaude } from "./agent/claude-bundle";
 import { afterAssetSaved, followVoices } from "./asset-saved";
 import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./assets";
@@ -162,6 +162,7 @@ export function registerIpc() {
   handle("agent:connect-claude", connectClaude);
   handle("agent:spending", agentSpending);
   handle("agent:set-daily-limit", setDailyLimit);
+  handle("agent:start-spending-over", startSpendingOver);
   handle("app:problem-report", async () => {
     const file = await writeProblemReport({
       dataDir: dataDir(),
