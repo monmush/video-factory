@@ -187,7 +187,7 @@ async function restoreSession(id: string) {
   await refreshWorkspace();
 }
 
-function seriesActions(series: Series, remove: () => void): RowAction[] {
+function seriesActions(series: Series, create: () => void, remove: () => void): RowAction[] {
   const deleteAction: RowAction = {
     label: "Xóa",
     icon: Trash2,
@@ -203,6 +203,7 @@ function seriesActions(series: Series, remove: () => void): RowAction[] {
   }
   const pinned = Boolean(series.pinnedAt);
   return [
+    { label: "Tạo video", icon: Plus, onClick: create },
     {
       label: pinned ? "Bỏ ghim" : "Ghim",
       icon: pinned ? PinOff : Pin,
@@ -232,13 +233,12 @@ function SeriesRow({
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
   const pinned = Boolean(series.pinnedAt);
-  const done = Boolean(series.doneAt);
   const menuShown = menuOpen || contextOpen;
-  const actions = seriesActions(series, () => setDeleting(true));
   const create = () => {
     requestSeriesFocus(series.id);
     void navigate({ to: "/series/$seriesId", params: { seriesId: series.id } });
   };
+  const actions = seriesActions(series, create, () => setDeleting(true));
 
   return (
     <div>
@@ -285,8 +285,8 @@ function SeriesRow({
             className={cn(
               "pointer-events-none absolute inset-y-0 right-0 flex items-center gap-0.5 rounded-r-[var(--control-radius)] pr-1 pl-1.5 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
               selected && !menuShown
-                ? "bg-sidebar-row-selected shadow-[-14px_0_10px_-2px_var(--sidebar-row-selected)]"
-                : "bg-sidebar-row-hover shadow-[-14px_0_10px_-2px_var(--sidebar-row-hover)]",
+                ? "bg-sidebar-row-selected shadow-[-8px_0_6px_-2px_var(--sidebar-row-selected)]"
+                : "bg-sidebar-row-hover shadow-[-8px_0_6px_-2px_var(--sidebar-row-hover)]",
               menuShown && "pointer-events-auto opacity-100",
             )}
           >
@@ -307,26 +307,6 @@ function SeriesRow({
                 <RowActionItems actions={actions} />
               </MenuPopup>
             </Menu>
-            {!done && (
-              <Button
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={`Tạo video cho ${series.name}`}
-                title="Tạo video"
-                onClick={create}
-              >
-                <Plus />
-              </Button>
-            )}
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              className="font-normal"
-              onClick={() => setDone(series.id, !done)}
-            >
-              {done ? <Undo2 /> : <Check />}
-              {done ? "Mở lại" : "Xong"}
-            </Button>
           </div>
         </ContextMenuTrigger>
         <ContextMenuPopup>
