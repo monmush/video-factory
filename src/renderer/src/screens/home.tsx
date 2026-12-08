@@ -1,10 +1,4 @@
-import {
-  availableFormat,
-  castNote,
-  FORMATS,
-  type FormatKind,
-  guidanceWithFormat,
-} from "@shared/formats";
+import { availableFormat, castNote, FORMATS, type FormatKind } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
 import type { SeriesModels } from "@shared/models";
 import { useNavigate } from "@tanstack/react-router";
@@ -40,6 +34,7 @@ export function HomePage() {
   const [dropped, setDropped] = useState<StagedImage[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const chosen = availableFormat(format);
   const note = castNote(format, characterIds.length);
 
   const dropImages = async (files: File[]) => {
@@ -68,7 +63,8 @@ export function HomePage() {
     try {
       const series = await api.invoke("series:create", {
         name,
-        guidance: guidanceWithFormat(format, guidance),
+        guidance,
+        ...(chosen ? { format: chosen.kind } : {}),
         characterIds,
         productIds,
         environmentIds,
@@ -105,7 +101,7 @@ export function HomePage() {
           busy={busy}
           rows={4}
           textareaRef={textareaRef}
-          placeholder={availableFormat(format)?.placeholder ?? PLACEHOLDER}
+          placeholder={chosen?.placeholder ?? PLACEHOLDER}
           submitLabel="Tạo series"
           onDropFiles={dropImages}
           dropHint="Thả ảnh để lưu thành bối cảnh"

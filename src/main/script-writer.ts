@@ -1,5 +1,6 @@
 import { clampTarget, statedLength } from "../shared/board";
 import { cleanCues } from "../shared/cues";
+import type { AvailableFormat } from "../shared/formats";
 import type { Asset, Script, ScriptLine } from "../shared/ipc";
 import { type Note, type NoteArea, notesBlock, WRITER_AREAS } from "../shared/notes";
 import { estimateSeconds, lengthFit, syllableBudget } from "../shared/pace";
@@ -14,6 +15,7 @@ export interface WriterContext {
   direction: string;
   targetSec: number;
   productMention: ProductMention;
+  format: AvailableFormat | null;
   storyOrToneStated: boolean;
   closingStated: boolean;
   notes: { every: Note[]; series: Note[] };
@@ -74,7 +76,7 @@ ${notes}
 ## Nhân vật
 ${assetList(
   ctx.characters,
-  "(Chưa chọn nhân vật. Dùng tối đa hai nhân vật hợp với định hướng.)",
+  ctx.format?.noCastHint ?? "(Chưa chọn nhân vật. Dùng tối đa hai nhân vật hợp với định hướng.)",
   voiceTag(ctx.characters),
 )}
 
@@ -92,6 +94,7 @@ export function rulesFor(ctx: WriterContext, targetSec: number | null, hasProduc
     storyOrToneStated: ctx.storyOrToneStated,
     closingStated: ctx.closingStated,
     accents: castAccents(ctx.characters),
+    formatRules: ctx.format?.writing ?? [],
   });
 }
 
@@ -458,11 +461,13 @@ function fixtureScript(ctx: WriterContext, story: (typeof FIXTURE_STORIES)[numbe
   const [first, second] = ctx.characters;
   const product = ctx.products[0];
   const place = ctx.environments[0]?.name ?? "Sân vườn";
+  const alone = ctx.format?.cast.max === 1;
   const speakerFor = (i: number) => {
-    const character = i % 2 === 0 ? first : (second ?? first);
+    const turn = alone ? 0 : i % 2;
+    const character = turn === 0 ? first : (second ?? first);
     return {
       characterId: character?.id ?? null,
-      speaker: character?.name ?? `Nhân vật ${(i % 2) + 1}`,
+      speaker: character?.name ?? `Nhân vật ${turn + 1}`,
     };
   };
   const lines = story.lines.map((text, i) => ({ ...speakerFor(i), text }));
@@ -474,7 +479,7 @@ function fixtureScript(ctx: WriterContext, story: (typeof FIXTURE_STORIES)[numbe
     hook: story.hook,
     lines,
     productIds: product ? [product.id] : [],
-    staging: `${place}, hai người ngồi đối diện bên bàn trà.${
+    staging: `${place}, ${alone ? "một người ngồi bên bàn trà, nhìn vào máy quay" : "hai người ngồi đối diện bên bàn trà"}.${
       product ? ` ${product.name} đặt cạnh ấm trà.` : ""
     }`,
   };

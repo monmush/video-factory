@@ -4,7 +4,7 @@ import { nativeImage } from "electron";
 import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { formatCost } from "../../shared/credits";
-import { type FormatKind, guidanceWithFormat } from "../../shared/formats";
+import { type AvailableFormatKind, availableFormat } from "../../shared/formats";
 import {
   type Asset,
   type AssetKind,
@@ -284,8 +284,10 @@ async function seriesText(seriesId: string): Promise<string> {
     Boolean,
   );
   const left = leftInApp(ws, series);
+  const format = availableFormat(series.format);
   return [
     `Series ${series.name} (id ${series.id})`,
+    format ? `Thể loại: ${format.title} (${format.kind})` : "",
     `Định hướng${series.guide && !series.guide.confirmedAt ? " (chờ người dùng xác nhận)" : ""}:\n${directionLines(series)}`,
     `Độ dài mặc định: ${seriesTargetSec(series)} giây`,
     `Cách nhắc sản phẩm: ${PRODUCT_MENTION_LABEL[effectiveMention(series.guide, series.productIds.length)]}`,
@@ -419,7 +421,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "list_series",
     description:
-      "Danh sách series trong M5 Studio: id, tên, một dòng định hướng, số phiên làm việc. Bắt đầu từ đây.",
+      "Danh sách series trong M5 Studio: id, tên, thể loại, một dòng định hướng, số phiên làm việc. Bắt đầu từ đây.",
     shape: {},
     async run() {
       const ws = await getWorkspace();
@@ -428,7 +430,8 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         .map((s) => {
           const sessions = ws.sessions.filter((x) => x.seriesId === s.id && !x.archivedAt).length;
           const direction = shortLine(summaryLine(s));
-          return `- ${s.name} (id ${s.id}): ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
+          const format = availableFormat(s.format);
+          return `- ${s.name} (id ${s.id})${format ? `, ${format.title}` : ""}: ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
         })
         .join("\n");
     },
@@ -437,7 +440,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "read_series",
     description:
-      "Đọc đầy đủ một series như người dùng thấy: định hướng theo từng mục (people, story, tone, closing, look, never, other), độ dài mặc định, cách nhắc sản phẩm, nhân vật (kèm giọng), sản phẩm, bối cảnh, mô hình, ghi nhớ và việc còn phải làm trong M5 Studio. series là id hoặc tên.",
+      "Đọc đầy đủ một series như người dùng thấy: thể loại, định hướng theo từng mục (people, story, tone, closing, look, never, other), độ dài mặc định, cách nhắc sản phẩm, nhân vật (kèm giọng), sản phẩm, bối cảnh, mô hình, ghi nhớ và việc còn phải làm trong M5 Studio. series là id hoặc tên.",
     shape: { series: z.string().min(1) },
     run: ({ series }) => seriesText(series),
   }),
@@ -449,7 +452,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
     shape: {
       name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
       format: z
-        .enum(["dialogue", "presenter"] as const satisfies readonly FormatKind[])
+        .enum(["dialogue", "presenter"] as const satisfies readonly AvailableFormatKind[])
         .optional()
         .describe("Thể loại video; bỏ trống thì không theo thể loại nào"),
       direction: DIRECTION.optional(),
@@ -477,7 +480,8 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
             libraryItems(ws, refs ?? [], kind).map((a) => a.id);
           return {
             name: args.name ?? "",
-            guidance: guidanceWithFormat(args.format, ""),
+            guidance: "",
+            ...(args.format ? { format: args.format } : {}),
             characterIds: ids(args.characters, "character"),
             productIds: ids(args.products, "product"),
             environmentIds: ids(args.places, "environment"),

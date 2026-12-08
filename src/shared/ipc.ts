@@ -1,4 +1,5 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
+import type { AvailableFormatKind } from "./formats";
 import type { MaterialItem } from "./material";
 import type { ModelKind, SeriesModels } from "./models";
 import type { Note } from "./notes";
@@ -21,6 +22,7 @@ export interface Series {
   id: string;
   name: string;
   guidance: string;
+  format?: AvailableFormatKind;
   guide?: SeriesGuide;
   characterIds: string[];
   productIds: string[];
@@ -280,6 +282,7 @@ export interface Asset {
 export interface SeriesInput {
   name: string;
   guidance: string;
+  format?: AvailableFormatKind;
   characterIds: string[];
   productIds: string[];
   environmentIds: string[];
@@ -292,7 +295,7 @@ export type SeriesUpdate = {
   pinned?: boolean;
   guide?: GuideEdit;
   bookends?: BookendChanges;
-} & Partial<SeriesInput>;
+} & Partial<Omit<SeriesInput, "format">>;
 
 export interface Workspace {
   version: 1;

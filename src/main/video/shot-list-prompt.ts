@@ -1,4 +1,7 @@
+import { availableFormat } from "../../shared/formats";
+import type { Series } from "../../shared/ipc";
 import type { MaterialOffer, OfferedPicture, OfferedScene } from "../../shared/material-offer";
+import { directionText } from "../../shared/series-guide";
 import { MAX_SOUND_WORDS } from "../../shared/sound";
 import ADDENDUM from "./shot-list-prompt.md?raw";
 
@@ -127,4 +130,12 @@ export function shotListPrompt(
     section ? `\n\n${section}\n\n` : "\n\n",
   );
   return `${rules}\n\n${withSection}`;
+}
+
+export function seriesDirectionSlot(
+  series: Pick<Series, "guide" | "guidance" | "format"> | undefined,
+): string {
+  const direction = series ? directionText(series) : "";
+  const staging = availableFormat(series?.format)?.staging ?? [];
+  return [direction, ...staging].filter(Boolean).join("\n") || "none";
 }

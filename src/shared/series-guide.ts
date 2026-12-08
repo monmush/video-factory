@@ -1,4 +1,5 @@
 import { clampTarget, DEFAULT_TARGET_SEC } from "./board";
+import { availableFormat } from "./formats";
 import type { Series } from "./ipc";
 
 export const GUIDE_SLOTS = [
@@ -117,7 +118,10 @@ function targetFromAnswer(value: unknown): number | null {
   return typeof value === "number" || typeof value === "string" ? clampTarget(value) : null;
 }
 
-export function guideFromAnswer(answer: unknown): { guide: SeriesGuide; title: string } {
+export function guideFromAnswer(
+  answer: unknown,
+  defaultSec: number = DEFAULT_TARGET_SEC,
+): { guide: SeriesGuide; title: string } {
   const raw = record(answer);
   const lines: SeriesGuide["lines"] = {};
   for (const slot of GUIDE_SLOTS) {
@@ -138,7 +142,7 @@ export function guideFromAnswer(answer: unknown): { guide: SeriesGuide; title: s
     ...(!mentionKnown || raw.productMentionGuessed === true
       ? { productMentionGuessed: true as const }
       : {}),
-    targetSec: targetSec ?? DEFAULT_TARGET_SEC,
+    targetSec: targetSec ?? defaultSec,
     ...(targetSec === null ? { targetSecGuessed: true as const } : {}),
     ...(typeof cast === "number" && Number.isInteger(cast) && cast >= 0
       ? { castMentioned: cast }
@@ -209,8 +213,8 @@ export function effectiveMention(
   return guide?.productMention ?? "natural";
 }
 
-export const seriesTargetSec = (series: Pick<Series, "guide">) =>
-  series.guide?.targetSec ?? DEFAULT_TARGET_SEC;
+export const seriesTargetSec = (series: Pick<Series, "guide" | "format">) =>
+  series.guide?.targetSec ?? availableFormat(series.format)?.targetSec ?? DEFAULT_TARGET_SEC;
 
 export const missingCast = (guide: SeriesGuide | undefined, castCount: number) =>
   Math.max(0, (guide?.castMentioned ?? 0) - castCount);

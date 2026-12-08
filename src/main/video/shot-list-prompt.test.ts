@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MaterialOffer } from "../../shared/material-offer";
-import { shotListPrompt } from "./shot-list-prompt";
+import { seriesDirectionSlot, shotListPrompt } from "./shot-list-prompt";
 
 const BASE = "Direct this script.\n## Output\nold output";
 const VIDEO = { direction: "none" };
@@ -104,5 +104,19 @@ describe("the staging prompt and the series' material", () => {
     expect(prompt).toMatch(
       /voices; every existing picture a shot names is in the table above; the first shot starts from a new picture\.\n$/,
     );
+  });
+});
+
+describe("the series direction the director reads", () => {
+  const lens = /looks straight into the lens/;
+  const series = { guidance: "Bà kể chuyện trà." };
+
+  it("tells the director a presenter looks into the lens, and nothing of the kind without a format", () => {
+    const presenter = seriesDirectionSlot({ ...series, format: "presenter" });
+    expect(presenter).toMatch(/^Bà kể chuyện trà\.\n/);
+    expect(presenter).toMatch(lens);
+    expect(seriesDirectionSlot(series)).toBe("Bà kể chuyện trà.");
+    expect(seriesDirectionSlot({ ...series, format: "dialogue" })).toBe("Bà kể chuyện trà.");
+    expect(seriesDirectionSlot(undefined)).toBe("none");
   });
 });

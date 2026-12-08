@@ -95,6 +95,18 @@ describe("parseShare", () => {
     expect(parsed.series[0]?.bookends).toEqual({ outro: { file: "outro-1.mp4", seconds: 9 } });
   });
 
+  it("carries a series' format and drops one this app does not offer", () => {
+    const parsed = shareOf(
+      workspace({ series: [series("a", { format: "presenter" }), series("b")] }),
+    );
+    expect(parsed.series.map((s) => s.format)).toEqual(["presenter", undefined]);
+    const unknown = parseShare({
+      ...valid(),
+      series: [{ ...series("c"), format: "animation" }],
+    });
+    expect(unknown.series[0]).not.toHaveProperty("format");
+  });
+
   it("carries which model made a picture and turns an older file's versions into it", () => {
     const file = "0b7a43c2-5d1e-4f7a-9c3b-2e8f6a1d4c90.png";
     const made = { model: "flux-3" as const, shape: "9:16" as const, costUsd: 0.07, at };

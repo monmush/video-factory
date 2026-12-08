@@ -15,7 +15,6 @@ import { DIRECTOR_AREAS, notesBlock } from "../../shared/notes";
 import { productPhotos } from "../../shared/product-photos";
 import { builtinRecipe } from "../../shared/recipe";
 import { restagePlan } from "../../shared/restage";
-import { directionText } from "../../shared/series-guide";
 import { NO_PLACE } from "../../shared/series-place";
 import {
   readShotList,
@@ -39,7 +38,7 @@ import { askText, parseJsonObject, textAiMode } from "../text-ai";
 import PROMPT from "./director-prompt.md?raw";
 import { checkAnswer } from "./live-prompt";
 import { productSizeNote } from "./product-size";
-import { shotListPrompt } from "./shot-list-prompt";
+import { seriesDirectionSlot, shotListPrompt } from "./shot-list-prompt";
 import { stageShotList } from "./staging";
 
 const SYSTEM =
@@ -227,7 +226,7 @@ export async function directJob(
     place: describe(place),
     cast: cast.map((c) => `- ${describe(c)}`).join("\n"),
     products: products.map((p) => `- ${describe(p)}`).join("\n") || "none",
-    series_direction: (series && directionText(series)) || "none",
+    series_direction: seriesDirectionSlot(series),
     notes: notesBlock(ws.notes, series?.notes, DIRECTOR_AREAS) || "none",
     seats,
     staging_note: script?.staging?.trim() || "none",

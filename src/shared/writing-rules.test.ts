@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AVAILABLE_FORMATS, availableFormat } from "./formats";
 import { productRuleFor, type WritingRuleInput, writingRules } from "./writing-rules";
 
 const base: WritingRuleInput = {
@@ -7,6 +8,7 @@ const base: WritingRuleInput = {
   storyOrToneStated: false,
   closingStated: false,
   accents: [],
+  formatRules: [],
 };
 
 describe("the writer's rules", () => {
@@ -48,5 +50,17 @@ describe("the writer's rules", () => {
     const rules = writingRules({ ...base, accents: ["north", "north"] });
     expect(rules.match(/Giọng miền Bắc:/g)).toHaveLength(1);
     expect(writingRules(base)).not.toMatch(/giọng ghi cạnh tên/);
+  });
+
+  it("adds the format's rules only to a series that has that format", () => {
+    const presenter = writingRules({
+      ...base,
+      formatRules: availableFormat("presenter")?.writing ?? [],
+    });
+    expect(presenter).toMatch(/cả kịch bản chỉ một nhân vật nói/);
+    const plain = writingRules(base);
+    for (const rule of AVAILABLE_FORMATS.flatMap((f) => f.writing)) {
+      expect(plain).not.toContain(rule);
+    }
   });
 });

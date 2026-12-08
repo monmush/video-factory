@@ -14,44 +14,76 @@ interface FormatBase {
   description: string;
 }
 
-export interface AvailableFormat extends FormatBase {
+interface AvailableFormatData extends FormatBase {
   status: "available";
-  recipe: string;
   cast: { min: number; max: number };
   castHint: string;
   placeholder: string;
+  targetSec: number;
+  direction: string;
+  writing: readonly string[];
+  noCastHint: string;
+  staging: readonly string[];
 }
 
 export interface ComingFormat extends FormatBase {
   status: "coming";
 }
 
-export type Format = AvailableFormat | ComingFormat;
-
-export const FORMATS: readonly Format[] = [
+const AVAILABLE = [
   {
     kind: "dialogue",
     status: "available",
     title: "Tiểu phẩm đối thoại",
     description: "Hai hoặc ba nhân vật trò chuyện với nhau.",
-    recipe:
-      "Thể loại: tiểu phẩm đối thoại. Hai hoặc ba nhân vật trò chuyện với nhau trong một tình huống đời thường. Mỗi video là một tình huống trọn vẹn, mở đầu gây tò mò và kết bằng một câu chốt.",
     cast: { min: 2, max: 3 },
     castHint: "Tiểu phẩm cần 2 hoặc 3 nhân vật.",
     placeholder:
       "Tiểu phẩm nói về điều gì: ai trò chuyện với ai, ở đâu, giọng điệu, cách nhắc đến sản phẩm…",
+    targetSec: 45,
+    direction:
+      "Tiểu phẩm đối thoại: hai hoặc ba nhân vật trò chuyện với nhau trong một tình huống đời thường. Mỗi video là một tình huống trọn vẹn gồm ba bước: tình huống mở ra ngay câu đầu, một chỗ rẽ bất ngờ ở giữa, và một câu chốt ở cuối. Các nhân vật nói với nhau, không nói với người xem.",
+    writing: [
+      "Thể loại là tiểu phẩm đối thoại: mọi nhân vật trong danh sách (hai hoặc ba người) đều có lời thoại và đối đáp qua lại với nhau, không nói với người xem.",
+      "Kịch bản đi theo ba bước: tình huống mở ra ngay câu đầu, một chỗ rẽ bất ngờ ở giữa, và câu chốt ở lượt thoại cuối.",
+      "Mỗi lượt thoại phản ứng với lượt ngay trước nó. Không nhân vật nào nói quá hai lượt liền nhau.",
+    ],
+    noCastHint: "(Chưa chọn nhân vật. Dùng hai nhân vật hợp với định hướng.)",
+    staging: [],
   },
   {
     kind: "presenter",
     status: "available",
     title: "Một nhân vật trước ống kính",
     description: "Một nhân vật nói thẳng với người xem.",
-    recipe:
-      "Thể loại: một nhân vật trước ống kính. Chỉ một nhân vật, nhìn thẳng vào máy quay và nói với người xem như đang trò chuyện. Không có người thứ hai lên tiếng.",
     cast: { min: 1, max: 1 },
     castHint: "Thể loại này cần đúng 1 nhân vật.",
     placeholder: "Nhân vật nói về điều gì: chủ đề, giọng điệu, cách nhắc đến sản phẩm…",
+    targetSec: 30,
+    direction:
+      "Một nhân vật trước ống kính: chỉ một nhân vật, nhìn thẳng vào máy quay và nói với người xem như đang trò chuyện với một người bạn. Mỗi video nói về một ý: câu đầu gây tò mò, phần giữa giải thích bằng một hoặc hai ví dụ cụ thể, câu cuối nói thẳng với người xem (một lời khuyên, một câu hỏi hoặc một lời mời). Không có người thứ hai lên tiếng.",
+    writing: [
+      "Thể loại là một nhân vật trước ống kính: cả kịch bản chỉ một nhân vật nói, nói thẳng với người xem. Không có người thứ hai, không có lời đáp.",
+      'Nhân vật xưng hô với người xem theo định hướng; định hướng không nói thì xưng "mình" và gọi người xem là "bạn".',
+      "Mỗi kịch bản nói về một ý duy nhất: câu đầu gây tò mò, phần giữa giải thích bằng một hoặc hai ví dụ cụ thể, câu cuối nói thẳng với người xem (một lời khuyên, một câu hỏi hoặc một lời mời).",
+      "Chia lời nói thành nhiều lượt thoại ngắn của cùng nhân vật đó, mỗi lượt một ý nhỏ.",
+    ],
+    noCastHint: "(Chưa chọn nhân vật. Dùng đúng một nhân vật hợp với định hướng.)",
+    staging: [
+      "Format: one person talks to the viewer. In every shot where the character speaks, the character looks straight into the lens.",
+      "There is no listener: never cut to a reaction or a listener shot. Vary the picture between lines with a different framing of the same person (medium, close) or a detail of what they talk about.",
+    ],
   },
+] as const satisfies readonly AvailableFormatData[];
+
+export type AvailableFormatKind = (typeof AVAILABLE)[number]["kind"];
+
+export type AvailableFormat = AvailableFormatData & { kind: AvailableFormatKind };
+
+export type Format = AvailableFormat | ComingFormat;
+
+export const FORMATS: readonly Format[] = [
+  ...AVAILABLE,
   {
     kind: "narrated",
     status: "coming",
@@ -90,21 +122,14 @@ export const FORMATS: readonly Format[] = [
   },
 ];
 
-export const AVAILABLE_FORMATS = FORMATS.filter(
-  (format): format is AvailableFormat => format.status === "available",
-);
+export const AVAILABLE_FORMATS: readonly AvailableFormat[] = AVAILABLE;
 
 export function availableFormat(kind: FormatKind | null | undefined): AvailableFormat | null {
   return AVAILABLE_FORMATS.find((format) => format.kind === kind) ?? null;
 }
 
-export function guidanceWithFormat(kind: FormatKind | null | undefined, text: string): string {
-  const format = availableFormat(kind);
-  if (!format) return text;
-  const trimmed = text.trim();
-  if (trimmed.startsWith(format.recipe)) return text;
-  return trimmed ? `${format.recipe}\n\n${trimmed}` : format.recipe;
-}
+export const isAvailableFormatKind = (value: unknown): value is AvailableFormatKind =>
+  AVAILABLE_FORMATS.some((format) => format.kind === value);
 
 export function castNote(
   kind: FormatKind | null | undefined,

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BrowserWindow } from "electron";
 import { scriptEvents } from "../shared/activity";
 import { boardFromFile, boardOrder, clearMarks } from "../shared/board";
+import { availableFormat } from "../shared/formats";
 import {
   type Board,
   type ChatMessage,
@@ -239,6 +240,7 @@ export async function writerContext(sessionId: string): Promise<writer.WriterCon
     direction: directionText(series),
     targetSec: seriesTargetSec(series),
     productMention: effectiveMention(series.guide, series.productIds.length),
+    format: availableFormat(series.format),
     storyOrToneStated: states.storyOrTone,
     closingStated: states.closing,
     notes: { every: ws.notes ?? [], series: series.notes ?? [] },

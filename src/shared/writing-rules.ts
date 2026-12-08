@@ -9,6 +9,7 @@ export interface WritingRuleInput {
   storyOrToneStated: boolean;
   closingStated: boolean;
   accents: readonly VoiceAccent[];
+  formatRules: readonly string[];
 }
 
 export function productRuleFor(
@@ -42,6 +43,7 @@ const cueList = Object.keys(CUES)
 export function writingRules(input: WritingRuleInput): string {
   const rules = [
     "Định hướng series quyết định nhân vật là ai, cách xưng hô, kiểu chuyện, giọng điệu và câu kết. Làm đúng theo đó.",
+    ...input.formatRules,
     `${input.targetSec ? `Video dọc dài khoảng ${input.targetSec} giây. ` : ""}Mỗi kịch bản là một câu chuyện độc lập, không nhắc đến kịch bản khác.`,
     "Chỉ dùng nhân vật trong danh sách. Không thêm người, giọng nói hay con vật khác.",
     "Lời thoại là tiếng Việt nói tự nhiên: câu ngắn, dễ nói nhanh, không văn viết.",
