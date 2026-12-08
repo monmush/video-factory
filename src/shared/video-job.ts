@@ -3,6 +3,7 @@ import type { FirstPass } from "./cost/estimate";
 import type { DirectionEntry } from "./direction";
 import { cutMarksOf } from "./download";
 import type { ScriptLine } from "./ipc";
+import type { WordDraft } from "./line-words";
 import {
   keyframeDeps,
   type LiveDirection,
@@ -277,9 +278,11 @@ export interface VideoJob {
   firstPass?: FirstPass;
   pastCostUsd?: number;
   autoRedos?: number;
+  wordDrafts?: WordDraft[];
 }
 
 export interface JobCut {
+  lines?: ScriptLine[];
   plan?: ShotPlan;
   dialogue?: string;
   dialogueSec?: number;
@@ -302,6 +305,7 @@ export interface JobCut {
 }
 
 export const cutOf = (job: Omit<VideoJob, "version">): JobCut => ({
+  lines: job.lines,
   plan: job.plan,
   dialogue: job.dialogue,
   dialogueSec: job.dialogueSec,
