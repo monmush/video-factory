@@ -1,4 +1,4 @@
-import { STARTER_KHOA, STARTER_LINH } from "./starters";
+import { STARTER_CO_HANH, STARTER_KHOA, STARTER_LINH } from "./starters";
 
 export type FormatKind =
   | "dialogue"
@@ -27,6 +27,7 @@ interface AvailableFormatData extends FormatBase {
   writing: readonly string[];
   noCastHint: string;
   staging: readonly string[];
+  speakerUnseen: boolean;
 }
 
 export interface ComingFormat extends FormatBase {
@@ -54,6 +55,7 @@ const AVAILABLE = [
     ],
     noCastHint: "(Chưa chọn nhân vật. Dùng hai nhân vật hợp với định hướng.)",
     staging: [],
+    speakerUnseen: false,
   },
   {
     kind: "presenter",
@@ -78,6 +80,62 @@ const AVAILABLE = [
       "Format: one person talks to the viewer. In every shot where the character speaks, the character looks straight into the lens.",
       "There is no listener: never cut to a reaction or a listener shot. Vary the picture between lines with a different framing of the same person (medium, close) or a detail of what they talk about.",
     ],
+    speakerUnseen: false,
+  },
+  {
+    kind: "narrated",
+    status: "available",
+    title: "Kể chuyện có giọng đọc",
+    description: "Giọng đọc dẫn chuyện trên các cảnh minh họa.",
+    cast: { min: 1, max: 1 },
+    starterCast: [STARTER_CO_HANH],
+    castHint: "Thể loại này cần đúng 1 người kể.",
+    placeholder:
+      "Câu chuyện kể về điều gì: người kể là ai, chuyện ở đâu, giọng kể, cách nhắc đến sản phẩm…",
+    targetSec: 45,
+    direction:
+      "Kể chuyện có giọng đọc: một người kể một câu chuyện ngắn. Người kể chỉ có giọng, không lên hình. Các cảnh minh họa câu chuyện bằng bối cảnh, đồ vật và đôi tay, không lộ mặt ai.",
+    writing: [
+      "Thể loại là kể chuyện có giọng đọc: mọi lượt thoại đều của người kể, nhân vật duy nhất trong danh sách. Người kể chỉ có giọng, không lên hình.",
+      'Kể ở ngôi thứ ba hoặc xưng "tôi", như kể lại một chuyện. Không phải cuộc trò chuyện, không có câu nói qua lại giữa các nhân vật.',
+      "Câu chuyện có một hình ảnh mở đầu, một chỗ rẽ nhỏ ở giữa và một câu kết đáng nhớ.",
+      "Câu ngắn, dễ đọc thành tiếng. Mỗi lượt thoại là một khoảnh khắc vẽ được thành hình.",
+    ],
+    noCastHint:
+      "(Chưa chọn nhân vật. Không tạo nhiều người nói; viết mọi lượt thoại cho một người kể.)",
+    staging: [
+      "Format: one narrator tells a short story. The narrator is only heard, never on screen, and no person with a readable face appears in any shot.",
+      "Shots are `wide` (the place, set for the story) and `detail` (objects, hands, an action). Alternate them; never the same kind three times in a row. The pictures of each line show what that line talks about.",
+      "Lean on atmosphere, objects and the place that carry each beat of the story: the light, a texture, a thing left on a table, a door half open.",
+    ],
+    speakerUnseen: true,
+  },
+  {
+    kind: "faceless",
+    status: "available",
+    title: "Video không lộ mặt",
+    description: "Chia sẻ kiến thức, mẹo vặt mà không cần lên hình.",
+    cast: { min: 1, max: 1 },
+    starterCast: [STARTER_LINH],
+    castHint: "Thể loại này cần đúng 1 giọng nói.",
+    placeholder: "Video chỉ cách làm gì: làm bằng gì, ở đâu, giọng nói, cách nhắc đến sản phẩm…",
+    targetSec: 30,
+    direction:
+      "Video không lộ mặt: chỉ thấy đôi tay, đồ vật và bối cảnh. Một giọng nói giải thích cho người xem. Không bao giờ lộ mặt ai.",
+    writing: [
+      "Thể loại là video không lộ mặt: mọi lượt thoại đều của một giọng nói, nhân vật duy nhất trong danh sách. Người nói chỉ có giọng, không lên hình.",
+      'Nói thẳng với người xem, gọi người xem là "bạn". Mỗi lượt thoại là một bước hoặc một điều cần biết, chỉ ra được bằng đôi tay hoặc đồ vật.',
+      "Câu đầu nói người xem sẽ nhận được gì; câu cuối là kết quả hoặc một lời mời ngắn.",
+      "Không có câu nào cần thấy mặt người hay phản ứng của ai.",
+    ],
+    noCastHint:
+      "(Chưa chọn nhân vật. Không tạo nhiều người nói; viết mọi lượt thoại cho một người kể.)",
+    staging: [
+      "Format: hands, objects and the place; one voice explains. The voice is never on screen, and no person with a readable face appears in any shot. Hands and forearms are welcome.",
+      "Shots are `wide` (the place, set for the task) and `detail` (objects, hands, an action). Alternate them; never the same kind three times in a row. The pictures of each line show what that line talks about.",
+      "Lean on hands doing the thing step by step on a surface: each step the voice names is shown at its words, close enough to follow.",
+    ],
+    speakerUnseen: true,
   },
 ] as const satisfies readonly AvailableFormatData[];
 
@@ -89,12 +147,6 @@ export type Format = AvailableFormat | ComingFormat;
 
 export const FORMATS: readonly Format[] = [
   ...AVAILABLE,
-  {
-    kind: "narrated",
-    status: "coming",
-    title: "Kể chuyện có giọng đọc",
-    description: "Giọng đọc dẫn chuyện trên các cảnh minh họa.",
-  },
   {
     kind: "product",
     status: "coming",
@@ -114,12 +166,6 @@ export const FORMATS: readonly Format[] = [
     description: "Câu chuyện nối tiếp qua từng tập, cùng dàn nhân vật.",
   },
   {
-    kind: "faceless",
-    status: "coming",
-    title: "Video không lộ mặt",
-    description: "Chia sẻ kiến thức, mẹo vặt mà không cần lên hình.",
-  },
-  {
     kind: "animation",
     status: "coming",
     title: "Hoạt hình",
@@ -129,12 +175,17 @@ export const FORMATS: readonly Format[] = [
 
 export const AVAILABLE_FORMATS: readonly AvailableFormat[] = AVAILABLE;
 
+export const AVAILABLE_FORMAT_KINDS: readonly AvailableFormatKind[] = AVAILABLE.map((f) => f.kind);
+
 export function availableFormat(kind: FormatKind | null | undefined): AvailableFormat | null {
   return AVAILABLE_FORMATS.find((format) => format.kind === kind) ?? null;
 }
 
 export const isAvailableFormatKind = (value: unknown): value is AvailableFormatKind =>
   AVAILABLE_FORMATS.some((format) => format.kind === value);
+
+export const isSpeakerUnseen = (kind: FormatKind | null | undefined): boolean =>
+  availableFormat(kind)?.speakerUnseen ?? false;
 
 export function castNote(
   kind: FormatKind | null | undefined,

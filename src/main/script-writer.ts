@@ -7,7 +7,7 @@ import { estimateSeconds, lengthFit, syllableBudget } from "../shared/pace";
 import type { ProductMention } from "../shared/series-guide";
 import { accentOfVoice, characterVoice } from "../shared/voices";
 import { productRuleFor, writingRules } from "../shared/writing-rules";
-import { FIXTURE_STORIES } from "./script-fixtures";
+import { FIXTURE_NARRATION, FIXTURE_STORIES } from "./script-fixtures";
 import { askText, parseJsonObject, textAiMode } from "./text-ai";
 
 export interface WriterContext {
@@ -102,7 +102,12 @@ export const TITLE_RULE = "ý chính của video, tối đa 8 chữ";
 export const HOOK_RULE =
   "câu hỏi hoặc điều bất ngờ mở đầu video, tối đa 14 chữ; không tóm tắt câu chuyện";
 
-const SCRIPT_SHAPE = `{"title":"${TITLE_RULE}","hook":"${HOOK_RULE}","lines":[{"speaker":"@handle nhân vật","text":"lời thoại"}],"products":["@handle sản phẩm"],"staging":"1–2 câu tiếng Việt: bối cảnh, vị trí nhân vật, sản phẩm đặt ở đâu"}`;
+const STAGING_SEEN = "bối cảnh, vị trí nhân vật, sản phẩm đặt ở đâu";
+const STAGING_UNSEEN =
+  "bối cảnh, đồ vật và việc đôi tay làm, sản phẩm đặt ở đâu; người nói không lên hình";
+
+const scriptShape = (format: AvailableFormat | null) =>
+  `{"title":"${TITLE_RULE}","hook":"${HOOK_RULE}","lines":[{"speaker":"@handle nhân vật","text":"lời thoại"}],"products":["@handle sản phẩm"],"staging":"1–2 câu tiếng Việt: ${format?.speakerUnseen ? STAGING_UNSEEN : STAGING_SEEN}"}`;
 
 function writerSystem(ctx: WriterContext, targetSec: number | null, hasProduct: boolean) {
   return `Bạn là biên kịch cho một series video ngắn dọc trên TikTok của một thương hiệu.
@@ -113,7 +118,7 @@ ${rulesFor(ctx, targetSec, hasProduct)}
 
 Trước khi trả lời, tự kiểm tra từng quy tắc và sửa nếu sai.
 Chỉ trả về một đối tượng JSON hợp lệ, không markdown, đúng dạng:
-${SCRIPT_SHAPE}`;
+${scriptShape(ctx.format)}`;
 }
 
 function avoidBlock(ctx: WriterContext) {
@@ -457,11 +462,19 @@ export function fixtureRoute(
   return { action: "add", topics, direction: "", targetSec };
 }
 
+const fixtureStaging = (alone: boolean, unseen: boolean) => {
+  if (unseen) return "chỉ thấy bàn trà, ấm chén và đôi tay pha trà; người kể không lên hình";
+  return alone
+    ? "một người ngồi bên bàn trà, nhìn vào máy quay"
+    : "hai người ngồi đối diện bên bàn trà";
+};
+
 function fixtureScript(ctx: WriterContext, story: (typeof FIXTURE_STORIES)[number]): WrittenScript {
   const [first, second] = ctx.characters;
   const product = ctx.products[0];
   const place = ctx.environments[0]?.name ?? "Sân vườn";
   const alone = ctx.format?.cast.max === 1;
+  const unseen = ctx.format?.speakerUnseen ?? false;
   const speakerFor = (i: number) => {
     const turn = alone ? 0 : i % 2;
     const character = turn === 0 ? first : (second ?? first);
@@ -470,7 +483,10 @@ function fixtureScript(ctx: WriterContext, story: (typeof FIXTURE_STORIES)[numbe
       speaker: character?.name ?? `Nhân vật ${turn + 1}`,
     };
   };
-  const lines = story.lines.map((text, i) => ({ ...speakerFor(i), text }));
+  const lines = (unseen ? FIXTURE_NARRATION : story.lines).map((text, i) => ({
+    ...speakerFor(i),
+    text,
+  }));
   if (product) {
     lines.push({ ...speakerFor(lines.length), text: `Vậy mình pha ấm ${product.name} nhé.` });
   }
@@ -479,7 +495,7 @@ function fixtureScript(ctx: WriterContext, story: (typeof FIXTURE_STORIES)[numbe
     hook: story.hook,
     lines,
     productIds: product ? [product.id] : [],
-    staging: `${place}, ${alone ? "một người ngồi bên bàn trà, nhìn vào máy quay" : "hai người ngồi đối diện bên bàn trà"}.${
+    staging: `${place}, ${fixtureStaging(alone, unseen)}.${
       product ? ` ${product.name} đặt cạnh ấm trà.` : ""
     }`,
   };

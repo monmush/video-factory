@@ -27,10 +27,10 @@ export function useSeriesPlaceIds(sessionId: string): string[] {
   return series.find((s) => s.id === session?.seriesId)?.environmentIds ?? [];
 }
 
-function useSeriesModels(sessionId: string) {
+function useSessionSeries(sessionId: string) {
   const { sessions, series } = useWorkspace();
   const session = sessions.find((s) => s.id === sessionId);
-  return series.find((s) => s.id === session?.seriesId)?.models;
+  return series.find((s) => s.id === session?.seriesId);
 }
 
 function useCheckOpts(sessionId: string) {
@@ -38,6 +38,7 @@ function useCheckOpts(sessionId: string) {
     opts: {
       placeIds: useSeriesPlaceIds(sessionId),
       seriesTargetSec: useSeriesTargetSec(sessionId),
+      format: useSessionSeries(sessionId)?.format ?? null,
     },
   };
 }
@@ -48,7 +49,7 @@ export function useMakeVideos({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
   const { assets } = useWorkspace();
   const { opts } = useCheckOpts(sessionId);
-  const models = useSeriesModels(sessionId);
+  const models = useSessionSeries(sessionId)?.models;
   const [scope, setScope] = useState<string[] | null>(null);
 
   const needsCheck = (ids: string[]) => {
@@ -184,6 +185,20 @@ function ReadyCheckBody({
                           </MenuItem>
                         </MenuPopup>
                       </Menu>
+                    </Problem>
+                  ) : b.kind === "voice-not-read" ? (
+                    <Problem
+                      key={`${c.script.id}-${b.characterId}-voice`}
+                      number={number(c)}
+                      text={`Giọng của ${name(b.characterId)} chưa đọc lời dẫn được`}
+                    >
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setEditing(check.characters.get(b.characterId) ?? null)}
+                      >
+                        Tạo lại giọng
+                      </Button>
                     </Problem>
                   ) : (
                     <Problem

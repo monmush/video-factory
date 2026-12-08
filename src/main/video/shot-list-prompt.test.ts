@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MaterialOffer } from "../../shared/material-offer";
-import { seriesDirectionSlot, shotListPrompt } from "./shot-list-prompt";
+import DIRECTOR_PROMPT from "./director-prompt.md?raw";
+import { forSpeaker, seriesDirectionSlot, shotListPrompt } from "./shot-list-prompt";
 
 const BASE = "Direct this script.\n## Output\nold output";
 const VIDEO = { direction: "none" };
@@ -118,5 +119,42 @@ describe("the series direction the director reads", () => {
     expect(seriesDirectionSlot(series)).toBe("Bà kể chuyện trà.");
     expect(seriesDirectionSlot({ ...series, format: "dialogue" })).toBe("Bà kể chuyện trà.");
     expect(seriesDirectionSlot(undefined)).toBe("none");
+  });
+});
+
+describe("a format whose speaker is never on screen", () => {
+  const tidy = (text: string) => {
+    expect(text).not.toMatch(/\{\{[#/]/);
+    expect(text).not.toMatch(/\n\n\n/);
+    expect(text).not.toMatch(/[^\n]\n#+ /);
+  };
+
+  it("gives the director no speaker, listener or cast to stage", () => {
+    const unseen = forSpeaker(DIRECTOR_PROMPT, true);
+    tidy(unseen);
+    expect(unseen).not.toMatch(/\| `speaker`|\| `listener`|Seats \(fixed|C8 Reactions|Faces carry/);
+    expect(unseen).toMatch(/Narration \(locked, numbered; one narrator heard over the pictures/);
+    const seen = forSpeaker(DIRECTOR_PROMPT, false);
+    tidy(seen);
+    expect(seen).toMatch(/\| `speaker`[\s\S]*Seats \(fixed[\s\S]*Dialogue \(locked, numbered\)/);
+    expect(seen).not.toMatch(/narrat/i);
+  });
+
+  it("asks for pictures without people and shots that never speak", () => {
+    const unseen = shotListPrompt(BASE, { ...VIDEO, speakerUnseen: true });
+    tidy(unseen);
+    expect(unseen).not.toMatch(/\| `speak`|character \| action|cast names|whole cast/);
+    expect(unseen).toMatch(/"type": "wide \| detail"/);
+    expect(unseen).toMatch(/"seats": \[\],/);
+    const scene = shotListPrompt(BASE, {
+      ...VIDEO,
+      speakerUnseen: true,
+      reuse: true,
+      material: { offer: null, names: NAMES },
+    });
+    expect(scene).toMatch(/the place at rest with nobody in it/);
+    const seen = shotListPrompt(BASE, VIDEO);
+    tidy(seen);
+    expect(seen).toMatch(/"type": "speaker \| listener \| wide \| detail"/);
   });
 });

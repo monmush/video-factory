@@ -15,7 +15,7 @@ const DRAFT_SYSTEM = `Bạn đọc mô tả thô của người dùng về một
 Người dùng không phải biên kịch hay đạo diễn. Họ đọc bản định hướng để kiểm tra bạn hiểu đúng chưa, nên viết ngắn, cụ thể, bằng lời thường, tiếng Việt. Mỗi mục một đến hai câu ngắn.
 
 Các mục:
-- people: từng nhân vật là ai trong series (vai, tính cách, cách nói) và họ xưng hô với nhau thế nào. Dùng đúng tên trong danh sách nhân vật. Không tả ngoại hình.
+- people: từng nhân vật là ai trong series (vai, tính cách, cách nói) và cách xưng hô: với nhau, hoặc với người xem khi chỉ một người nói. Dùng đúng tên trong danh sách nhân vật. Không tả ngoại hình.
 - story: mỗi video kể chuyện gì và đi theo trình tự nào (mở đầu, diễn biến, kết).
 - tone: giọng điệu và mức độ của nó. Người dùng có đưa câu thoại mẫu thì chép nguyên văn vào đây.
 - closing: câu kết lặp lại ở mọi video. Người dùng có đưa thì chép nguyên văn.

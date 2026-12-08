@@ -14,7 +14,7 @@ import {
   withMaterialAvailability,
 } from "../../shared/material-offer";
 import { OUTPUT_RESOLUTION } from "../../shared/output-size";
-import { castOf, seatsFor } from "../../shared/shot-plan";
+import { onScreenCast, seatsFor } from "../../shared/shot-plan";
 import type { VideoJob } from "../../shared/video-job";
 import { listMaterial } from "../material";
 import { getWorkspace } from "../store";
@@ -72,7 +72,8 @@ export async function stagingMaterial(
   if (!reuseInSeries(first, job.seriesId) || !job.useEnvironment || !place) {
     return { release: nothingToRelease };
   }
-  const seating = seatsFor(castOf(job.lines));
+  const format = first.series.find((s) => s.id === job.seriesId)?.format;
+  const seating = seatsFor(onScreenCast(job.lines, format));
   const lock = `${job.seriesId}#${seatingKey(seating)}`;
   for (;;) {
     if (signal.aborted) throw new StagingStopped();

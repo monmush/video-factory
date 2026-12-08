@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { MaterialOffer, OfferedPicture, OfferedScene } from "./material-offer";
-import { readShotList, rulesShotList, type ShotListAnswer, shotListErrors } from "./shot-list";
+import {
+  readShotList,
+  rulesShotList,
+  type ShotListAnswer,
+  shotListAnswer,
+  shotListErrors,
+} from "./shot-list";
 import { answer, CTX } from "./shot-list.fixture";
-import { rulesPlan } from "./shot-plan";
+import { onScreenCast, type PlanContext, rulesPlan } from "./shot-plan";
 
 const NO_MOTION = { motion: false };
 
@@ -238,6 +244,38 @@ describe("rulesShotList", () => {
 
   it("keeps the problems of a refused plan", () => {
     expect(rulesShotList(CTX, rulesPlan(CTX, ["x"])).shots.problems).toEqual(["x"]);
+  });
+});
+
+describe("a narrator who is never on screen", () => {
+  const narrated: PlanContext = {
+    ...CTX,
+    lines: CTX.lines.map((l) => ({ ...l, characterId: "a", speaker: "An" })),
+    cast: [],
+  };
+
+  it("puts nobody on screen in the formats whose speaker is unseen", () => {
+    expect(onScreenCast(CTX.lines, "narrated")).toEqual([]);
+    expect(onScreenCast(CTX.lines, "faceless")).toEqual([]);
+    expect(onScreenCast(CTX.lines, "dialogue")).toEqual(["a", "b"]);
+    expect(onScreenCast(CTX.lines, undefined)).toEqual(["a", "b"]);
+  });
+
+  it("falls back to pictures of the place and details, never a lip-synced shot", () => {
+    const list = rulesShotList(narrated);
+    expect(list.shots.seats).toEqual([]);
+    expect(list.shots.shots.map((s) => s.kind)).toEqual(["wide", "detail", "wide"]);
+    expect(list.routes.some((r) => r.route === "lip-sync")).toBe(false);
+    expect(list.pictures.every((p) => p.people.length === 0)).toBe(true);
+    const again = readShotList(shotListAnswer(list, narrated) as ShotListAnswer, narrated, {
+      motion: true,
+    });
+    expect(again.errors).toEqual([]);
+  });
+
+  it("refuses a director's speaker shot", () => {
+    const told = readShotList(answer(), narrated, NO_MOTION);
+    expect(told.errors.join(" ")).toMatch(/"An" is not in the cast/);
   });
 });
 

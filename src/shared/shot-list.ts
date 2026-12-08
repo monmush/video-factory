@@ -127,7 +127,11 @@ export function shotListErrors(list: ShotList, ctx: PlanContext, caps: ShotListC
   }
   if (ctx.hasPlace) {
     if (list.pictures[0]?.kind !== "master") {
-      errors.push("The first picture is the master: the whole place with the whole cast.");
+      errors.push(
+        ctx.cast.length
+          ? "The first picture is the master: the whole place with the whole cast."
+          : "The first picture is the master: the whole place, with nobody in it.",
+      );
     }
     if (list.pictures.filter((p) => p.kind === "master").length > 1) {
       errors.push("Make only one master picture.");

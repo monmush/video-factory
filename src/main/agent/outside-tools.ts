@@ -4,7 +4,7 @@ import { nativeImage } from "electron";
 import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { formatCost } from "../../shared/credits";
-import { type AvailableFormatKind, availableFormat } from "../../shared/formats";
+import { AVAILABLE_FORMAT_KINDS, AVAILABLE_FORMATS, availableFormat } from "../../shared/formats";
 import {
   type Asset,
   type AssetKind,
@@ -153,6 +153,14 @@ export function assetArg(ws: Readonly<Workspace>, ref: string, kind?: AssetKind)
   }
   return findOne(ofKind, ref, assetWords);
 }
+
+const castText = ({ min, max }: { min: number; max: number }) =>
+  min === max ? `${min} nhân vật` : `${min} đến ${max} nhân vật`;
+
+const FORMATS_TEXT = AVAILABLE_FORMATS.map(
+  (f) =>
+    `${f.kind} là ${f.title} (${castText(f.cast)}${f.speakerUnseen ? ", chỉ nghe giọng, không lên hình" : ""}): ${f.description.charAt(0).toLowerCase()}${f.description.slice(1).replace(/\.$/, "")}`,
+).join("; ");
 
 const SUMMARY_LENGTH = 160;
 
@@ -450,12 +458,11 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
 
   define({
     name: "create_series",
-    description:
-      "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): dialogue là tiểu phẩm đối thoại, hai hoặc ba nhân vật trò chuyện trong một tình huống ngắn; presenter là một nhân vật nói thẳng với người xem trước ống kính. Trả về series như read_series, kèm việc còn lại.",
+    description: `Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): ${FORMATS_TEXT}. Trả về series như read_series, kèm việc còn lại.`,
     shape: {
       name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
       format: z
-        .enum(["dialogue", "presenter"] as const satisfies readonly AvailableFormatKind[])
+        .enum(AVAILABLE_FORMAT_KINDS)
         .optional()
         .describe("Thể loại video; bỏ trống thì không theo thể loại nào"),
       direction: DIRECTION.optional(),

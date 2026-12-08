@@ -155,6 +155,17 @@ The video model turns each speaking still, the speaker's voice sample and a text
 
 Unverified: whether either model holds the voice from the sample across clips, Vietnamese quality of the voice-making model, and Wan 3.0's first frame (no start-frame input on its reference endpoint). Not built: music; remaking a speaker shot, a segment or a line; the H3 Max overrun is not measured or trimmed beyond what speech detection does; the estimate before a plan still counts generated pictures for a series without a place.
 
+## Formats whose speaker is never seen (8 December 2026; built, fixture mode only)
+
+"Kể chuyện có giọng đọc" (`narrated`) and "Video không lộ mặt" (`faceless`) have one speaker who is heard and never seen, and no person with a readable face is on screen (`speakerUnseen` in `src/shared/formats.ts`). Nothing new is stored on the series, script or job: the job reaches the series' format through `seriesId`.
+
+- **Nobody on screen:** `onScreenCast` (`src/shared/shot-plan.ts`) is the cast the director stages, the material reuse key, the live pictures' reference people and the people check all use. It is the speakers for the other formats and empty for these two, so the narrator has no seat and is never drawn into the master.
+- **Shots:** only `wide` (the place, set for the story) and `detail` (objects, hands, an action). An empty cast makes the existing checks refuse any `speaker` or `listener` shot, character picture or named person. The rules fallback (`rulesPlan`) gives a line whose speaker is not on screen a `wide` or `detail` shot in turn, so it never lip-syncs.
+- **Prompts:** the director and shot-list prompts keep both versions of the rules that differ (`{{#seen}}…{{/seen}}`, `{{#unseen}}…{{/unseen}}`, chosen by `forSpeaker` in `src/main/video/shot-list-prompt.ts`); the format's `staging` adds the positive rules (narrated leans on atmosphere, objects and place; faceless on hands doing the thing step by step). The lines reach the director as narration.
+- **Voice:** every line is read by the voice model ("Lồng tiếng", see "Lines read by a voice model" above); no lip-synced clip is paid for. The ready check refuses a speaker whose voice cannot read (an old made voice with no recorded model or preset: "Giọng của X chưa đọc lời dẫn được", "Tạo lại giọng") and does not ask for the speaker's picture.
+- **People check:** with nobody seated, every picture but a character picture is checked for readable faces only (`faces` in the question, `scenePeopleProblem` in `src/main/video/still-people.ts`); hands, arms, a back or a far-away figure are allowed. Before, a wide picture with hands could be counted as one person and drawn again.
+- **Not built:** silent characters seen on screen in `narrated`.
+
 ## Fixture mode
 
 `pnpm dev` simulates every provider step in a few seconds with sample media, so the whole flow can be driven for free. `HYAN_FIXTURE_FAIL="2,4x2"` makes shot 2 fail once and shot 4 twice. Real requests need `HYAN_PROVIDER_MODE=live`.

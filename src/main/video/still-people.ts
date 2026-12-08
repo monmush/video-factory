@@ -10,3 +10,22 @@ export function characterPeopleProblem(
   }
   return !/shoulder/i.test(frame.framing ?? "") && seen !== 1 ? `${seen} people` : null;
 }
+
+export interface SeenPeople {
+  people?: number;
+  faces?: number;
+}
+
+const facesProblem = (faces: number | undefined) =>
+  faces ? `${faces} readable face${faces > 1 ? "s" : ""}, should show none` : null;
+
+export function scenePeopleProblem(
+  frame: Pick<JobFrame, "kind">,
+  seen: SeenPeople,
+  seated: number,
+): string | null {
+  if (frame.kind === "character") return null;
+  if (seated === 0) return facesProblem(seen.faces);
+  if (frame.kind !== "wide" || seen.people === undefined) return null;
+  return seen.people === seated ? null : `${seen.people} people, should be ${seated}`;
+}

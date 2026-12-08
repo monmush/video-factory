@@ -1,8 +1,10 @@
 import { boardOrder } from "./board";
+import { type FormatKind, isSpeakerUnseen } from "./formats";
 import type { Asset, Script, Session } from "./ipc";
 import { lengthFit, scriptSeconds, scriptTargetSec } from "./pace";
 import { flaggedPlaces } from "./place-check";
-import { sameVoiceKey } from "./voice-takes";
+import { canBeRead } from "./speech-reading";
+import { pinnedVoiceChoice, sameVoiceKey } from "./voice-takes";
 import { characterVoice } from "./voices";
 
 export const finishedScripts = (scripts: Script[]) =>
@@ -27,7 +29,8 @@ export function assertCommitted(session: Session, scripts: Script[], scriptId: s
 
 export type Blocker =
   | { kind: "unknown-speaker"; speaker: string }
-  | { kind: "no-image"; characterId: string };
+  | { kind: "no-image"; characterId: string }
+  | { kind: "voice-not-read"; characterId: string };
 
 export interface ScriptCheck {
   script: Script;
@@ -50,6 +53,11 @@ export interface ReadyCheck {
 
 const speakerKey = (name: string) => name.trim().toLocaleLowerCase("vi");
 
+const voiceReadsNarration = (character: Asset) => {
+  const pinned = pinnedVoiceChoice(character, "", {});
+  return !pinned || canBeRead(pinned);
+};
+
 function unknownSpeakers(script: Script, assets: readonly Asset[]): string[] {
   const names = script.lines
     .filter((l) => !l.characterId || !assets.some((a) => a.id === l.characterId))
@@ -61,6 +69,7 @@ export function checkScript(
   script: Script,
   assets: readonly Asset[],
   seriesTargetSec: number,
+  format: FormatKind | null | undefined,
 ): ScriptCheck {
   const seconds = scriptSeconds(script, seriesTargetSec);
   const targetSec = scriptTargetSec(script, seriesTargetSec);
@@ -69,10 +78,15 @@ export function checkScript(
     speaker,
   }));
   const speaking = new Set(script.lines.flatMap((l) => l.characterId ?? []));
+  const unseen = isSpeakerUnseen(format);
   for (const id of speaking) {
     const character = assets.find((a) => a.id === id);
-    if (character && character.images.length === 0) {
+    if (!character) continue;
+    if (!unseen && character.images.length === 0) {
       blockers.push({ kind: "no-image", characterId: id });
+    }
+    if (unseen && !voiceReadsNarration(character)) {
+      blockers.push({ kind: "voice-not-read", characterId: id });
     }
   }
   return {
@@ -88,11 +102,19 @@ export function readyCheck(
   scripts: Script[],
   scope: readonly string[],
   assets: readonly Asset[],
-  { placeIds = [], seriesTargetSec }: { placeIds?: readonly string[]; seriesTargetSec: number },
+  {
+    placeIds = [],
+    seriesTargetSec,
+    format,
+  }: {
+    placeIds?: readonly string[];
+    seriesTargetSec: number;
+    format?: FormatKind | null;
+  },
 ): ReadyCheck {
   const checks = finishedScripts(scripts)
     .filter((s) => scope.includes(s.id))
-    .map((s) => checkScript(s, assets, seriesTargetSec));
+    .map((s) => checkScript(s, assets, seriesTargetSec, format));
   const makeable = checks.filter((c) => c.blockers.length === 0);
   const blocked = checks.filter((c) => c.blockers.length > 0);
 

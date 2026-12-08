@@ -1086,8 +1086,9 @@ export async function scriptsToCommit(
   const chosen = ids ? open.filter((s) => ids.includes(s.id)) : open;
   if (ids && chosen.length !== new Set(ids).size)
     throw new Error("Kịch bản này không làm video được");
-  const fallbackSec = seriesTargetSec(ws.series.find((s) => s.id === session.seriesId) ?? {});
-  if (chosen.some((s) => checkScript(s, ws.assets, fallbackSec).blockers.length)) {
+  const series = ws.series.find((s) => s.id === session.seriesId);
+  const fallbackSec = seriesTargetSec(series ?? {});
+  if (chosen.some((s) => checkScript(s, ws.assets, fallbackSec, series?.format).blockers.length)) {
     throw new Error("Có kịch bản cần sửa trước khi tạo video");
   }
   if (chosen.length === 0) throw new Error("Không còn kịch bản nào để tạo video");

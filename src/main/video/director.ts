@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { MAX_HOLDS_SEC } from "../../shared/board";
 import { type BuildProduct, buildDirection } from "../../shared/build-direction";
 import { directionSlot } from "../../shared/direction";
+import { isSpeakerUnseen } from "../../shared/formats";
 import type { Asset } from "../../shared/ipc";
 import {
   type LiveContext,
@@ -24,7 +25,7 @@ import {
   type ShotListCaps,
 } from "../../shared/shot-list";
 import {
-  castOf,
+  onScreenCast,
   type PlanContext,
   rulesPlan,
   type ShotPlan,
@@ -38,7 +39,7 @@ import { askText, parseJsonObject, textAiMode } from "../text-ai";
 import PROMPT from "./director-prompt.md?raw";
 import { checkAnswer } from "./live-prompt";
 import { productSizeNote } from "./product-size";
-import { seriesDirectionSlot, shotListPrompt } from "./shot-list-prompt";
+import { forSpeaker, seriesDirectionSlot, shotListPrompt } from "./shot-list-prompt";
 import { stageShotList } from "./staging";
 
 const SYSTEM =
@@ -46,8 +47,8 @@ const SYSTEM =
 
 const describe = (a: Asset) => `${a.name}: ${a.description.trim() || "(no description)"}`;
 
-function fill(slots: Record<string, string>): string {
-  let text = PROMPT;
+function fill(slots: Record<string, string>, speakerUnseen: boolean): string {
+  let text = forSpeaker(PROMPT, speakerUnseen);
   for (const [key, value] of Object.entries(slots)) {
     text = text.replaceAll(`{{${key}}}`, value);
   }
@@ -166,7 +167,8 @@ export async function directJob(
   const series = ws.series.find((s) => s.id === job.seriesId);
   const script = (await getBoard(job.sessionId)).scripts.find((s) => s.id === job.scriptId);
   const asset = (id: string) => ws.assets.find((a) => a.id === id);
-  const castIds = castOf(job.lines);
+  const speakerUnseen = isSpeakerUnseen(series?.format);
+  const castIds = onScreenCast(job.lines, series?.format);
   const cast = castIds.map((id) => asset(id)).filter((a): a is Asset => Boolean(a));
   const products = (job.productIds ?? script?.productIds ?? [])
     .map((id) => asset(id))
@@ -220,25 +222,29 @@ export async function directJob(
         `- ${names.get(s.characterId)}: sits ${s.side}, looks toward ${s.looks.replace("_", " ")}`,
     )
     .join("\n");
-  const base = fill({
-    speech_rate: pace.toFixed(1),
-    max_holds: String(MAX_HOLDS_SEC),
-    place: describe(place),
-    cast: cast.map((c) => `- ${describe(c)}`).join("\n"),
-    products: products.map((p) => `- ${describe(p)}`).join("\n") || "none",
-    series_direction: seriesDirectionSlot(series),
-    notes: notesBlock(ws.notes, series?.notes, DIRECTOR_AREAS) || "none",
-    seats,
-    staging_note: script?.staging?.trim() || "none",
-    dialogue: job.lines
-      .map((l, i) => `${i + 1}. ${names.get(l.characterId ?? "") ?? l.speaker}: ${l.text}`)
-      .join("\n"),
-  });
+  const voiceOf = (l: VideoJob["lines"][number]) =>
+    speakerUnseen ? "Narrator" : (names.get(l.characterId ?? "") ?? l.speaker);
+  const base = fill(
+    {
+      speech_rate: pace.toFixed(1),
+      max_holds: String(MAX_HOLDS_SEC),
+      place: describe(place),
+      cast: cast.map((c) => `- ${describe(c)}`).join("\n"),
+      products: products.map((p) => `- ${describe(p)}`).join("\n") || "none",
+      series_direction: seriesDirectionSlot(series),
+      notes: notesBlock(ws.notes, series?.notes, DIRECTOR_AREAS) || "none",
+      seats,
+      staging_note: script?.staging?.trim() || "none",
+      dialogue: job.lines.map((l, i) => `${i + 1}. ${voiceOf(l)}: ${l.text}`).join("\n"),
+    },
+    speakerUnseen,
+  );
 
   const prompt = shotListPrompt(base, {
     direction: directionSlot(job.direction),
     reuse: Boolean(material),
     material: { offer, names },
+    speakerUnseen,
   });
   await save("shot-list-prompt.md", prompt);
   const partial = restageOf(job, ctx, CAPS);

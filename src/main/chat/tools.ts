@@ -560,6 +560,9 @@ function blockerText(blocker: Blocker, assets: Asset[]): string {
     return `người nói "${blocker.speaker}" chưa là nhân vật trong Thư viện`;
   }
   const name = assets.find((a) => a.id === blocker.characterId)?.name ?? "?";
+  if (blocker.kind === "voice-not-read") {
+    return `giọng của ${name} chưa đọc lời dẫn được; tạo lại giọng (make_voice)`;
+  }
   return `${name} chưa có ảnh (make_library_picture)`;
 }
 
@@ -618,7 +621,11 @@ async function videoStarts(sessionId: string, numbers: number[]) {
     ordered,
     scripts.filter((s) => !committed.includes(s.id)).map((s) => s.id),
     ws.assets,
-    { placeIds: series?.environmentIds ?? [], seriesTargetSec: seriesTargetSec(series ?? {}) },
+    {
+      placeIds: series?.environmentIds ?? [],
+      seriesTargetSec: seriesTargetSec(series ?? {}),
+      format: series?.format ?? null,
+    },
   );
   const starts: VideoStart[] = [];
   const skipped: string[] = [];

@@ -135,7 +135,7 @@ import {
   sharedVoice,
 } from "../../shared/shared-material";
 import type { ShotList } from "../../shared/shot-list";
-import { castOf, heldSpans, holdInserts, lineOffsets } from "../../shared/shot-plan";
+import { heldSpans, holdInserts, lineOffsets, onScreenCast } from "../../shared/shot-plan";
 import { type JobSound, placeLayers, soundToSend } from "../../shared/sound";
 import type { JobSegment } from "../../shared/speech";
 import {
@@ -2422,7 +2422,7 @@ async function liveFiles(job: VideoJob): Promise<LiveFiles> {
   const place = series?.environmentIds
     .map((id) => ws.assets.find((a) => a.id === id))
     .find((a): a is Asset => Boolean(a?.images.length));
-  const cast = castOf(job.lines)
+  const cast = onScreenCast(job.lines, series?.format)
     .map((id) => ws.assets.find((a) => a.id === id))
     .filter((a): a is Asset => Boolean(a));
   const script = job.productIds
