@@ -356,6 +356,41 @@ describe("readShotList with the series' material", () => {
     expect(read.repaired.join(" ")).toMatch(/Shot 5: at most half/);
   });
 
+  it("counts shots from the scene's master toward the half, and keeps the master as the scene", () => {
+    const read = readShotList(
+      startingFrom({ 1: "k2", 2: "k3", 4: "master" }, (a) => {
+        const last = (a.shots as Record<string, unknown>[])[4] as Record<string, unknown>;
+        Object.assign(last, { type: "wide", character: null, framing: null, route: "still-move" });
+      }),
+      CTX,
+      NO_MOTION,
+      OFFER,
+    );
+    expect(read.errors).toEqual([]);
+    expect(read.list.routes.map((r) => r.picture)).toEqual(["an", "k2", "k3", "tea", "master-new"]);
+    expect(read.list.pictures[0]).toMatchObject({
+      id: "master",
+      kind: "master",
+      material: "scene-1",
+    });
+    expect(read.list.pictures.find((p) => p.id === "master-new")).toMatchObject({
+      kind: "action",
+      description: SCENE.description,
+    });
+    expect(read.list.pictures.find((p) => p.id === "master-new")?.material).toBeUndefined();
+    expect(read.repaired.join(" ")).toMatch(/Shot 5: at most half/);
+  });
+
+  it("keeps the master's shot over another existing picture when the master has a moving clip", () => {
+    const clip = { seconds: 4, motion: "Ivy stirs; the camera drifts in." };
+    const read = readShotList(startingFrom({ 2: "k3", 4: "k1" }), CTX, NO_MOTION, {
+      scene: { ...SCENE, clip },
+      pictures: OFFERED,
+    });
+    expect(read.errors).toEqual([]);
+    expect(read.list.routes.map((r) => r.picture)).toEqual(["an", "master", "k3", "tea", "k1-new"]);
+  });
+
   it("stages inside the scene: its master, seats and props, plus a prop the script adds", () => {
     const read = readShotList(
       changed((a) => a.props?.push({ name: "fan", where: "in Ba's hand" })),

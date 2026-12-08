@@ -287,10 +287,23 @@ export const usablePicture = (
   key: string,
 ) => items.find((i) => i.id === key && i.kind === "picture" && canBeReused(i, assets));
 
+export const CLIP_LONGER_THAN_ASKED_SEC = 0.25;
+
+export const notLongerThanNewClip = (clipSec: number, newClipSec: number | null) =>
+  newClipSec === null || clipSec <= newClipSec + CLIP_LONGER_THAN_ASKED_SEC;
+
+export interface ClipWanted {
+  shotSec: number;
+  newClipSec: number | null;
+}
+
+export const clipFitsShot = (clipSec: number, want: ClipWanted) =>
+  clipSec >= want.shotSec && notLongerThanNewClip(clipSec, want.newClipSec);
+
 export function shortestClipFrom(
   items: readonly MaterialItem[],
   assets: readonly AssetPhotos[],
-  want: { pictureId: string; seconds: number; resolution: string | undefined; motion: string },
+  want: ClipWanted & { pictureId: string; resolution: string | undefined; motion: string },
 ): MaterialItem | undefined {
   return items
     .filter(
@@ -300,7 +313,7 @@ export function shortestClipFrom(
         i.resolution === want.resolution &&
         Boolean(want.motion) &&
         i.motion === want.motion &&
-        (i.seconds ?? 0) >= want.seconds &&
+        clipFitsShot(i.seconds ?? 0, want) &&
         canBeReused(i, assets),
     )
     .sort((a, b) => (a.seconds ?? 0) - (b.seconds ?? 0))[0];

@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Asset, Workspace } from "../../shared/ipc";
-import { type MaterialItem, reuseOn, shortestClipFrom, usablePicture } from "../../shared/material";
+import {
+  type ClipWanted,
+  type MaterialItem,
+  reuseOn,
+  shortestClipFrom,
+  usablePicture,
+} from "../../shared/material";
 import {
   materialOffer,
   type OfferJob,
@@ -108,7 +114,7 @@ export async function storedPicture(
 export async function storedClip(
   job: Pick<VideoJob, "seriesId">,
   pictureKey: string,
-  want: { seconds: number; motion: string },
+  want: ClipWanted & { motion: string },
 ): Promise<MaterialItem | undefined> {
   const ws = await getWorkspace();
   if (!reuseInSeries(ws, job.seriesId)) return undefined;
@@ -116,9 +122,8 @@ export async function storedClip(
   const picture = usablePicture(items, ws.assets, pictureKey);
   if (!picture) return undefined;
   return shortestClipFrom(items, ws.assets, {
+    ...want,
     pictureId: picture.id,
-    seconds: want.seconds,
-    motion: want.motion,
     resolution: OUTPUT_RESOLUTION,
   });
 }

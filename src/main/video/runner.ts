@@ -2342,7 +2342,8 @@ async function replayedFromMaterial(
   const item =
     mayReplayClip(job, shot, frame) && shot.end !== undefined && shot.start !== undefined
       ? await storedClip(job, frame.material as string, {
-          seconds: shot.end - shot.start,
+          shotSec: shot.end - shot.start,
+          newClipSec: shotAskedSec(job, shot),
           motion: plannedMotion(job, shot),
         })
       : undefined;
