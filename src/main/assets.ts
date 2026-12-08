@@ -250,11 +250,18 @@ export function createProductBatch(items: BatchProductItem[]): Promise<Asset[]> 
   );
 }
 
-export async function updateAsset(id: string, input: AssetInput): Promise<Asset> {
+export const updateAsset = (id: string, input: AssetInput): Promise<Asset> =>
+  changeAsset(id, () => input);
+
+export async function changeAsset(
+  id: string,
+  change: (asset: Readonly<Asset>) => AssetInput,
+): Promise<Asset> {
   let removed: string[] = [];
   const saved = await mutate(async (ws) => {
     const asset = ws.assets.find((a) => a.id === id);
     if (!asset) throw new Error(`Asset not found: ${id}`);
+    const input = change(asset);
     validate(ws, input, id);
     const contains =
       input.contains === undefined || asset.kind !== "product"

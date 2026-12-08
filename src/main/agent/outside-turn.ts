@@ -4,6 +4,7 @@ import { undoCount } from "../../shared/turn-changes";
 import * as board from "../board";
 import type { Tool, ToolHost } from "../chat/tools";
 import * as video from "../video/runner";
+import type { Priced } from "./quotes";
 
 const FROM_OUTSIDE = " (ngoài ứng dụng)";
 
@@ -39,7 +40,7 @@ function changeOutsideMessage(
     .catch((error) => console.error("[agent] could not update the chat", error));
 }
 
-async function changingHost(sessionId: string, tool: Tool) {
+async function changingHost(sessionId: string, tool: Tool, quoted: Priced | undefined) {
   const messageId = randomUUID();
   const partId = randomUUID();
   const message: ChatMessage = {
@@ -64,9 +65,14 @@ async function changingHost(sessionId: string, tool: Tool) {
     b.messages.push(message);
   });
   const touched = new Set<string>();
+  const unspent = { usd: 0 };
   const host: ToolHost = {
     ...readingHost(sessionId),
     log: { messageId, touched },
+    ...(quoted ? { quoted } : {}),
+    notSpent(usd) {
+      unspent.usd += usd;
+    },
     label(text) {
       void changeOutsideMessage(sessionId, messageId, (m) => {
         const part = m.parts?.find((p) => p.type === "tool" && p.id === partId);
@@ -86,7 +92,7 @@ async function changingHost(sessionId: string, tool: Tool) {
     board.runningRequests.delete(messageId);
     if (touched.size) await rememberOutsideEdits(sessionId, touched);
   };
-  return { host, finish };
+  return { host, finish, unspent };
 }
 
 const rememberOutsideEdits = (sessionId: string, ids: Set<string>) =>
@@ -97,15 +103,32 @@ const rememberOutsideEdits = (sessionId: string, ids: Set<string>) =>
     })
     .catch(() => undefined);
 
-export async function runFromOutside(tool: Tool, sessionId: string, args: unknown) {
+export interface OutsideTurn {
+  text: string;
+  unspentUsd: number;
+}
+
+export async function priceFromOutside(tool: Tool, sessionId: string, args: unknown) {
   await board.findSession(sessionId);
-  if (tool.readOnly) return tool.execute(args, readingHost(sessionId));
-  const { host, finish } = await changingHost(sessionId, tool);
+  if (!tool.price) throw new Error("Việc này chỉ làm được trong M5 Studio.");
+  return tool.price(args, readingHost(sessionId));
+}
+
+export async function runFromOutside(
+  tool: Tool,
+  sessionId: string,
+  args: unknown,
+  quoted?: Priced,
+): Promise<OutsideTurn> {
+  await board.findSession(sessionId);
+  if (tool.readOnly)
+    return { text: await tool.execute(args, readingHost(sessionId)), unspentUsd: 0 };
+  const { host, finish, unspent } = await changingHost(sessionId, tool, quoted);
   const releaseStaging = video.holdStaging(sessionId);
   try {
     const text = await tool.execute(args, host);
     await finish(false);
-    return text;
+    return { text, unspentUsd: unspent.usd };
   } catch (error) {
     await finish(true);
     throw error;

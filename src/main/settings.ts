@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { ChatEffort, TextProvider, ThemePreference } from "../shared/ipc";
+import { DEFAULT_DAILY_LIMIT_USD } from "./agent/spend-limit";
 import { devFeatures } from "./dev";
 import { dataFile, writeJsonAtomic } from "./paths";
 import { providerMode } from "./providers";
@@ -11,6 +12,7 @@ interface Settings {
   chatEffort: ChatEffort | null;
   onboarded: boolean;
   saveFolder: string | null;
+  agentDailyLimitUsd: number;
 }
 
 const FILE = "settings.json";
@@ -24,6 +26,7 @@ const defaultSettings = (): Settings => ({
   chatEffort: "medium",
   onboarded: false,
   saveFolder: null,
+  agentDailyLimitUsd: DEFAULT_DAILY_LIMIT_USD,
 });
 
 function storedSettings(): Settings {
@@ -41,6 +44,11 @@ export function readSettings(): Settings {
   return paidTextIsOffered() ? stored : { ...stored, textProvider: "claude-code" };
 }
 
-export async function writeSettings(patch: Partial<Settings>): Promise<void> {
-  await writeJsonAtomic(dataFile(FILE), { ...storedSettings(), ...patch });
+let writes: Promise<void> = Promise.resolve();
+
+export function writeSettings(patch: Partial<Settings>): Promise<void> {
+  const write = () => writeJsonAtomic(dataFile(FILE), { ...storedSettings(), ...patch });
+  const next = writes.then(write, write);
+  writes = next.catch(() => undefined);
+  return next;
 }

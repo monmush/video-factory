@@ -173,9 +173,19 @@ function madeTake(plan: VoicePlan, ask: VoiceAsk, file: string, at: string): Voi
   };
 }
 
-export async function makeTake(ask: VoiceAsk): Promise<VoiceTake> {
-  if (!cleanVoiceText(ask.text)) throw new Error("Chưa có mô tả giọng");
+const takesInFlight = new Map<string, Promise<VoiceTake>>();
+
+export function makeTake(ask: VoiceAsk): Promise<VoiceTake> {
+  if (!cleanVoiceText(ask.text)) return Promise.reject(new Error("Chưa có mô tả giọng"));
   const plan = voicePlan(ask);
+  const running = takesInFlight.get(plan.identity);
+  if (running) return running;
+  const take = makeNewTake(plan, ask).finally(() => takesInFlight.delete(plan.identity));
+  takesInFlight.set(plan.identity, take);
+  return take;
+}
+
+async function makeNewTake(plan: VoicePlan, ask: VoiceAsk): Promise<VoiceTake> {
   const file = fileOfItsOwn(plan);
   const cost = await makeOnce(plan, file);
   return {

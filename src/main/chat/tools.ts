@@ -3,9 +3,11 @@ import { z } from "zod";
 import { PACKED_NO_FIX } from "../../shared/archive";
 import { clampTarget } from "../../shared/board";
 import { spentUsd } from "../../shared/cost/charges";
+import { holdPriceUsd, inFlightUsd, unknownPriceSteps } from "../../shared/cost/estimate";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
 import { formatCost } from "../../shared/credits";
 import { directionAt } from "../../shared/direction";
+import { failedUnpaid } from "../../shared/edit-in-place";
 import type { Asset, ChatPart, Script } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
 import { MAX_NOTES, NOTE_AREAS, type Note } from "../../shared/notes";
@@ -16,7 +18,9 @@ import {
   scriptSeconds,
   scriptTargetSec,
 } from "../../shared/pace";
+import { makingVideo } from "../../shared/paid-work";
 import { mixProblem } from "../../shared/product-mix";
+import { type Blocker, committedIds, type ReadyCheck, readyCheck } from "../../shared/ready-check";
 import { MERGE_WISH } from "../../shared/scene-actions";
 import {
   directionText,
@@ -31,15 +35,19 @@ import type { PlannedShot } from "../../shared/shot-plan";
 import {
   OUTDATED_TEXT,
   type OutdatedReason,
+  readyToMake,
   type StagingStatus,
   stageable,
 } from "../../shared/staging-status";
 import { canFix, type FixChange } from "../../shared/video-fix";
 import {
+  doneShots,
+  followSeriesModels,
   frameFor,
   frameProducts,
   isGenerated,
   jobPhase,
+  stopsForPreview,
   type VideoJob,
 } from "../../shared/video-job";
 import {
@@ -49,7 +57,9 @@ import {
   type ToolReach,
   type ToolTerms,
 } from "../agent/outside-policy";
+import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
+import { commitToVideos } from "../commit-videos";
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
 import * as writer from "../script-writer";
@@ -67,6 +77,8 @@ export interface ToolHost {
   request: string;
   stopped: Promise<void>;
   outside: boolean;
+  quoted?: Priced;
+  notSpent?(usd: number): void;
 }
 
 const STOPPED = Symbol("stopped");
@@ -83,6 +95,7 @@ interface ToolDef<S extends z.ZodRawShape> {
   reach?: ToolReach;
   readOnly?: true;
   destructive?: true;
+  price?(args: z.infer<z.ZodObject<S>>, host: ToolHost): Promise<Priced>;
   run(args: z.infer<z.ZodObject<S>>, host: ToolHost): Promise<string>;
 }
 
@@ -93,10 +106,22 @@ export interface Tool extends ToolTerms {
   pending: string;
   readOnly?: true;
   destructive?: true;
+  price?(args: unknown, host: ToolHost): Promise<Priced>;
   execute(args: unknown, host: ToolHost): Promise<string>;
 }
 
 const sessionChanges = oneAtATime();
+
+const parsedArgs = <S extends z.ZodRawShape>(shape: S, args: unknown) => {
+  const parsed = z.object(shape).safeParse(args ?? {});
+  if (!parsed.success) throw new Error(parsed.error.message);
+  return parsed;
+};
+
+const pricedBy =
+  <S extends z.ZodRawShape>(shape: S, price: NonNullable<ToolDef<S>["price"]>) =>
+  (args: unknown, host: ToolHost) =>
+    price(parsedArgs(shape, args).data, host);
 
 const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   name: def.name,
@@ -107,9 +132,9 @@ const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   ...(def.reach ? { reach: def.reach } : {}),
   ...(def.readOnly ? { readOnly: def.readOnly } : {}),
   ...(def.destructive ? { destructive: def.destructive } : {}),
+  ...(def.price ? { price: pricedBy(def.shape, def.price) } : {}),
   async execute(args, host) {
-    const parsed = z.object(def.shape).safeParse(args ?? {});
-    if (!parsed.success) throw new Error(parsed.error.message);
+    const parsed = parsedArgs(def.shape, args);
     if (def.readOnly) return def.run(parsed.data, host);
     return sessionChanges(
       host.sessionId,
@@ -463,6 +488,219 @@ export async function recentFeedback(seriesId: string, skipLatest = false): Prom
     .map((r) => `- ${(r.at ?? "").slice(0, 10)}: "${r.request ?? ""}" → ${r.summary ?? ""}`)
     .join("\n");
 }
+
+const rememberFix = (
+  host: ToolHost,
+  script: Script,
+  job: VideoJob,
+  fix: { summary: string; changes: unknown; priceUsd: number },
+) =>
+  appendFile(
+    dataFile("feedback.jsonl"),
+    `${JSON.stringify({
+      at: board.now(),
+      sessionId: host.sessionId,
+      scriptId: script.id,
+      request: host.request,
+      ...fix,
+      phase: jobPhase(job),
+      checks: job.frames.filter((f) => f.check).map((f) => ({ still: f.id, found: f.check })),
+      shotStills: job.shots.map((s) => frameFor(job, s)?.source ?? null),
+    })}\n`,
+    "utf8",
+  ).catch(() => {});
+
+const START_STEP = {
+  preview: "tạo các cảnh chính và giọng rồi dừng để người dùng duyệt",
+  whole: "tạo video",
+  afterReview: "quay tiếp sau khi người dùng duyệt",
+  resume: "tạo tiếp phần còn lại",
+} as const;
+
+interface VideoStart {
+  number: number;
+  script: Script;
+  usd: number;
+  unknownPrice: boolean;
+  commit: boolean;
+  pauses: boolean;
+  step: string;
+  state: string;
+}
+
+function blockerText(blocker: Blocker, assets: Asset[]): string {
+  if (blocker.kind === "unknown-speaker") {
+    return `người nói "${blocker.speaker}" chưa là nhân vật trong Thư viện`;
+  }
+  const name = assets.find((a) => a.id === blocker.characterId)?.name ?? "?";
+  return `${name} chưa có ảnh (make_library_picture)`;
+}
+
+const STAGING_SHORT: Partial<Record<StagingStatus, string>> = {
+  none: "chưa dàn dựng (stage_scripts)",
+  staging: "đang dàn dựng, chờ xong rồi thử lại",
+  failed: "dàn dựng bị lỗi (stage_scripts)",
+  outdated: "dàn dựng cũ so với lời hiện tại (stage_scripts)",
+};
+
+function startRefusal(
+  job: VideoJob | null,
+  script: Script,
+  staging: Staging,
+  blockers: string[],
+): string | null {
+  if (job?.dubbed) return "video làm theo cách cũ; người dùng tạo lại trong M5 Studio";
+  if (blockers.length) return blockers.join("; ");
+  if (!job || job.status === "idle") {
+    return readyToMake(job, script) ? null : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
+  }
+  if (makingVideo(job)) return "đang tạo";
+  if (job.status === "done") return "đã xong";
+  if (failedUnpaid(job)) return "dàn dựng bị lỗi trước khi tốn tiền (stage_scripts)";
+  return null;
+}
+
+function stepOf(job: VideoJob): string {
+  if (job.status === "review") return START_STEP.afterReview;
+  if (stopsForPreview(job)) return START_STEP.preview;
+  return job.status === "idle" ? START_STEP.whole : START_STEP.resume;
+}
+
+function readyWarnings(check: ReadyCheck, numberOf: (id: string) => number): string[] {
+  return [
+    ...check.makeable
+      .filter((c) => c.overTarget)
+      .map(
+        (c) =>
+          `#${numberOf(c.script.id)} dài ~${Math.round(c.seconds)} giây, hơn mục tiêu ${c.targetSec}`,
+      ),
+    ...check.sharedVoices.map(
+      (group) => `${group.map((a) => a.name).join(", ")} dùng chung một giọng`,
+    ),
+    ...check.places.map((p) => `ảnh bối cảnh ${p.name} có điểm cần người dùng xem lại`),
+  ];
+}
+
+async function videoStarts(sessionId: string, numbers: number[]) {
+  const asked = [...new Set(numbers)];
+  const { ordered, scripts } = await pick(sessionId, asked);
+  const { ws, session } = await board.findSession(sessionId);
+  const series = ws.series.find((s) => s.id === session.seriesId);
+  const committed = committedIds(session, ordered);
+  const check = readyCheck(
+    ordered,
+    scripts.filter((s) => !committed.includes(s.id)).map((s) => s.id),
+    ws.assets,
+    { placeIds: series?.environmentIds ?? [], seriesTargetSec: seriesTargetSec(series ?? {}) },
+  );
+  const starts: VideoStart[] = [];
+  const skipped: string[] = [];
+  for (const [i, script] of scripts.entries()) {
+    const number = asked[i] as number;
+    const saved = await video.jobFor(sessionId, script.id);
+    const job = saved && followSeriesModels(saved, series?.models);
+    const blockers = (check.blocked.find((c) => c.script.id === script.id)?.blockers ?? []).map(
+      (b) => blockerText(b, ws.assets),
+    );
+    const why = startRefusal(job, script, await video.stagingOf(sessionId, script.id), blockers);
+    if (why || !job) {
+      skipped.push(`#${number}: ${why ?? "chưa dàn dựng"}`);
+      continue;
+    }
+    const commit = !committed.includes(script.id);
+    const usd = holdPriceUsd(job);
+    const step = stepOf(job);
+    starts.push({
+      number,
+      script,
+      usd,
+      unknownPrice: unknownPriceSteps(job) > 0,
+      commit,
+      pauses: stopsForPreview(job),
+      step,
+      state: [script.id, job.status, job.rev ?? 0, job.updatedAt, commit, step, usd].join(":"),
+    });
+  }
+  const warnings = readyWarnings(check, (id) => numberOf(ordered, id)).filter(
+    (w) => starts.some((s) => s.commit && w.includes(`#${s.number} `)) || !w.startsWith("#"),
+  );
+  return { session, starts, skipped, warnings };
+}
+
+const planOf = (starts: VideoStart[]) => ({
+  usd: starts.reduce((n, s) => n + s.usd, 0),
+  state: starts.map((s) => s.state).join("|"),
+});
+
+const startLine = (s: VideoStart) =>
+  `- #${s.number} "${s.script.title}": ${s.step}, khoảng ${formatCost(s.usd)}${s.unknownPrice ? " (có bước chưa biết giá)" : ""}`;
+
+const PAUSE_HINT =
+  "dừng sau các cảnh chính và giọng để người dùng duyệt: xem khung hình bằng view_scene_picture, rồi gọi make_videos lần nữa để quay tiếp.";
+
+function videoStateLine(job: VideoJob, script: Script, staging: Staging): string {
+  switch (job.status) {
+    case "idle":
+      return readyToMake(job, script)
+        ? `đã dàn dựng, chưa tạo; tạo khoảng ${formatCost(holdPriceUsd(job))}`
+        : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
+    case "waiting":
+      return "đang chờ tới lượt";
+    case "running":
+      return job.pause && !job.reviewed
+        ? "đang tạo các cảnh chính để người dùng duyệt"
+        : `đang tạo, ${doneShots(job)}/${job.shots.length} cảnh xong`;
+    case "review":
+      return `dừng chờ duyệt các cảnh chính và giọng; quay tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
+    case "stopped":
+      return `đã dừng; tạo tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
+    case "failed":
+      return failedUnpaid(job)
+        ? "dàn dựng bị lỗi (stage_scripts)"
+        : `lỗi giữa chừng${job.error ? `: ${outsideError(job.error)}` : ""}; tạo tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
+    case "done":
+      return "xong";
+  }
+}
+
+const fixChangeShape = {
+  number: z.number().int().min(1),
+  summary: z
+    .string()
+    .min(1)
+    .max(120)
+    .describe("Một câu ngắn bằng ngôn ngữ của người dùng: sẽ sửa gì"),
+  changes: z.array(changeShape).min(1).max(8),
+};
+
+async function fixToMake(
+  sessionId: string,
+  { number, changes }: { number: number; changes: z.infer<typeof changeShape>[] },
+) {
+  const { scripts } = await pick(sessionId, [number]);
+  const script = scripts[0] as Script;
+  const job = await video.jobFor(sessionId, script.id);
+  if (!job) throw new Error(`#${number} chưa có video nên chưa có gì để sửa.`);
+  if (job.packedAt) throw new Error(`${PACKED_NO_FIX}.`);
+  if (!canFix(job)) {
+    throw new Error(
+      `Video #${number} chưa sửa được lúc này: ${videoStateLine(job, script, { status: "started", reasons: [] })}.`,
+    );
+  }
+  const fixes = toChanges(changes, job, (await getWorkspace()).assets, script);
+  const price = await video.priceFix(sessionId, script.id, fixes);
+  return { script, job, fixes, price };
+}
+
+const fixPlanOf = ({ script, job, fixes, price }: Awaited<ReturnType<typeof fixToMake>>) => ({
+  usd: price.priceUsd,
+  state: [script.id, price.rev, job.status, JSON.stringify(fixes)].join(":"),
+});
+
+const fixParts = (price: { stills: number; shots: number }) =>
+  [price.stills ? `${price.stills} khung hình` : "", price.shots ? `${price.shots} cảnh` : ""]
+    .filter(Boolean)
+    .join(", ") || "phần ghép";
 
 export const TOOLS = [
   define({
@@ -1133,22 +1371,7 @@ export const TOOLS = [
         stills: price.stills,
         rev: price.rev,
       });
-      await appendFile(
-        dataFile("feedback.jsonl"),
-        `${JSON.stringify({
-          at: board.now(),
-          sessionId: host.sessionId,
-          scriptId: script.id,
-          request: host.request,
-          summary,
-          changes,
-          priceUsd: price.priceUsd,
-          phase: jobPhase(job),
-          checks: job.frames.filter((f) => f.check).map((f) => ({ still: f.id, found: f.check })),
-          shotStills: job.shots.map((s) => frameFor(job, s)?.source ?? null),
-        })}\n`,
-        "utf8",
-      ).catch(() => {});
+      await rememberFix(host, script, job, { summary, changes, priceUsd: price.priceUsd });
       const parts = [
         price.stills ? `${price.stills} khung hình` : "",
         price.shots ? `${price.shots} cảnh` : "",
@@ -1161,6 +1384,149 @@ export const TOOLS = [
           ? `\n\nGóp ý trước đây trong series (nếu giống góp ý này, nói một câu là đã gặp trước đây):\n${earlier}`
           : ""
       }`;
+    },
+  }),
+
+  define({
+    name: "list_videos",
+    description:
+      "Tiến độ các video trong phiên: từng kịch bản đang ở đâu (chưa dàn dựng, đã dàn dựng, đang chờ, đang tạo, dừng chờ duyệt các cảnh chính, đã dừng, lỗi, xong), đã dùng bao nhiêu tiền và còn khoảng bao nhiêu. Chi tiết một video: read_video.",
+    shape: {},
+    pending: "Xem tiến độ video",
+    cost: "free",
+    reach: "outside",
+    readOnly: true,
+    async run(_args, host) {
+      const ordered = await board.orderedScripts(host.sessionId);
+      const rows = await Promise.all(
+        ordered.filter(stageable).map(async (script) => {
+          const number = numberOf(ordered, script.id);
+          const job = await video.jobFor(host.sessionId, script.id);
+          const staging = await video.stagingOf(host.sessionId, script.id);
+          const state =
+            job && !stagedWithoutPlace(job)
+              ? videoStateLine(job, script, staging)
+              : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
+          const spent = job ? spentUsd(job) : 0;
+          return {
+            spent,
+            review: job?.status === "review" ? number : null,
+            line: `#${number} "${script.title}": ${state}${spent > 0 ? `; đã dùng ${moneyText(paidSoFar(job as VideoJob))}` : ""}`,
+          };
+        }),
+      );
+      if (!rows.length) return "Phiên này chưa có kịch bản nào có lời thoại.";
+      const total = rows.reduce((n, r) => n + r.spent, 0);
+      const waiting = rows.flatMap((r) => (r.review ? [r.review] : []));
+      return [
+        rows.map((r) => r.line).join("\n"),
+        total > 0 ? `Cả phiên đã dùng khoảng ${formatCost(total)}.` : "",
+        waiting.length ? `${list(waiting)} ${PAUSE_HINT}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    },
+  }),
+
+  define({
+    name: "make_videos",
+    description:
+      "Tạo video cho các kịch bản đã dàn dựng đúng với lời hiện tại, như nút Tạo video trong M5 Studio; cũng là nút quay tiếp sau khi người dùng duyệt các cảnh chính, và tạo tiếp video đã dừng hoặc lỗi giữa chừng. TỐN TIỀN. Lần gọi đầu (không có quote) chỉ báo việc sẽ làm và giá, chưa làm gì: báo người dùng, và chỉ khi họ đồng ý mới gọi lại với quote. Video đầu tiên của series dừng sau các cảnh chính và giọng để duyệt (xem bằng view_scene_picture).",
+    shape: { numbers: z.array(z.number().int().min(1)).min(1).max(30) },
+    pending: "Tạo video",
+    cost: "spends",
+    reach: "outside",
+    async price({ numbers }, host) {
+      const { session, starts, skipped, warnings } = await videoStarts(host.sessionId, numbers);
+      if (!starts.length) {
+        throw new Error(`Không có video nào bắt đầu được. ${skipped.join(". ")}.`);
+      }
+      return {
+        what: [
+          `Sẽ bắt đầu trong phiên ${session.name}:`,
+          ...starts.map(startLine),
+          skipped.length ? `Không bắt đầu: ${skipped.join(". ")}.` : "",
+          warnings.length ? `Lưu ý cho người dùng: ${warnings.join(". ")}.` : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        ...planOf(starts),
+      };
+    },
+    async run({ numbers }, host) {
+      const { starts, skipped } = await videoStarts(host.sessionId, numbers);
+      assertPlanHolds(host.quoted, planOf(starts));
+      host.label(`Tạo video ${list(starts.map((s) => s.number))}`);
+      const toCommit = starts.filter((s) => s.commit).map((s) => s.script.id);
+      if (toCommit.length) await commitToVideos(host.sessionId, toCommit, host.log.messageId);
+      const started: VideoStart[] = [];
+      const failed: string[] = [];
+      for (const start of starts) {
+        try {
+          await video.start(host.sessionId, start.script.id);
+          started.push(start);
+        } catch (error) {
+          host.notSpent?.(start.usd);
+          failed.push(`#${start.number}: ${reasonFor(host, error)}`);
+        }
+      }
+      if (!started.length) throw new Error(`Chưa bắt đầu được video nào. ${failed.join(". ")}`);
+      const pausing = started.filter((s) => s.pauses).map((s) => s.number);
+      return [
+        `Đã bắt đầu ${list(started.map((s) => s.number))}, khoảng ${formatCost(started.reduce((n, s) => n + s.usd, 0))}. Người dùng thấy tiến độ và dừng được ở bước Video trong M5 Studio. Xem tiến độ bằng list_videos.`,
+        pausing.length ? `${list(pausing)} ${PAUSE_HINT}` : "",
+        failed.length ? `Chưa bắt đầu: ${failed.join(". ")}.` : "",
+        skipped.length ? `Không bắt đầu: ${skipped.join(". ")}.` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    },
+  }),
+
+  define({
+    name: "stop_video",
+    description:
+      "Dừng một video đang tạo hoặc đang chờ, như nút Dừng trong M5 Studio. Miễn phí; phần đã gửi đi có thể vẫn bị tính. Tạo tiếp sau bằng make_videos.",
+    shape: { number: z.number().int().min(1) },
+    pending: "Dừng video",
+    cost: "free",
+    reach: "outside",
+    async run({ number }, host) {
+      const { scripts } = await pick(host.sessionId, [number]);
+      const script = scripts[0] as Script;
+      host.label(`Dừng video #${number}`);
+      const job = await video.jobFor(host.sessionId, script.id);
+      if (!job || !makingVideo(job)) return `Video #${number} không đang tạo.`;
+      const owed = inFlightUsd(job);
+      await video.stop(host.sessionId, script.id);
+      return `Đã dừng #${number}.${owed > 0 ? ` Phần đã gửi đi vẫn có thể tính tối đa khoảng ${formatCost(owed)}.` : ""}`;
+    },
+  }),
+
+  define({
+    name: "fix_video",
+    description:
+      "Sửa một video đã xong hoặc đang dừng chờ duyệt các cảnh chính, không đổi lời thoại. Chỉ phần bị đổi được tạo lại; bản trước được giữ để người dùng quay lại. TỐN TIỀN. Lần gọi đầu (không có quote) chỉ báo việc sẽ làm và giá: báo người dùng, chỉ khi họ đồng ý mới gọi lại với quote. Luôn read_video trước. Các thay đổi: redo_shot (quay lại một cảnh; cảnh speaker thì tạo lại đoạn lời nói của nó; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại).",
+    shape: fixChangeShape,
+    pending: "Sửa video",
+    cost: "spends",
+    reach: "outside",
+    destructive: true,
+    async price({ number, summary, changes }, host) {
+      const fix = await fixToMake(host.sessionId, { number, changes });
+      return {
+        what: `Sửa video #${number}: ${summary.trim()}. Tạo lại ${fixParts(fix.price)}.`,
+        ...fixPlanOf(fix),
+      };
+    },
+    async run({ number, summary, changes }, host) {
+      const fix = await fixToMake(host.sessionId, { number, changes });
+      assertPlanHolds(host.quoted, fixPlanOf(fix));
+      host.label(`Sửa video #${number}`);
+      const { script, job, fixes, price } = fix;
+      await video.fix(host.sessionId, script.id, fixes, price.rev);
+      await rememberFix(host, script, job, { summary, changes, priceUsd: price.priceUsd });
+      return `Đã bắt đầu sửa #${number}: tạo lại ${fixParts(price)}, khoảng ${formatCost(price.priceUsd)}. Người dùng thấy ở bước Video và quay lại bản trước được ở đó. Xem tiến độ bằng list_videos.`;
     },
   }),
 

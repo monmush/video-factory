@@ -34,6 +34,8 @@ import {
 } from "../../shared/series-guide";
 import { sessionSteps } from "../../shared/session-steps";
 import { frameFor } from "../../shared/video-job";
+import { voiceModel } from "../../shared/voice-models";
+import { voiceTakesOf } from "../../shared/voice-takes";
 import * as board from "../board";
 import { assetDir, videoFile } from "../media";
 import { materialDir, mediaDir } from "../paths";
@@ -43,6 +45,7 @@ import { getWorkspace } from "../store";
 import * as video from "../video/runner";
 import { findOne, matches } from "./lookup";
 import type { ToolTerms } from "./outside-policy";
+import type { Priced } from "./quotes";
 import { withItems } from "./series-items";
 
 export type OutsideResult =
@@ -55,7 +58,8 @@ export interface OutsideTool extends ToolTerms {
   shape: z.ZodRawShape;
   readOnly?: true;
   destructive?: true;
-  execute(args: unknown): Promise<OutsideResult>;
+  price?(args: unknown): Promise<Priced>;
+  execute(args: unknown, quoted?: Priced): Promise<OutsideResult>;
 }
 
 interface OutsideToolDef<S extends z.ZodRawShape> {
@@ -63,26 +67,37 @@ interface OutsideToolDef<S extends z.ZodRawShape> {
   description: string;
   shape: S;
   changes?: "adds" | "replaces";
-  run(args: z.infer<z.ZodObject<S>>): Promise<string | OutsideResult>;
+  price?(args: z.infer<z.ZodObject<S>>): Promise<Priced>;
+  run(args: z.infer<z.ZodObject<S>>, quoted?: Priced): Promise<string | OutsideResult>;
 }
 
-const define = <S extends z.ZodRawShape>(def: OutsideToolDef<S>): OutsideTool => ({
-  name: def.name,
-  description: def.description,
-  shape: def.shape,
-  cost: "free",
-  reach: "outside",
-  ...(def.changes ? {} : { readOnly: true as const }),
-  ...(def.changes === "replaces" ? { destructive: true as const } : {}),
-  async execute(args) {
-    const parsed = z.object(def.shape).safeParse(args ?? {});
-    if (!parsed.success) throw new Error("Tham số không hợp lệ");
-    const result = await def.run(parsed.data);
-    return typeof result === "string" ? { kind: "text", text: result } : result;
-  },
-});
+const parsedArgs = <S extends z.ZodRawShape>(shape: S, args: unknown) => {
+  const parsed = z.object(shape).safeParse(args ?? {});
+  if (!parsed.success) throw new Error("Tham số không hợp lệ");
+  return parsed.data;
+};
 
-const KIND_NAME: Record<AssetKind, string> = {
+export const defineOutside = <S extends z.ZodRawShape>(def: OutsideToolDef<S>): OutsideTool => {
+  const { price } = def;
+  return {
+    name: def.name,
+    description: def.description,
+    shape: def.shape,
+    cost: price ? "spends" : "free",
+    reach: "outside",
+    ...(def.changes ? {} : { readOnly: true as const }),
+    ...(def.changes === "replaces" ? { destructive: true as const } : {}),
+    ...(price ? { price: (args: unknown) => price(parsedArgs(def.shape, args)) } : {}),
+    async execute(args, quoted) {
+      const result = await def.run(parsedArgs(def.shape, args), quoted);
+      return typeof result === "string" ? { kind: "text", text: result } : result;
+    },
+  };
+};
+
+const define = defineOutside;
+
+export const KIND_NAME: Record<AssetKind, string> = {
   character: "nhân vật",
   product: "sản phẩm",
   environment: "bối cảnh",
@@ -112,7 +127,7 @@ function seriesArg(ws: Readonly<Workspace>, ref: string): Series {
   return findOne(ws.series, ref, seriesWords);
 }
 
-function assetArg(ws: Readonly<Workspace>, ref: string, kind?: AssetKind): Asset {
+export function assetArg(ws: Readonly<Workspace>, ref: string, kind?: AssetKind): Asset {
   const ofKind = kind ? ws.assets.filter((a) => a.kind === kind) : ws.assets;
   if (kind && !matches(ofKind, ref).length) {
     const [elsewhere, ...more] = matches(
@@ -230,12 +245,16 @@ function leftInApp(ws: Workspace, series: Series): string[] {
   const missing = missingCast(series.guide, series.characterIds.length);
   if (missing) {
     left.push(
-      `Định hướng có ${series.guide?.castMentioned} nhân vật, series mới chọn ${series.characterIds.length}: người dùng tạo ${missing} nhân vật còn thiếu trong Thư viện rồi chọn ở Sửa series.`,
+      `Định hướng có ${series.guide?.castMentioned} nhân vật, series mới chọn ${series.characterIds.length}: còn thiếu ${missing} nhân vật (create_library_item rồi update_series add).`,
     );
   }
   const chosen = [...series.characterIds, ...series.productIds];
   for (const asset of ws.assets.filter((a) => chosen.includes(a.id) && !a.images.length)) {
-    left.push(`${asset.name} chưa có ảnh: người dùng thêm ảnh trong Thư viện.`);
+    left.push(
+      asset.kind === "product"
+        ? `${asset.name} chưa có ảnh: người dùng thêm ảnh sản phẩm trong Thư viện.`
+        : `${asset.name} chưa có ảnh (make_library_picture).`,
+    );
   }
   return left;
 }
@@ -265,7 +284,7 @@ async function seriesText(seriesId: string): Promise<string> {
     `Mô hình:\n${modelsText(series)}`,
     bookends.length ? `Có ${bookends.join(" và ")} (chỉ đặt được trong M5 Studio).` : "",
     notes ? `Ghi nhớ của series:\n${notes}` : "",
-    left.length ? `Còn làm trong M5 Studio:\n${left.map((l) => `- ${l}`).join("\n")}` : "",
+    left.length ? `Còn phải làm:\n${left.map((l) => `- ${l}`).join("\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -337,6 +356,16 @@ async function sessionLine(sessionId: string) {
   return `- ${session.name || "(chưa đặt tên)"} (id ${session.id}, tạo ${session.createdAt.slice(0, 10)})${archived}: ${state}`;
 }
 
+function voiceTakesText(asset: Readonly<Asset>): string {
+  const { takes, inUse } = voiceTakesOf(asset);
+  if (!takes.length) return asset.kind === "character" ? "Giọng mẫu: chưa có (make_voice)" : "";
+  const lines = takes.map((t, i) => {
+    const from = t.source === "upload" ? "tải lên" : t.model ? voiceModel(t.model).name : "?";
+    return `${i + 1}. ${from}${t.file === inUse ? " (đang dùng)" : ""}`;
+  });
+  return `Giọng mẫu: ${lines.join("; ")}`;
+}
+
 async function smallPicture(file: string): Promise<{ data: string; mimeType: "image/jpeg" }> {
   const image = nativeImage.createFromBuffer(await readFile(file));
   if (image.isEmpty()) throw new Error("Không mở được ảnh này");
@@ -383,7 +412,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "create_series",
     description:
-      "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ những gì đã có trong Thư viện (list_library); không tạo được mục Thư viện mới. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Trả về series như read_series, kèm việc còn lại cho người dùng.",
+      "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Trả về series như read_series, kèm việc còn lại.",
     shape: {
       name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
       direction: DIRECTION.optional(),
@@ -551,6 +580,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         `${asset.name} (@${asset.handle}, id ${asset.id}), ${KIND_NAME[asset.kind]}`,
         asset.description ? `Mô tả: ${asset.description}` : "",
         asset.voice ? `Giọng: ${asset.voice}` : "",
+        voiceTakesText(asset),
         asset.contains?.length ? `Gồm: ${asset.contains.join(", ")}` : "",
         `Ảnh: ${asset.images.length ? asset.images.map((_, i) => `ảnh ${i + 1}`).join(", ") : "chưa có"}`,
         `Series dùng: ${usedBy.join(", ") || "chưa có"}`,
