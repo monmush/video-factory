@@ -245,8 +245,8 @@ function SeriesRow({
       <ContextMenu onOpenChange={setContextOpen}>
         <ContextMenuTrigger
           className={cn(
-            "group relative flex items-center rounded-[var(--control-radius)] hover:bg-sidebar-row-hover",
-            selected && "bg-sidebar-row-selected",
+            "group relative flex items-center rounded-[var(--control-radius)]",
+            selected ? "bg-sidebar-row-selected" : "hover:bg-sidebar-row-hover",
             open && "font-medium",
             menuShown && "bg-sidebar-row-hover",
           )}
@@ -262,8 +262,8 @@ function SeriesRow({
                 />
               }
             >
-              <span className="line-clamp-2 min-w-0 flex-1 px-2.5 py-1.5 [overflow-wrap:anywhere]">
-                {series.name}
+              <span className="mx-2.5 my-1.5 min-w-0 flex-1">
+                <span className="line-clamp-2 [overflow-wrap:anywhere]">{series.name}</span>
               </span>
               {(pinned || making) && (
                 <span
