@@ -153,6 +153,21 @@ function StatsBody({ stats }: { stats: UsageStats }) {
             </>
           }
         />
+        <Figure
+          label="Tiết kiệm nhờ tư liệu"
+          value={
+            stats.reusedItems === 0 ? (
+              NO_VALUE
+            ) : (
+              <>
+                {formatCost(stats.reuseSavedUsd)}
+                <span className="ml-1.5 text-sm font-normal text-muted-foreground">
+                  {stats.reusedItems} lần
+                </span>
+              </>
+            )
+          }
+        />
       </div>
 
       <KindSplit byKind={stats.byKind} total={stats.totalUsd} />

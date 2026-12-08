@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { nativeImage } from "electron";
 import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
+import { formatCost } from "../../shared/credits";
 import {
   type Asset,
   type AssetKind,
@@ -34,12 +35,20 @@ import {
   summaryLine,
 } from "../../shared/series-guide";
 import { sessionSteps } from "../../shared/session-steps";
+import {
+  PERIODS,
+  type Period,
+  type UsageStats,
+  usageData,
+  usageStats,
+} from "../../shared/usage-stats";
 import { frameFor } from "../../shared/video-job";
 import { voiceModel } from "../../shared/voice-models";
 import { voiceTakesOf } from "../../shared/voice-takes";
+import { readCostReport } from "../activity-export";
 import * as board from "../board";
 import { assetDir, videoFile } from "../media";
-import { materialDir, mediaDir } from "../paths";
+import { dataDir, materialDir, mediaDir } from "../paths";
 import { childPathOrNull } from "../safe-path";
 import { saveNewSeries, saveSeriesChange, startSession } from "../series-actions";
 import { getWorkspace } from "../store";
@@ -383,6 +392,28 @@ async function smallPicture(file: string): Promise<{ data: string; mimeType: "im
   return { data: sized.toJPEG(PICTURE_QUALITY).toString("base64"), mimeType: "image/jpeg" };
 }
 
+const USAGE_PERIOD_TEXT: Record<Period, string> = {
+  "7d": "7 ngày qua",
+  "30d": "30 ngày qua",
+  all: "từ trước đến nay",
+};
+
+function usageText(stats: UsageStats, period: Period): string {
+  const wastedShare =
+    stats.wastedShare === null ? "" : ` (${Math.round(stats.wastedShare * 100)}%)`;
+  return [
+    `Chi phí ${USAGE_PERIOD_TEXT[period]}: ${formatCost(stats.totalUsd)}`,
+    `Video hoàn thành: ${stats.finishedVideos}`,
+    `Mỗi video hoàn thành: ${stats.perVideoUsd === null ? "chưa có" : formatCost(stats.perVideoUsd)}`,
+    `Làm lại và bỏ dở: ${formatCost(stats.wastedUsd)}${wastedShare}`,
+    `Tiết kiệm nhờ tư liệu: ${
+      stats.reusedItems === 0
+        ? "chưa có"
+        : `${formatCost(stats.reuseSavedUsd)} (${stats.reusedItems} lần)`
+    }`,
+  ].join("\n");
+}
+
 export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "list_series",
@@ -640,6 +671,17 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         text: `#${script}, cảnh ${shot}`,
         ...(await smallPicture(file)),
       };
+    },
+  }),
+
+  define({
+    name: "read_usage",
+    description:
+      "Mức sử dụng như tab Thống kê trong Cài đặt: tổng chi phí, số video hoàn thành, chi phí mỗi video hoàn thành, tiền làm lại và bỏ dở, tiền tiết kiệm nhờ dùng lại tư liệu. period: 7d, 30d (mặc định) hoặc all. Chỉ đọc, miễn phí.",
+    shape: { period: z.enum(PERIODS).default("30d") },
+    async run(args) {
+      const report = await readCostReport(dataDir(), await getWorkspace());
+      return usageText(usageStats(usageData(report), args.period, new Date()), args.period);
     },
   }),
 ];

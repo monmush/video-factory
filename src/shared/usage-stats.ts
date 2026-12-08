@@ -25,6 +25,8 @@ export interface StatsVideo {
   finalSec: number | null;
   makingSec: number | null;
   savedAt: string | null;
+  reuseSavedUsd: number;
+  reusedItems: number;
 }
 
 export interface StatsSeries {
@@ -95,6 +97,8 @@ export interface UsageStats {
   makingSec: number | null;
   wastedUsd: number;
   wastedShare: number | null;
+  reuseSavedUsd: number;
+  reusedItems: number;
   bars: Bar[];
   byKind: { kind: CostKind; usd: number }[];
   videos: VideoStatsRow[];
@@ -144,6 +148,8 @@ export function usageData(report: CostReport): UsageData {
       finalSec: numberOrNull(row.final_sec),
       makingSec: measuredOrNull(row.total_making_sec),
       savedAt: text(row.saved_at) || null,
+      reuseSavedUsd: numberOrNull(row.reuse_saved_usd) ?? 0,
+      reusedItems: numberOrNull(row.reused_items) ?? 0,
     }),
   );
   const series = rowsOf(report.series).flatMap((row): StatsSeries[] => {
@@ -307,6 +313,8 @@ export function usageStats(data: UsageData, period: Period, now: Date): UsageSta
     makingSec: average(finished.flatMap((v) => (v.makingSec === null ? [] : [v.makingSec]))),
     wastedUsd,
     wastedShare: ratio(wastedUsd, totalUsd),
+    reuseSavedUsd: finished.reduce((n, v) => n + v.reuseSavedUsd, 0),
+    reusedItems: finished.reduce((n, v) => n + v.reusedItems, 0),
     bars: start ? bars(start, now, calls) : [],
     byKind: COST_KINDS.map((kind) => ({
       kind,

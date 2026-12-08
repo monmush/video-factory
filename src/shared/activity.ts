@@ -1,5 +1,6 @@
 import { type ChargeKind, cutCostUsd, matchCharges, spentUsd } from "./cost/charges";
 import type { Script, ScriptLine } from "./ipc";
+import { reuseSavings } from "./material";
 import type { Mishap, MishapKind } from "./mishaps";
 import type { JobModels, SeriesModels } from "./models";
 import { promisedSec, scriptSeconds } from "./pace";
@@ -159,6 +160,8 @@ export type ActivityEvent =
       shots: number;
       segments: number;
       models: JobModels;
+      reuseSavedUsd?: number;
+      reusedItems?: number;
     } & VideoRef)
   | ({ name: "video-picked"; picked: boolean } & VideoRef)
   | ({ name: "video-saved" } & VideoRef)
@@ -290,6 +293,7 @@ export type VideoDoneEvent = Extract<ActivityEvent, { name: "video-done" }>;
 
 export function videoDoneEvent(job: VideoJob): VideoDoneEvent {
   const phaseSec = job.phaseSec ?? {};
+  const savings = reuseSavings(job);
   return {
     name: "video-done",
     ...videoRef(job),
@@ -309,6 +313,7 @@ export function videoDoneEvent(job: VideoJob): VideoDoneEvent {
     shots: job.shots.length,
     segments: job.segments?.length ?? 0,
     models: modelsOf(job),
+    ...(savings ? { reuseSavedUsd: savings.usd, reusedItems: savings.items } : {}),
   };
 }
 

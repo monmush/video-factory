@@ -281,6 +281,35 @@ export function sceneIdOfVideo(job: VideoJob, items: readonly MaterialItem[]): s
 export const usedBy = (item: MaterialItem, job: Pick<VideoJob, "sessionId" | "scriptId">) =>
   item.uses.some((u) => u.sessionId === job.sessionId && u.scriptId === job.scriptId);
 
+export interface ReuseSavings {
+  usd: number;
+  items: number;
+}
+
+export function reuseSavings(job: Pick<VideoJob, "frames" | "shots">): ReuseSavings | null {
+  const holding = [
+    ...job.frames.filter((f) => f.source === "material"),
+    ...job.shots.filter((s) => s.reused),
+  ];
+  if (holding.some((h) => h.reuseSavedUsd === undefined)) return null;
+  return {
+    usd: holding.reduce((n, h) => n + (h.reuseSavedUsd ?? 0), 0),
+    items: holding.length,
+  };
+}
+
+export function savingsFromUses(
+  items: readonly Pick<MaterialItem, "costUsd" | "uses">[],
+  video: Pick<VideoJob, "sessionId" | "scriptId">,
+): ReuseSavings {
+  const uses = items.flatMap((item) =>
+    item.uses
+      .filter((u) => u.sessionId === video.sessionId && u.scriptId === video.scriptId)
+      .map(() => item.costUsd ?? 0),
+  );
+  return { usd: uses.reduce((n, usd) => n + usd, 0), items: uses.length };
+}
+
 export const usablePicture = (
   items: readonly MaterialItem[],
   assets: readonly AssetPhotos[],

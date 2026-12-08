@@ -118,7 +118,7 @@ Trying reuse first never wastes money: reuse is free, and a fresh picture costs 
 - Picking an item by hand for a scene on "Dàn dựng" ("Chọn từ tư liệu").
 - Opening the material tab from inside a batch, filtered to that batch.
 - Rest and share limits as a per-series choice ("more alike" to "more varied") if operators ask.
-- A "saved by reuse" line in the cost panel and the usage dialog.
+- A "saved by reuse" line in the cost panel (the usage dialog has one, see "Saved by reuse").
 - Material across series for the same character (today the library bridge covers it by hand).
 
 ## Open
@@ -145,3 +145,16 @@ Driven on a copy of the second user test's data, media in fixture mode, the dire
 - **Making it.** The video was assembled (22.5 s) with four pictures from the store, two generated, and the two real moving clips replayed; no moving shot was charged. The four reused shots carry "Dùng lại" on the Video step. Its new pictures were filed under their keys in the same scene.
 
 Not exercised yet: a live video (so a reused clip beside freshly generated ones has not been judged by eye); a script that is not a copy of an earlier one; the repairs on a real answer (the opening shot, the half limit); several stagings waiting for the first scene of a series; the neutral-scene instruction on a new series; a batch larger than three; a series with two characters.
+
+## Saved by reuse (8 December 2026)
+
+The "Thống kê" tab of the usage dialog shows "Tiết kiệm nhờ tư liệu": the money not spent because videos took pictures and moving clips from Tư liệu, and how many times.
+
+- **The amount** of one reuse is what the item cost when it was made.
+- **When it is written.** The amount is written on the video's picture or shot at the moment the item is taken from Tư liệu, and carried on the finished-video record, so it stays after the video or the item is deleted. A later fix writes a newer record, which replaces it.
+- **A reuse made again no longer counts.** When the operator makes a reused picture or shot again ("Làm lại", "Tạo mới"), the paid one replaces it and its saving is gone.
+- **Only finished videos count**, by the day they were finished, so the figure follows the 7 days, 30 days and all-time choice like the other per-video figures.
+- **Videos finished before this** have no amount on them. Their saving is read from the use lists of the Tư liệu items instead: an item deleted since then has lost its saving, and a reuse the operator later made again with "Làm lại" is still counted.
+- **Outside agents** read the same figures with `read_usage`.
+
+Code: `reuseSavings` and `savingsFromUses` in `src/shared/material.ts`, the `video-done` record in `src/shared/activity.ts`, the `reuse_saved_usd` and `reused_items` columns in `src/shared/cost-report.ts`, `src/shared/usage-stats.ts`.

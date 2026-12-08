@@ -2313,7 +2313,12 @@ async function takenFromMaterial(key: string, job: VideoJob, frame: JobFrame): P
   }
   const file = frameFile(job, frame);
   await placeMaterialFile(job.seriesId, item, join(jobDir(job), file));
-  await patchFrame({ file, source: "material", materialFile: undefined });
+  await patchFrame({
+    file,
+    source: "material",
+    materialFile: undefined,
+    reuseSavedUsd: item.costUsd ?? 0,
+  });
   await recordUse(job.seriesId, item.id, job, nowIso());
   return true;
 }
@@ -2360,7 +2365,13 @@ async function replayedFromMaterial(
   await placeMaterialFile(job.seriesId, item, join(jobDir(job), clip));
   const clipSec = await probeSeconds(join(jobDir(job), clip));
   await update(key, (j) =>
-    doneShot(j, shot.index, { clip, clipSec, reused: item.id, materialClip: undefined }),
+    doneShot(j, shot.index, {
+      clip,
+      clipSec,
+      reused: item.id,
+      reuseSavedUsd: item.costUsd ?? 0,
+      materialClip: undefined,
+    }),
   );
   await recordUse(job.seriesId, item.id, job, nowIso());
   return true;
@@ -2505,6 +2516,7 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
               ...f,
               file,
               source: "generated" as const,
+              reuseSavedUsd: undefined,
               ...(problem ? { check: problem } : {}),
             }
           : f,

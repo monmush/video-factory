@@ -13,6 +13,7 @@ export const nextBuildChanges: string[] = [
   "Số phiên bản của ứng dụng hiện ở thanh trên cùng.",
   "Kết nối Claude trên máy tính trong Cài đặt để Claude làm từ nhân vật, series, kịch bản tới video; Claude báo giá trước mỗi việc tốn tiền và chi trong giới hạn mỗi ngày bạn đặt.",
   "Cảnh động dùng lại giờ luôn vừa với độ dài của cảnh.",
+  "Thống kê cho biết số tiền tiết kiệm được nhờ dùng lại tư liệu.",
 ];
 
 const RELEASES: Release[] = [
