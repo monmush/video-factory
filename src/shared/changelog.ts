@@ -4,7 +4,9 @@ export interface Release {
   changes: string[];
 }
 
-export const nextBuildChanges: string[] = [];
+export const nextBuildChanges: string[] = [
+  'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
+];
 
 const RELEASES: Release[] = [
   {

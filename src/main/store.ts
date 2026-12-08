@@ -26,6 +26,8 @@ import {
   type SeriesGuide,
   savedGuide,
 } from "../shared/series-guide";
+import { automaticSessionName, sessionDayName } from "../shared/session-name";
+import { shouldRecordWork } from "../shared/sidebar-groups";
 import { guideChanges } from "../shared/turn-changes";
 import { type SavedAsset, withVoiceTexts } from "../shared/voices";
 import { dataFile, mediaDir, writeJsonAtomic } from "./paths";
@@ -272,10 +274,20 @@ function setPinned(item: { pinnedAt?: string }, pinned: boolean) {
   else delete item.pinnedAt;
 }
 
+function setDone(session: Session, done: boolean) {
+  if (!done) {
+    delete session.doneAt;
+    return;
+  }
+  session.doneAt ??= now();
+  delete session.pinnedAt;
+}
+
 export function updateSession(input: {
   id: string;
   name?: string;
   pinned?: boolean;
+  done?: boolean;
   archived?: boolean;
   settings?: {
     productMix?: ProductMix | null;
@@ -287,6 +299,7 @@ export function updateSession(input: {
     if (!session) throw new Error(`Session not found: ${input.id}`);
     if (input.name !== undefined) session.name = input.name.trim() || session.name;
     if (input.pinned !== undefined) setPinned(session, input.pinned);
+    if (input.done !== undefined) setDone(session, input.done);
     if (input.archived !== undefined) setArchived(session, input.archived);
     if (input.settings) {
       const next: SessionSettings = { ...session.settings };
@@ -325,12 +338,21 @@ function setArchived(session: Session, archived: boolean) {
   delete session.pinnedAt;
 }
 
-export async function restoreArchivedSession(id: string): Promise<void> {
-  const archived = (ws: Workspace) => ws.sessions.find((s) => s.id === id && s.archivedAt);
-  if (!archived(await getWorkspace())) return;
+function workChanges(ws: Workspace, id: string): boolean {
+  const session = ws.sessions.find((s) => s.id === id);
+  if (!session) return false;
+  return Boolean(session.archivedAt || session.doneAt) || shouldRecordWork(ws, id);
+}
+
+export async function recordSessionWork(id: string): Promise<void> {
+  const at = new Date();
+  if (!workChanges(await getWorkspace(), id)) return;
   await mutate((ws) => {
-    const session = archived(ws);
-    if (session) delete session.archivedAt;
+    const session = ws.sessions.find((s) => s.id === id);
+    if (!session) return;
+    delete session.archivedAt;
+    delete session.doneAt;
+    session.lastWorkedAt = at.toISOString();
   });
 }
 
@@ -370,14 +392,15 @@ export function createSession(input: {
     if (!series) {
       throw new Error(`Series not found: ${input.seriesId}`);
     }
-    const base = `Video ${new Date().toLocaleDateString("vi-VN")}`;
+    const today = new Date();
+    const base = sessionDayName(today);
     const sameDay = ws.sessions.filter(
       (s) => s.seriesId === input.seriesId && s.name.startsWith(base),
     ).length;
     const session: Session = {
       id: randomUUID(),
       seriesId: input.seriesId,
-      name: input.name?.trim() || (sameDay ? `${base} · ${sameDay + 1}` : base),
+      name: input.name?.trim() || automaticSessionName(today, sameDay),
       ...(input.request?.trim() ? { request: input.request.trim() } : {}),
       approvedAt: null,
       createdAt: now(),

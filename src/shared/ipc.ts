@@ -48,7 +48,9 @@ export interface Session {
   committedScriptIds?: string[];
   pinnedAt?: string;
   archivedAt?: string;
+  doneAt?: string;
   settings?: SessionSettings;
+  lastWorkedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -594,6 +596,7 @@ export interface IpcContract {
         id: string;
         name?: string;
         pinned?: boolean;
+        done?: boolean;
         archived?: boolean;
         settings?: { [K in keyof SessionSettings]?: SessionSettings[K] | null };
       },

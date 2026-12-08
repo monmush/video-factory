@@ -150,7 +150,7 @@ function Shell() {
         className={cn("relative min-h-0", !showSidebar && "invisible")}
         aria-label={section === "assets" ? "Danh mục thư viện" : "Series và video"}
       >
-        <div className="h-full overflow-y-auto">
+        <div className="flex h-full flex-col overflow-y-auto">
           {hasSidebar && (
             <div className="px-3.5 pt-1.5 pb-1 font-medium text-base">
               {TABS.find((t) => t.id === section)?.label}

@@ -9,6 +9,7 @@ import {
   type AssetKind,
   SERIES_ASSET_FIELD,
   type Series,
+  type Session,
   type Workspace,
 } from "../../shared/ipc";
 import {
@@ -51,7 +52,7 @@ import { assetDir, videoFile } from "../media";
 import { dataDir, materialDir, mediaDir } from "../paths";
 import { childPathOrNull } from "../safe-path";
 import { saveNewSeries, saveSeriesChange, startSession } from "../series-actions";
-import { getWorkspace } from "../store";
+import { getWorkspace, recordSessionWork, updateSession } from "../store";
 import * as video from "../video/runner";
 import { findOne, matches } from "./lookup";
 import type { ToolTerms } from "./outside-policy";
@@ -362,8 +363,29 @@ async function sessionLine(sessionId: string) {
   ]
     .filter(Boolean)
     .join(", ");
-  const archived = session.archivedAt ? " [đã lưu trữ]" : "";
-  return `- ${session.name || "(chưa đặt tên)"} (id ${session.id}, tạo ${session.createdAt.slice(0, 10)})${archived}: ${state}`;
+  const marks = [
+    session.pinnedAt && "đã ghim",
+    session.doneAt && "đã xong",
+    session.archivedAt && "đã lưu trữ",
+  ]
+    .filter(Boolean)
+    .map((mark) => ` [${mark}]`)
+    .join("");
+  return `- ${session.name || "(chưa đặt tên)"} (id ${session.id}, tạo ${session.createdAt.slice(0, 10)})${marks}: ${state}`;
+}
+
+const yesNo = (value: unknown) => (value ? "có" : "không");
+
+function sessionChangeLines(before: Session, after: Session): string[] {
+  return [
+    before.name !== after.name ? `Tên: trước "${before.name}"` : "",
+    Boolean(before.pinnedAt) !== Boolean(after.pinnedAt)
+      ? `Ghim: trước ${yesNo(before.pinnedAt)}`
+      : "",
+    Boolean(before.doneAt) !== Boolean(after.doneAt)
+      ? `Đã xong: trước ${yesNo(before.doneAt)}`
+      : "",
+  ].filter(Boolean);
 }
 
 function voiceTakesText(asset: Readonly<Asset>): string {
@@ -571,6 +593,41 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       if (!sessions.length) return `Series ${series.name} chưa có phiên làm việc nào.`;
       return (await Promise.all(sessions.map((s) => sessionLine(s.id)))).join("\n");
+    },
+  }),
+
+  define({
+    name: "update_session",
+    description:
+      "Sửa một phiên làm việc như ở thanh bên của M5 Studio: đổi tên, ghim hoặc bỏ ghim, done: true đánh dấu xong (phiên chuyển vào Đã xong, bỏ ghim, không xóa gì), done: false mở lại. Làm tiếp trong phiên cũng tự mở lại. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại.",
+    shape: {
+      session: z.string().min(1).describe("id phiên (list_sessions)"),
+      name: NAME_ARG.optional().describe("Tên mới"),
+      pinned: z.boolean().optional(),
+      done: z.boolean().optional().describe("true: đánh dấu xong; false: mở lại"),
+    },
+    changes: "replaces",
+    async run(args) {
+      if (args.name === undefined && args.pinned === undefined && args.done === undefined) {
+        throw new Error("Chưa có gì để sửa.");
+      }
+      const { session: before } = await board.findSession(args.session);
+      if (args.pinned && args.done) throw new Error("Phiên đã xong thì không ghim được.");
+      if (args.pinned && before.archivedAt) {
+        throw new Error(
+          "Phiên đã lưu trữ thì không ghim được. Người dùng khôi phục trong M5 Studio.",
+        );
+      }
+      if (args.done === undefined) await recordSessionWork(before.id);
+      const after = await updateSession({
+        id: before.id,
+        ...(args.name ? { name: args.name } : {}),
+        ...(args.pinned === undefined ? {} : { pinned: args.pinned }),
+        ...(args.done === undefined ? {} : { done: args.done }),
+      });
+      const changed = sessionChangeLines(before, after);
+      if (!changed.length) return `Phiên ${after.name} đã đúng như vậy, không có gì đổi.`;
+      return `Đã sửa phiên ${after.name}. Người dùng thấy ngay ở thanh bên.\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
     },
   }),
 

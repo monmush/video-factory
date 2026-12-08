@@ -93,8 +93,8 @@ import {
   deleteSession,
   getWorkspace,
   mutate,
+  recordSessionWork,
   removeNote,
-  restoreArchivedSession,
   updateNote,
   updateSession,
 } from "./store";
@@ -116,7 +116,7 @@ function handle<C extends IpcChannel>(channel: C, handler: Handler<C>) {
     const started = Date.now();
     try {
       const workedOn = sessionWorkedOn(channel, args);
-      if (workedOn) await restoreArchivedSession(workedOn);
+      if (workedOn) await recordSessionWork(workedOn);
       const result = await handler(...(args as IpcContract[C]["args"]));
       record(actionEvent(channel, args, Date.now() - started, null));
       return result;
