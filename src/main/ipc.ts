@@ -524,6 +524,10 @@ export function registerIpc() {
   handle("video:fix", ({ sessionId, scriptId, changes }) =>
     video.fix(sessionId, scriptId, changes),
   );
+  handle("video:draft-words", async ({ sessionId, scriptId, line, text }) => {
+    await video.draftWords(sessionId, scriptId, line, text);
+    return null;
+  });
   handle("video:restore", ({ sessionId, scriptId }) => video.restore(sessionId, scriptId));
   handle("video:remake", ({ sessionId, scriptId }) => video.remake(sessionId, scriptId));
   handle("video:fresh-picture", ({ sessionId, scriptId, frameId, fresh }) =>

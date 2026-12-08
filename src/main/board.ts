@@ -9,6 +9,7 @@ import {
   type ChatMessage,
   resolveChoice,
   type Script,
+  type ScriptLine,
   type Series,
   type Session,
   type Workspace,
@@ -20,6 +21,7 @@ import {
   type LineRemoval,
   rememberHandEdit,
 } from "../shared/line-edit";
+import { scriptLinesFollowing } from "../shared/line-words";
 import { mentionedProducts, newTopicProducts } from "../shared/product-mix";
 import { checkScript, committedIds, finishedScripts } from "../shared/ready-check";
 import {
@@ -811,6 +813,24 @@ export async function undoChange(
     });
     rememberHandEdit(b, s.id);
     return { inPlace: true };
+  });
+}
+
+export async function followVideoWords(
+  sessionId: string,
+  scriptId: string,
+  videoLines: ScriptLine[],
+): Promise<boolean> {
+  const current = (await load(sessionId)).scripts.find((x) => x.id === scriptId);
+  if (!current || !scriptLinesFollowing(current.lines, videoLines)) return false;
+  return mutateBoard(sessionId, (b) => {
+    const s = b.scripts.find((x) => x.id === scriptId);
+    const lines = s && scriptLinesFollowing(s.lines, videoLines);
+    if (!s || !lines) return false;
+    s.lines = lines;
+    delete s.changeUndo;
+    s.updatedAt = now();
+    return true;
   });
 }
 

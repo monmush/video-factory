@@ -60,6 +60,7 @@ import {
   videoUntouched,
 } from "../../shared/edit-in-place";
 import type { Asset, Script, Series, Session, TurnChange, Workspace } from "../../shared/ipc";
+import { withWordDraft } from "../../shared/line-words";
 import { finishedVideo, plannedMotion } from "../../shared/material";
 import {
   type MishapKind,
@@ -176,6 +177,7 @@ import {
   fixScope,
   MADE_THE_OLD_WAY,
   restorePrevious,
+  wordsChangeable,
 } from "../../shared/video-fix";
 import {
   actionKey,
@@ -269,7 +271,7 @@ import {
 } from "../../shared/voices";
 import { record, recordDerived } from "../activity";
 import { asOutsideWork, asOwnerWork, isOutsideWork } from "../agent/outside-work";
-import { getBoard, onBoardChanged } from "../board";
+import { followVideoWords, getBoard, onBoardChanged } from "../board";
 import { assertRoomFor } from "../disk-space";
 import { type Canceller, falCancel, falCancelUnlessStarted } from "../fal";
 import { type CancelOutcome, finishedBeforeTheCancel, mayStillBeBilled } from "../fal-queue";
@@ -684,6 +686,7 @@ function ensureLoaded() {
 export async function startRunner(): Promise<void> {
   await ensureLoaded();
   void followVoices().catch((error) => console.error("[video] could not follow voices", error));
+  void scriptsFollowTheirVideos();
   const resumed = [...jobs.values()].filter(resumesOnStart);
   if (resumed.length) console.log(`[video] resuming ${resumed.length} job(s)`);
   timer ??= setInterval(pump, TICK_MS);
@@ -1457,15 +1460,44 @@ export async function fix(
   }
   const run = (j: VideoJob) => applyFix(j, changes, nowIso());
   run(job);
-  await update(keyOf(sessionId, scriptId), run);
+  await scriptFollowsVideo(await update(keyOf(sessionId, scriptId), run));
   return null;
+}
+
+export async function draftWords(
+  sessionId: string,
+  scriptId: string,
+  line: number,
+  text: string,
+): Promise<VideoJob> {
+  const job = await jobOf(sessionId, scriptId);
+  if (!wordsChangeable(job)) throw new Error("Chỉ đổi lời được trên video đã xong");
+  const drafted = withWordDraft(job, line, text);
+  if (JSON.stringify(drafted.wordDrafts) === JSON.stringify(job.wordDrafts)) return job;
+  const next = await update(keyOf(sessionId, scriptId), (j) =>
+    wordsChangeable(j) ? withWordDraft(j, line, text) : j,
+  );
+  return next ?? job;
+}
+
+async function scriptFollowsVideo(job: VideoJob | null | undefined): Promise<void> {
+  if (!job || job.dubbed || !(job.final || job.previous?.final)) return;
+  try {
+    await followVideoWords(job.sessionId, job.scriptId, job.lines);
+  } catch (error) {
+    console.warn("[video] the script could not take the video's words:", (error as Error).message);
+  }
+}
+
+async function scriptsFollowTheirVideos(): Promise<void> {
+  for (const job of [...jobs.values()]) await scriptFollowsVideo(job);
 }
 
 export async function restore(sessionId: string, scriptId: string): Promise<null> {
   const job = await jobOf(sessionId, scriptId);
   const run = (j: VideoJob) => restorePrevious(j, nowIso());
   run(job);
-  await update(keyOf(sessionId, scriptId), run);
+  await scriptFollowsVideo(await update(keyOf(sessionId, scriptId), run));
   await followSubtitlesOf(keyOf(sessionId, scriptId));
   return null;
 }
