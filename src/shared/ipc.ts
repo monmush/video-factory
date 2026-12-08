@@ -29,6 +29,7 @@ export interface Series {
   reuseMaterial?: boolean;
   bookends?: SeriesBookends;
   pinnedAt?: string;
+  doneAt?: string;
   notes?: Note[];
   createdAt: string;
   updatedAt: string;
@@ -49,6 +50,7 @@ export interface Session {
   pinnedAt?: string;
   archivedAt?: string;
   settings?: SessionSettings;
+  lastWorkedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -290,6 +292,7 @@ export interface SeriesInput {
 export type SeriesUpdate = {
   id: string;
   pinned?: boolean;
+  done?: boolean;
   guide?: GuideEdit;
   bookends?: BookendChanges;
 } & Partial<SeriesInput>;

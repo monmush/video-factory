@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { automaticSessionName, isAutomaticSessionName, sessionLabel } from "./session-name";
+
+describe("automatic session names", () => {
+  it("recognises every name the store makes on its own", () => {
+    const day = new Date(2026, 11, 8);
+    expect(isAutomaticSessionName(automaticSessionName(day, 0))).toBe(true);
+    expect(isAutomaticSessionName(automaticSessionName(day, 1))).toBe(true);
+    expect(isAutomaticSessionName(automaticSessionName(new Date(2026, 0, 1), 4))).toBe(true);
+  });
+
+  it("recognises the zero-padded dates already saved in workspaces", () => {
+    expect(isAutomaticSessionName("Video 01/12/2026")).toBe(true);
+  });
+
+  it("treats a name the operator typed as theirs", () => {
+    expect(isAutomaticSessionName("Video Tết")).toBe(false);
+    expect(isAutomaticSessionName("Video 8/12/2026 bản hai")).toBe(false);
+  });
+});
+
+describe("sessionLabel", () => {
+  it("shows the first script title and how many other titles there are", () => {
+    expect(sessionLabel("Video 30/11/2026", ["Ấm trà nhạt", "Quên ngày cưới"])).toBe(
+      "Ấm trà nhạt +1",
+    );
+  });
+
+  it("counts a title made twice once", () => {
+    expect(sessionLabel("Video 30/11/2026 · 2", ["Ấm trà nhạt", "Ấm trà nhạt"])).toBe(
+      "Ấm trà nhạt",
+    );
+  });
+
+  it("keeps a typed name over the titles", () => {
+    expect(sessionLabel("Quảng cáo Tết", ["Ấm trà nhạt"])).toBe("Quảng cáo Tết");
+  });
+
+  it("keeps the automatic name while there are no titles", () => {
+    expect(sessionLabel("Video 30/11/2026", ["", " "])).toBe("Video 30/11/2026");
+  });
+});

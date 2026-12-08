@@ -285,6 +285,7 @@ async function seriesText(seriesId: string): Promise<string> {
   const left = leftInApp(ws, series);
   return [
     `Series ${series.name} (id ${series.id})`,
+    series.doneAt ? DONE_NOTE : "",
     `Định hướng${series.guide && !series.guide.confirmedAt ? " (chờ người dùng xác nhận)" : ""}:\n${directionLines(series)}`,
     `Độ dài mặc định: ${seriesTargetSec(series)} giây`,
     `Cách nhắc sản phẩm: ${PRODUCT_MENTION_LABEL[effectiveMention(series.guide, series.productIds.length)]}`,
@@ -300,9 +301,15 @@ async function seriesText(seriesId: string): Promise<string> {
     .join("\n\n");
 }
 
+const DONE_NOTE =
+  "Người dùng đã đánh dấu series này là xong: nó nằm ở nhóm Đã xong cuối thanh bên. Làm tiếp trong series sẽ đưa nó trở lại.";
+
 function changeLines(ws: Workspace, before: Series, after: Series): string[] {
   const lines: string[] = [];
   if (before.name !== after.name) lines.push(`Tên: trước "${before.name}"`);
+  if (Boolean(before.doneAt) !== Boolean(after.doneAt)) {
+    lines.push(`Đã xong: trước ${before.doneAt ? "có" : "không"}`);
+  }
   const was = guideOf(before);
   const now = guideOf(after);
   for (const slot of GUIDE_SLOTS) {
@@ -418,7 +425,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "list_series",
     description:
-      "Danh sách series trong M5 Studio: id, tên, một dòng định hướng, số phiên làm việc. Bắt đầu từ đây.",
+      "Danh sách series trong M5 Studio: id, tên, một dòng định hướng, số phiên làm việc, series nào người dùng đã đánh dấu xong. Bắt đầu từ đây.",
     shape: {},
     async run() {
       const ws = await getWorkspace();
@@ -427,7 +434,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         .map((s) => {
           const sessions = ws.sessions.filter((x) => x.seriesId === s.id && !x.archivedAt).length;
           const direction = shortLine(summaryLine(s));
-          return `- ${s.name} (id ${s.id}): ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
+          return `- ${s.name} (id ${s.id})${s.doneAt ? " [đã xong]" : ""}: ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
         })
         .join("\n");
     },
@@ -492,7 +499,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "update_series",
     description:
-      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
+      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. done: true đánh dấu series là xong (như nút Xong ở thanh bên: chuyển xuống nhóm Đã xong, bỏ ghim, không xóa gì), done: false mở lại. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
     shape: {
       series: z.string().min(1).describe("id hoặc tên series"),
       name: NAME_ARG.optional().describe("Tên mới"),
@@ -501,13 +508,16 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       target_seconds: TARGET_SECONDS_ARG.optional(),
       add: ITEMS_ARG("Mục Thư viện thêm vào series").optional(),
       remove: ITEMS_ARG("Mục Thư viện bỏ khỏi series").optional(),
+      done: z.boolean().optional().describe("true: đánh dấu xong; false: mở lại"),
     },
     changes: "replaces",
     async run(args) {
       const target = seriesArg(await getWorkspace(), args.series);
       const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
       const touchesItems = Boolean(args.add?.length || args.remove?.length);
-      if (!args.name && !edit && !touchesItems) throw new Error("Chưa có gì để sửa.");
+      if (!args.name && !edit && !touchesItems && args.done === undefined) {
+        throw new Error("Chưa có gì để sửa.");
+      }
       const seen: { before?: Series } = {};
       const saved = await saveSeriesChange(target.id, async (current, ws) => {
         seen.before = current;
@@ -524,6 +534,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
           ...(args.name ? { name: args.name } : {}),
           ...(edit ? { guide: edit } : {}),
           ...items,
+          ...(args.done === undefined ? {} : { done: args.done }),
         };
       });
       const { before } = seen;

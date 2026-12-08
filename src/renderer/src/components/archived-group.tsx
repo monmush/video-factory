@@ -6,10 +6,12 @@ import { cn } from "@/lib/utils";
 export function ArchivedGroup({
   storageKey,
   className,
+  label = "Đã lưu trữ",
   children,
 }: {
   storageKey: string;
   className: string;
+  label?: string;
   children: ReactNode;
 }) {
   const [open, toggle] = usePersistentToggle(storageKey, false);
@@ -22,7 +24,7 @@ export function ArchivedGroup({
         onClick={toggle}
       >
         <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-        Đã lưu trữ
+        {label}
       </button>
       {open && children}
     </div>
