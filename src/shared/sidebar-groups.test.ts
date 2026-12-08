@@ -1,97 +1,87 @@
 import { describe, expect, it } from "vitest";
-import { shouldRecordWork, sidebarGroups } from "./sidebar-groups";
+import { shouldRecordWork, sidebarLists } from "./sidebar-groups";
 
-const NOW = new Date(2026, 11, 8, 15, 48);
 const at = (day: number, hour = 10) => new Date(2026, 11, day, hour).toISOString();
 
-const series = (
-  id: string,
-  created: string,
-  extra: { pinnedAt?: string; doneAt?: string } = {},
-) => ({
+const series = (id: string, created: string) => ({ id, createdAt: created });
+
+type Marks = {
+  updatedAt?: string;
+  lastWorkedAt?: string;
+  pinnedAt?: string;
+  doneAt?: string;
+  archivedAt?: string;
+};
+
+const session = (id: string, seriesId: string, created: string, marks: Marks = {}) => ({
   id,
+  seriesId,
   createdAt: created,
-  ...extra,
+  updatedAt: marks.updatedAt ?? created,
+  ...marks,
 });
 
-const session = (
-  id: string,
-  seriesId: string,
-  created: string,
-  extra: { updatedAt?: string; lastWorkedAt?: string } = {},
-) => ({ id, seriesId, createdAt: created, updatedAt: extra.updatedAt ?? created, ...extra });
+const lists = (list: ReturnType<typeof series>[], sessions: ReturnType<typeof session>[]) => {
+  const { pinned, recent, done } = sidebarLists({ series: list, sessions });
+  return {
+    pinned: pinned.map((s) => s.id),
+    recent: recent.map((r) => (r.kind === "session" ? r.session.id : `series:${r.series.id}`)),
+    done: done.map((s) => s.id),
+  };
+};
 
-const groups = (
-  list: ReturnType<typeof series>[],
-  sessions: ReturnType<typeof session>[] = [],
-  making: string[] = [],
-) =>
-  sidebarGroups({ series: list, sessions, making: new Set(making), now: NOW }).map((g) => [
-    g.key,
-    g.series.map((s) => s.id),
-  ]);
-
-describe("sidebarGroups", () => {
-  it("puts the series worked on most recently first, whenever the series was made", () => {
-    const list = [series("old", at(8, 8)), series("new", at(8, 9))];
-    const sessions = [session("a", "old", at(8, 8), { lastWorkedAt: at(8, 14) })];
-    expect(groups(list, sessions)).toEqual([["today", ["old", "new"]]]);
-  });
-
-  it("splits by local calendar day, not by 24 hours", () => {
-    const list = [
-      series("lateYesterday", new Date(2026, 11, 7, 23, 59).toISOString()),
-      series("earlyToday", new Date(2026, 11, 8, 0, 1).toISOString()),
-      series("sevenDays", at(1, 9)),
-      series("eightDays", new Date(2026, 10, 30, 23).toISOString()),
+describe("sidebarLists", () => {
+  it("lists sessions by last work, whenever they were made", () => {
+    const sessions = [
+      session("older", "a", at(1), { lastWorkedAt: at(8, 14) }),
+      session("newer", "a", at(7)),
     ];
-    expect(groups(list)).toEqual([
-      ["today", ["earlyToday"]],
-      ["week", ["lateYesterday", "sevenDays"]],
-      ["older", ["eightDays"]],
-    ]);
+    expect(lists([series("a", at(1))], sessions).recent).toEqual(["older", "newer"]);
   });
 
-  it("moves a done series out of the time groups to the end", () => {
-    const list = [series("done", at(8), { doneAt: at(8, 11) }), series("open", at(2))];
-    expect(groups(list)).toEqual([
-      ["week", ["open"]],
-      ["done", ["done"]],
-    ]);
+  it("reads last work from updatedAt for sessions saved before lastWorkedAt existed", () => {
+    const sessions = [
+      session("touched", "a", at(1), { updatedAt: at(8) }),
+      session("untouched", "a", at(5)),
+    ];
+    expect(lists([series("a", at(1))], sessions).recent).toEqual(["touched", "untouched"]);
   });
 
-  it("shows a done series under Đang làm while one of its videos is being made", () => {
-    const list = [series("done", at(1), { doneAt: at(2) })];
-    expect(groups(list, [], ["done"])).toEqual([["making", ["done"]]]);
+  it("takes pinned, done and archived sessions out of the recent list", () => {
+    const sessions = [
+      session("pinned", "a", at(2), { pinnedAt: at(2) }),
+      session("done", "a", at(3), { doneAt: at(4) }),
+      session("archived", "a", at(4), { archivedAt: at(5) }),
+      session("open", "a", at(1)),
+    ];
+    expect(lists([series("a", at(1))], sessions)).toEqual({
+      pinned: ["pinned"],
+      recent: ["open"],
+      done: ["archived", "done"],
+    });
   });
 
-  it("keeps a pinned series under Đã ghim while one of its videos is being made", () => {
-    const list = [series("pinned", at(1), { pinnedAt: at(1) }), series("busy", at(8))];
-    expect(groups(list, [], ["pinned", "busy"])).toEqual([
-      ["pinned", ["pinned"]],
-      ["making", ["busy"]],
-    ]);
+  it("keeps a series without any session reachable, placed by when it was made", () => {
+    const list = [series("a", at(1)), series("empty", at(5))];
+    const sessions = [session("s", "a", at(3)), session("t", "a", at(7))];
+    expect(lists(list, sessions).recent).toEqual(["t", "series:empty", "s"]);
   });
 
-  it("reads activity from updatedAt for sessions saved before lastWorkedAt existed", () => {
-    const list = [series("a", at(1)), series("b", at(2))];
-    const sessions = [session("s", "a", at(1), { updatedAt: at(8) })];
-    expect(groups(list, sessions)).toEqual([
-      ["today", ["a"]],
-      ["week", ["b"]],
-    ]);
+  it("drops the series row once the series has a session, even a put-away one", () => {
+    const list = [series("a", at(1))];
+    expect(lists(list, [session("s", "a", at(2), { archivedAt: at(3) })]).recent).toEqual([]);
   });
 });
 
 describe("shouldRecordWork", () => {
   const list = [series("a", at(1)), series("b", at(1))];
 
-  it("does not write again while the session is already the latest work today", () => {
+  it("does not write again while the session is already the latest work", () => {
     const sessions = [
-      session("s", "a", at(2), { lastWorkedAt: at(8, 9) }),
-      session("t", "b", at(3), { lastWorkedAt: at(8, 8) }),
+      session("s", "a", at(2), { lastWorkedAt: at(7, 9) }),
+      session("t", "b", at(3), { lastWorkedAt: at(7, 8) }),
     ];
-    expect(shouldRecordWork({ series: list, sessions }, "s", NOW)).toBe(false);
+    expect(shouldRecordWork({ series: list, sessions }, "s")).toBe(false);
   });
 
   it("writes when another session was worked on more recently", () => {
@@ -99,17 +89,12 @@ describe("shouldRecordWork", () => {
       session("s", "a", at(2), { lastWorkedAt: at(8, 8) }),
       session("t", "b", at(3), { lastWorkedAt: at(8, 9) }),
     ];
-    expect(shouldRecordWork({ series: list, sessions }, "s", NOW)).toBe(true);
+    expect(shouldRecordWork({ series: list, sessions }, "s")).toBe(true);
   });
 
   it("writes when a series was made after the session was last worked on", () => {
     const sessions = [session("s", "a", at(2), { lastWorkedAt: at(8, 8) })];
     const withNew = [...list, series("c", at(8, 9))];
-    expect(shouldRecordWork({ series: withNew, sessions }, "s", NOW)).toBe(true);
-  });
-
-  it("writes on the first work of a new day", () => {
-    const sessions = [session("s", "a", at(2), { lastWorkedAt: at(7, 22) })];
-    expect(shouldRecordWork({ series: list, sessions }, "s", NOW)).toBe(true);
+    expect(shouldRecordWork({ series: withNew, sessions }, "s")).toBe(true);
   });
 });

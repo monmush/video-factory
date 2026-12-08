@@ -1,77 +1,65 @@
 import type { Series, Session } from "./ipc";
 
-export type SidebarGroupKey = "pinned" | "making" | "today" | "week" | "older" | "done";
+type SeriesItem = Pick<Series, "id" | "createdAt">;
+type SessionItem = Pick<
+  Session,
+  | "id"
+  | "seriesId"
+  | "createdAt"
+  | "updatedAt"
+  | "lastWorkedAt"
+  | "pinnedAt"
+  | "doneAt"
+  | "archivedAt"
+>;
 
-type SeriesItem = Pick<Series, "id" | "createdAt" | "pinnedAt" | "doneAt">;
-type SessionItem = Pick<Session, "id" | "seriesId" | "createdAt" | "updatedAt" | "lastWorkedAt">;
+export type SidebarRow<Se, Ss> = { kind: "session"; session: Ss } | { kind: "series"; series: Se };
 
-const DAYS_IN_WEEK_GROUP = 7;
-const DAY_MS = 86_400_000;
+const time = (iso: string | undefined) => (iso ? new Date(iso).getTime() : 0);
 
-const time = (iso: string) => new Date(iso).getTime();
+export const sessionActivity = (
+  session: Pick<SessionItem, "createdAt" | "updatedAt" | "lastWorkedAt">,
+) => Math.max(time(session.createdAt), time(session.lastWorkedAt ?? session.updatedAt));
 
-const startOfDay = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+const isPutAway = (session: SessionItem) => Boolean(session.doneAt || session.archivedAt);
 
-const daysBefore = (now: Date, at: number) =>
-  Math.round((startOfDay(now.getTime()) - startOfDay(at)) / DAY_MS);
+const putAwayTime = (session: SessionItem) =>
+  Math.max(sessionActivity(session), time(session.doneAt), time(session.archivedAt));
 
-export const sessionActivity = (session: SessionItem) =>
-  Math.max(time(session.createdAt), time(session.lastWorkedAt ?? session.updatedAt));
+const newestFirst = <T>(items: readonly T[], at: (item: T) => number): T[] =>
+  [...items].sort((a, b) => at(b) - at(a));
 
-export function seriesActivity(series: SeriesItem, sessions: readonly SessionItem[]): number {
-  return sessions
-    .filter((s) => s.seriesId === series.id)
-    .reduce((latest, s) => Math.max(latest, sessionActivity(s)), time(series.createdAt));
-}
-
-function timeGroup(now: Date, activity: number): SidebarGroupKey {
-  const days = daysBefore(now, activity);
-  if (days <= 0) return "today";
-  if (days <= DAYS_IN_WEEK_GROUP) return "week";
-  return "older";
-}
-
-const GROUP_ORDER: readonly SidebarGroupKey[] = [
-  "pinned",
-  "making",
-  "today",
-  "week",
-  "older",
-  "done",
-];
-
-export function sidebarGroups<S extends SeriesItem>(input: {
-  series: readonly S[];
-  sessions: readonly SessionItem[];
-  making: ReadonlySet<string>;
-  now: Date;
-}): { key: SidebarGroupKey; series: S[] }[] {
-  const activity = new Map(input.series.map((s) => [s.id, seriesActivity(s, input.sessions)]));
-  const newestFirst = [...input.series].sort(
-    (a, b) => (activity.get(b.id) ?? 0) - (activity.get(a.id) ?? 0),
-  );
-  const groupOf = (s: S): SidebarGroupKey => {
-    const making = input.making.has(s.id);
-    if (s.doneAt) return making ? "making" : "done";
-    if (s.pinnedAt) return "pinned";
-    if (making) return "making";
-    return timeGroup(input.now, activity.get(s.id) ?? 0);
+export function sidebarLists<Se extends SeriesItem, Ss extends SessionItem>(input: {
+  series: readonly Se[];
+  sessions: readonly Ss[];
+}): { pinned: Ss[]; recent: SidebarRow<Se, Ss>[]; done: Ss[] } {
+  const open = input.sessions.filter((s) => !isPutAway(s));
+  const withSessions = new Set(input.sessions.map((s) => s.seriesId));
+  const rows: SidebarRow<Se, Ss>[] = [
+    ...open.filter((s) => !s.pinnedAt).map((session) => ({ kind: "session" as const, session })),
+    ...input.series
+      .filter((s) => !withSessions.has(s.id))
+      .map((series) => ({ kind: "series" as const, series })),
+  ];
+  return {
+    pinned: newestFirst(
+      open.filter((s) => s.pinnedAt),
+      sessionActivity,
+    ),
+    recent: newestFirst(rows, (row) =>
+      row.kind === "session" ? sessionActivity(row.session) : time(row.series.createdAt),
+    ),
+    done: newestFirst(input.sessions.filter(isPutAway), putAwayTime),
   };
-  return GROUP_ORDER.map((key) => ({
-    key,
-    series: newestFirst.filter((s) => groupOf(s) === key),
-  })).filter((g) => g.series.length > 0);
 }
 
 export function shouldRecordWork(
   ws: { series: readonly SeriesItem[]; sessions: readonly SessionItem[] },
   sessionId: string,
-  now: Date,
 ): boolean {
   const session = ws.sessions.find((s) => s.id === sessionId);
   if (!session) return false;
   if (!session.lastWorkedAt) return true;
-  if (daysBefore(now, time(session.lastWorkedAt)) > 0) return true;
   const latest = Math.max(
     ...ws.series.map((s) => time(s.createdAt)),
     ...ws.sessions.map(sessionActivity),

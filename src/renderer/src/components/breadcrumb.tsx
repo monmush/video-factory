@@ -1,4 +1,7 @@
+import type { Session } from "@shared/ipc";
 import { Link, useMatches } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { useSessionLabel } from "@/lib/session-label";
 import { useWorkspace } from "@/lib/workspace";
 
 export function Breadcrumb() {
@@ -12,10 +15,10 @@ export function Breadcrumb() {
   const session = workspace.sessions.find((s) => s.id === params.sessionId);
   const series = workspace.series.find((s) => s.id === (params.seriesId ?? session?.seriesId));
 
-  let current: string | null = null;
+  let current: ReactNode = null;
   if (routeIds.includes("/settings")) current = "Cài đặt";
   else if (routeIds.includes("/series/new")) current = "Series mới";
-  else if (session) current = session.name;
+  else if (session) current = <SessionLabel session={session} />;
   else if (leaf?.routeId === "/") current = "Bắt đầu";
 
   const showParent = series && current;
@@ -37,4 +40,8 @@ export function Breadcrumb() {
       <span className="max-w-72 truncate font-medium">{current ?? series?.name}</span>
     </nav>
   );
+}
+
+function SessionLabel({ session }: { session: Session }) {
+  return useSessionLabel(session);
 }

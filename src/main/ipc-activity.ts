@@ -58,7 +58,7 @@ export function sessionWorkedOn(channel: IpcChannel, args: readonly unknown[]): 
   if (QUIET_CHANNELS.has(channel) || NOT_WORK.has(channel)) return null;
   const [first] = args;
   if (channel === "session:update") {
-    return hasField(first, "archived") ? null : stringField(first, "id");
+    return hasField(first, "archived") || hasField(first, "done") ? null : stringField(first, "id");
   }
   if (SESSION_ID_FIRST.has(channel)) return typeof first === "string" ? first : null;
   return stringField(first, "sessionId");

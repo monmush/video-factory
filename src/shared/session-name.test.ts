@@ -21,22 +21,30 @@ describe("automatic session names", () => {
 
 describe("sessionLabel", () => {
   it("shows the first script title and how many other titles there are", () => {
-    expect(sessionLabel("Video 30/11/2026", ["Ấm trà nhạt", "Quên ngày cưới"])).toBe(
+    expect(sessionLabel({ name: "Video 30/11/2026" }, ["Ấm trà nhạt", "Quên ngày cưới"])).toBe(
       "Ấm trà nhạt +1",
     );
   });
 
   it("counts a title made twice once", () => {
-    expect(sessionLabel("Video 30/11/2026 · 2", ["Ấm trà nhạt", "Ấm trà nhạt"])).toBe(
+    expect(sessionLabel({ name: "Video 30/11/2026 · 2" }, ["Ấm trà nhạt", "Ấm trà nhạt"])).toBe(
       "Ấm trà nhạt",
     );
   });
 
   it("keeps a typed name over the titles", () => {
-    expect(sessionLabel("Quảng cáo Tết", ["Ấm trà nhạt"])).toBe("Quảng cáo Tết");
+    expect(sessionLabel({ name: "Quảng cáo Tết", request: "5 video Tết" }, ["Ấm trà nhạt"])).toBe(
+      "Quảng cáo Tết",
+    );
   });
 
-  it("keeps the automatic name while there are no titles", () => {
-    expect(sessionLabel("Video 30/11/2026", ["", " "])).toBe("Video 30/11/2026");
+  it("shows the first line of the request while there are no titles", () => {
+    expect(
+      sessionLabel({ name: "Video 30/11/2026", request: "  5 video về Tết\nGiọng vui" }, ["", " "]),
+    ).toBe("5 video về Tết");
+  });
+
+  it("keeps the automatic name with neither titles nor request", () => {
+    expect(sessionLabel({ name: "Video 30/11/2026" }, [])).toBe("Video 30/11/2026");
   });
 });

@@ -1,35 +1,43 @@
 import { daysUntilPacked } from "@shared/archive";
-import { boardOrder } from "@shared/board";
 import type { Series, Session } from "@shared/ipc";
-import { directionText } from "@shared/series-guide";
 import { sessionLabel } from "@shared/session-name";
-import { type SidebarGroupKey, sidebarGroups } from "@shared/sidebar-groups";
+import { sidebarLists } from "@shared/sidebar-groups";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   Check,
   Ellipsis,
-  Folder,
   LoaderCircle,
   type LucideIcon,
   Pencil,
   Pin,
   PinOff,
   Plus,
+  SquareArrowOutUpRight,
   Trash2,
   Undo2,
 } from "lucide-react";
-import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  cloneElement,
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useCreateActions } from "@/lib/actions";
 import { api } from "@/lib/api";
-import { useBoard } from "@/lib/board";
 import { useVideosBeingMade } from "@/lib/making-videos";
 import { requestSeriesFocus } from "@/lib/series-focus";
+import { useScriptTitles } from "@/lib/session-label";
 import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
 import { ArchiveSessionDialog } from "./archive-session-dialog";
-import { ArchivedGroup } from "./archived-group";
 import { DeleteSeriesDialog } from "./delete-series-dialog";
 import { DeleteSessionDialog } from "./delete-session-dialog";
 import { Button } from "./ui/button";
@@ -42,111 +50,112 @@ import {
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
-const VISIBLE_SESSIONS = 3;
-const OLDER_FOLDS_ABOVE = 6;
-const VISIBLE_OLDER = 5;
-
-const GROUP_LABEL: Record<SidebarGroupKey, string> = {
-  pinned: "Đã ghim",
-  making: "Đang làm",
-  today: "Hôm nay",
-  week: "Tuần này",
-  older: "Cũ hơn",
-  done: "Đã xong",
-};
-
-const MUTED_TOGGLE =
-  "px-2.5 py-2 text-left text-sidebar-muted-foreground hover:text-sidebar-foreground";
-
-function pinnedFirst<T extends { pinnedAt?: string }>(items: T[]): T[] {
-  return [...items.filter((i) => i.pinnedAt), ...items.filter((i) => !i.pinnedAt)];
-}
-
-function useOpenSeriesId(sessions: readonly Session[]): {
-  pageSeriesId: string | undefined;
-  openSeriesId: string | undefined;
-} {
-  const params = useParams({ strict: false }) as { seriesId?: string; sessionId?: string };
-  const fromSession = sessions.find((s) => s.id === params.sessionId)?.seriesId;
-  return { pageSeriesId: params.seriesId, openSeriesId: params.seriesId ?? fromSession };
-}
+const ROWS_PER_PAGE = 30;
 
 export function Sidebar() {
   const workspace = useWorkspace();
   const { createSeries } = useCreateActions();
-  const making = useVideosBeingMade();
-  const [olderShown, setOlderShown] = useState(false);
-  const { pageSeriesId, openSeriesId } = useOpenSeriesId(workspace.sessions);
-  const seriesMaking = new Set(
-    workspace.sessions.filter((s) => making[s.id]).map((s) => s.seriesId),
+  const [doneView, setDoneView] = useState(false);
+  const { pinned, recent, done } = sidebarLists(workspace);
+  const seriesName = (session: Session) =>
+    workspace.series.find((s) => s.id === session.seriesId)?.name ?? "";
+  const sessionRow = (session: Session) => (
+    <SessionRow key={session.id} session={session} seriesName={seriesName(session)} />
   );
-  const groups = sidebarGroups({
-    series: workspace.series,
-    sessions: workspace.sessions,
-    making: seriesMaking,
-    now: new Date(),
-  });
-
-  const row = (series: Series) => (
-    <SeriesRow
-      key={series.id}
-      series={series}
-      sessions={workspace.sessions.filter((s) => s.seriesId === series.id)}
-      making={seriesMaking.has(series.id)}
-      selected={pageSeriesId === series.id}
-      open={openSeriesId === series.id}
-    />
-  );
+  const showingDone = doneView && done.length > 0;
 
   return (
-    <div className="flex flex-col gap-1 px-1 py-2">
-      <button
-        type="button"
-        className="flex h-8 cursor-pointer items-center gap-2.5 rounded-[var(--control-radius)] px-2.5 font-medium hover:bg-sidebar-row-hover"
-        onClick={createSeries}
-      >
-        <Plus className="size-4 text-sidebar-muted-foreground" />
-        Tạo series
-      </button>
+    <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col gap-1 px-1 py-2">
+        <button
+          type="button"
+          className="flex h-8 cursor-pointer items-center gap-2.5 rounded-[var(--control-radius)] px-2.5 font-medium hover:bg-sidebar-row-hover"
+          onClick={createSeries}
+        >
+          <Plus className="size-4 text-sidebar-muted-foreground" />
+          Tạo series
+        </button>
 
-      {workspace.series.length === 0 && (
-        <p className="px-2.5 pt-4 text-sidebar-muted-foreground">Chưa có series.</p>
-      )}
-      {groups.map(({ key, series }) => {
-        if (key === "done") {
-          return (
-            <div key={key} className="pt-3">
-              <ArchivedGroup
-                storageKey="done-series-open"
-                label={`${GROUP_LABEL.done} ${series.length}`}
-                className={MUTED_TOGGLE}
-              >
-                {series.map(row)}
-              </ArchivedGroup>
-            </div>
-          );
-        }
-        const folds = key === "older" && series.length > OLDER_FOLDS_ABOVE;
-        const shown = folds && !olderShown ? series.slice(0, VISIBLE_OLDER) : series;
-        return (
-          <Fragment key={key}>
-            <div className="px-2.5 pt-4 pb-1 text-xs text-sidebar-muted-foreground">
-              {GROUP_LABEL[key]}
-            </div>
-            {shown.map(row)}
-            {folds && (
-              <button
-                type="button"
-                className={MUTED_TOGGLE}
-                onClick={() => setOlderShown(!olderShown)}
-              >
-                {olderShown ? "Thu gọn" : "Xem thêm"}
-              </button>
+        {workspace.series.length === 0 && (
+          <p className="px-2.5 pt-4 text-sidebar-muted-foreground">Chưa có series.</p>
+        )}
+        {showingDone ? (
+          <>
+            <GroupHeading>Đã xong</GroupHeading>
+            <EndlessList key="done" items={done} render={sessionRow} />
+          </>
+        ) : (
+          <>
+            {pinned.length > 0 && (
+              <>
+                <GroupHeading>Đã ghim</GroupHeading>
+                {pinned.map(sessionRow)}
+                {recent.length > 0 && <GroupHeading>Gần đây</GroupHeading>}
+              </>
             )}
-          </Fragment>
-        );
-      })}
+            {pinned.length === 0 && <div className="h-3" />}
+            <EndlessList
+              key="recent"
+              items={recent}
+              render={(row) =>
+                row.kind === "session" ? (
+                  sessionRow(row.session)
+                ) : (
+                  <EmptySeriesRow key={row.series.id} series={row.series} />
+                )
+              }
+            />
+          </>
+        )}
+      </div>
+      {done.length > 0 && (
+        <div className="sticky bottom-0 bg-sidebar px-1 pb-2">
+          <button
+            type="button"
+            className="flex w-full cursor-pointer items-center gap-1.5 px-2.5 py-2 text-left text-sidebar-muted-foreground hover:text-sidebar-foreground"
+            onClick={() => setDoneView(!showingDone)}
+          >
+            {showingDone ? (
+              <>
+                <ArrowLeft className="size-3.5" />
+                Quay lại
+              </>
+            ) : (
+              `Đã xong ${done.length}`
+            )}
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+function GroupHeading({ children }: { children: ReactNode }) {
+  return <div className="px-2.5 pt-4 pb-1 text-xs text-sidebar-muted-foreground">{children}</div>;
+}
+
+function EndlessList<T>({
+  items,
+  render,
+}: {
+  items: readonly T[];
+  render: (item: T) => ReactNode;
+}) {
+  const [count, setCount] = useState(ROWS_PER_PAGE);
+  const watchEnd = useCallback((sentinel: HTMLDivElement | null) => {
+    if (!sentinel) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setCount((c) => c + ROWS_PER_PAGE);
+    });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <>
+      {items.slice(0, count).map(render)}
+      {count < items.length && <div key={count} ref={watchEnd} className="h-px" />}
+    </>
   );
 }
 
@@ -172,296 +181,265 @@ function RowActionItems({ actions }: { actions: RowAction[] }) {
   );
 }
 
-async function setPinned(kind: "series" | "session", id: string, pinned: boolean) {
-  await api.invoke(kind === "series" ? "series:update" : "session:update", { id, pinned });
+async function updateSession(
+  id: string,
+  change: { pinned?: boolean; done?: boolean; archived?: boolean },
+) {
+  await api.invoke("session:update", { id, ...change });
   await refreshWorkspace();
 }
 
-async function setDone(id: string, done: boolean) {
-  await api.invoke("series:update", { id, done });
-  await refreshWorkspace();
-}
-
-async function restoreSession(id: string) {
-  await api.invoke("session:update", { id, archived: false });
-  await refreshWorkspace();
-}
-
-function seriesActions(series: Series, create: () => void, remove: () => void): RowAction[] {
-  const deleteAction: RowAction = {
-    label: "Xóa",
-    icon: Trash2,
-    destructive: true,
-    onClick: remove,
-  };
-  if (series.doneAt) {
-    return [
-      { label: "Mở lại", icon: Undo2, onClick: () => setDone(series.id, false) },
-      "separator",
-      deleteAction,
-    ];
-  }
-  const pinned = Boolean(series.pinnedAt);
-  return [
-    { label: "Tạo video", icon: Plus, onClick: create },
-    {
-      label: pinned ? "Bỏ ghim" : "Ghim",
-      icon: pinned ? PinOff : Pin,
-      onClick: () => setPinned("series", series.id, !pinned),
-    },
-    { label: "Xong", icon: Check, onClick: () => setDone(series.id, true) },
-    "separator",
-    deleteAction,
-  ];
-}
-
-function SeriesRow({
-  series,
-  sessions,
-  making,
+function SidebarRow({
+  name,
   selected,
-  open,
+  link,
+  marks,
+  tooltip,
+  actions,
+  onMenuClosed,
 }: {
-  series: Series;
-  sessions: Session[];
-  making: boolean;
+  name: string;
   selected: boolean;
-  open: boolean;
+  link: ReactElement;
+  marks?: ReactNode;
+  tooltip?: ReactNode;
+  actions: RowAction[];
+  onMenuClosed?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const menuShown = menuOpen || contextOpen;
+  const closed = (open: boolean) => {
+    if (!open) onMenuClosed?.();
+  };
+  const content = (
+    <>
+      <ScrollingName name={name} />
+      {marks && (
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 group-focus-within:invisible group-hover:invisible",
+            menuShown && "invisible",
+          )}
+        >
+          {marks}
+        </span>
+      )}
+    </>
+  );
+
+  return (
+    <ContextMenu onOpenChange={setContextOpen} onOpenChangeComplete={closed}>
+      <ContextMenuTrigger
+        className={cn(
+          "group group/session relative flex items-center rounded-[var(--control-radius)]",
+          selected ? "bg-sidebar-row-selected" : "hover:bg-sidebar-row-hover",
+          menuShown && "bg-sidebar-row-hover",
+        )}
+      >
+        {tooltip ? (
+          <Tooltip disabled={menuShown}>
+            <TooltipTrigger delay={600} render={link}>
+              {content}
+            </TooltipTrigger>
+            {tooltip}
+          </Tooltip>
+        ) : (
+          cloneElement(link, undefined, content)
+        )}
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-y-0 right-0 flex items-center rounded-r-[var(--control-radius)] pr-1 pl-1.5 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
+            selected && !menuShown
+              ? "bg-sidebar-row-selected shadow-[-8px_0_6px_-2px_var(--sidebar-row-selected)]"
+              : "bg-sidebar-row-hover shadow-[-8px_0_6px_-2px_var(--sidebar-row-hover)]",
+            menuShown && "pointer-events-auto opacity-100",
+          )}
+        >
+          <Menu open={menuOpen} onOpenChange={setMenuOpen} onOpenChangeComplete={closed}>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={`Tùy chọn ${name}`}
+                  title="Tùy chọn"
+                />
+              }
+            >
+              <Ellipsis />
+            </MenuTrigger>
+            <MenuPopup align="start" finalFocus={false}>
+              <RowActionItems actions={actions} />
+            </MenuPopup>
+          </Menu>
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuPopup finalFocus={false}>
+        <RowActionItems actions={actions} />
+      </ContextMenuPopup>
+    </ContextMenu>
+  );
+}
+
+const ROW_LINK = "flex min-h-8 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5";
+
+function EmptySeriesRow({ series }: { series: Series }) {
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
-  const pinned = Boolean(series.pinnedAt);
-  const menuShown = menuOpen || contextOpen;
+  const params = useParams({ strict: false }) as { seriesId?: string };
   const create = () => {
     requestSeriesFocus(series.id);
     void navigate({ to: "/series/$seriesId", params: { seriesId: series.id } });
   };
-  const actions = seriesActions(series, create, () => setDeleting(true));
-
   return (
-    <div>
-      <ContextMenu onOpenChange={setContextOpen}>
-        <ContextMenuTrigger
-          className={cn(
-            "group relative flex items-center rounded-[var(--control-radius)]",
-            selected ? "bg-sidebar-row-selected" : "hover:bg-sidebar-row-hover",
-            open && "font-medium",
-            menuShown && "bg-sidebar-row-hover",
-          )}
-        >
-          <Tooltip disabled={menuShown}>
-            <TooltipTrigger
-              delay={600}
-              render={
-                <Link
-                  to="/series/$seriesId"
-                  params={{ seriesId: series.id }}
-                  className="flex min-h-8 min-w-0 flex-1 items-center"
-                />
-              }
-            >
-              <span className="mx-2.5 my-1.5 min-w-0 flex-1">
-                <span className="line-clamp-2 [overflow-wrap:anywhere]">{series.name}</span>
-              </span>
-              {(pinned || making) && (
-                <span
-                  className={cn(
-                    "flex shrink-0 items-center gap-1.5 pr-2.5 group-focus-within:invisible group-hover:invisible",
-                    menuShown && "invisible",
-                  )}
-                >
-                  {making && <MakingVideos />}
-                  {pinned && (
-                    <Pin aria-label="Đã ghim" className="size-3.5 text-sidebar-muted-foreground" />
-                  )}
-                </span>
-              )}
-            </TooltipTrigger>
-            <SeriesCard series={series} sessionCount={sessions.length} />
-          </Tooltip>
-          <div
-            className={cn(
-              "pointer-events-none absolute inset-y-0 right-0 flex items-center gap-0.5 rounded-r-[var(--control-radius)] pr-1 pl-1.5 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
-              selected && !menuShown
-                ? "bg-sidebar-row-selected shadow-[-8px_0_6px_-2px_var(--sidebar-row-selected)]"
-                : "bg-sidebar-row-hover shadow-[-8px_0_6px_-2px_var(--sidebar-row-hover)]",
-              menuShown && "pointer-events-auto opacity-100",
-            )}
-          >
-            <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-              <MenuTrigger
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    aria-label={`Tùy chọn ${series.name}`}
-                    title="Tùy chọn"
-                  />
-                }
-              >
-                <Ellipsis />
-              </MenuTrigger>
-              <MenuPopup align="start">
-                <RowActionItems actions={actions} />
-              </MenuPopup>
-            </Menu>
-          </div>
-        </ContextMenuTrigger>
-        <ContextMenuPopup>
-          <RowActionItems actions={actions} />
-        </ContextMenuPopup>
-      </ContextMenu>
+    <>
+      <SidebarRow
+        name={series.name}
+        selected={params.seriesId === series.id}
+        link={<Link to="/series/$seriesId" params={{ seriesId: series.id }} className={ROW_LINK} />}
+        actions={[
+          { label: "Tạo video", icon: Plus, onClick: create },
+          "separator",
+          { label: "Xóa", icon: Trash2, destructive: true, onClick: () => setDeleting(true) },
+        ]}
+      />
       <DeleteSeriesDialog series={series} open={deleting} onOpenChange={setDeleting} />
-      {open && sessions.length > 1 && <SeriesSessions sessions={sessions} storageKey={series.id} />}
-    </div>
+    </>
   );
 }
 
-function SeriesSessions({ sessions, storageKey }: { sessions: Session[]; storageKey: string }) {
-  const [showAll, setShowAll] = useState(false);
-  const active = pinnedFirst(sessions.filter((s) => !s.archivedAt));
-  const archived = sessions.filter((s) => s.archivedAt);
-  const visible = showAll ? active : active.slice(0, VISIBLE_SESSIONS);
-  return (
-    <div className="mb-2 ml-3 flex flex-col gap-px">
-      {visible.map((session) => (
-        <SessionRow key={session.id} session={session} />
-      ))}
-      {active.length > VISIBLE_SESSIONS && (
-        <button type="button" className={MUTED_TOGGLE} onClick={() => setShowAll(!showAll)}>
-          {showAll ? "Thu gọn" : "Xem thêm"}
-        </button>
-      )}
-      {archived.length > 0 && (
-        <ArchivedGroup storageKey={`archived-open:${storageKey}`} className={MUTED_TOGGLE}>
-          {archived.map((session) => (
-            <SessionRow key={session.id} session={session} />
-          ))}
-        </ArchivedGroup>
-      )}
-    </div>
-  );
-}
-
-function SeriesCard({ series, sessionCount }: { series: Series; sessionCount: number }) {
-  const direction = directionText(series);
+function SessionCard({ seriesName, titles }: { seriesName: string; titles: string[] }) {
   return (
     <TooltipPopup className="flex w-72 flex-col gap-1.5">
-      <div className="font-medium [overflow-wrap:anywhere]">{series.name}</div>
-      {direction && (
+      <div className="font-medium [overflow-wrap:anywhere]">{seriesName}</div>
+      {titles.length > 0 && (
         <p className="line-clamp-4 leading-relaxed whitespace-pre-line text-muted-foreground">
-          {direction}
+          {titles.join("\n")}
         </p>
       )}
-      <div className="flex items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
-        <Folder className="size-3.5" />
-        {sessionCount > 0 ? `${sessionCount} video` : "Chưa có video"}
-      </div>
     </TooltipPopup>
   );
 }
 
-function SessionRow({ session }: { session: Session }) {
-  const [renaming, setRenaming] = useState(false);
-  const renameAfterMenu = useRef(false);
-  const [deleting, setDeleting] = useState(false);
-  const [archiving, setArchiving] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const pinned = Boolean(session.pinnedAt);
-  const making = Boolean(useVideosBeingMade()[session.id]);
-  const daysLeft = daysUntilPacked(session, Date.now());
-  const label = useSessionLabel(session);
+function sessionActions(
+  session: Session,
+  handlers: { openSeries: () => void; rename: () => void; archive: () => void; remove: () => void },
+): RowAction[] {
+  const openSeries: RowAction = {
+    label: "Mở series",
+    icon: SquareArrowOutUpRight,
+    onClick: handlers.openSeries,
+  };
+  const archive: RowAction = { label: "Lưu trữ", icon: Archive, onClick: handlers.archive };
   const remove: RowAction = {
     label: "Xóa",
     icon: Trash2,
     destructive: true,
-    onClick: () => setDeleting(true),
+    onClick: handlers.remove,
   };
-
-  const archivedActions: RowAction[] = [
-    { label: "Khôi phục", icon: ArchiveRestore, onClick: () => restoreSession(session.id) },
-    "separator",
-    remove,
-  ];
-
-  const activeActions: RowAction[] = [
-    {
-      label: "Đổi tên",
-      icon: Pencil,
-      onClick: () => {
-        renameAfterMenu.current = true;
+  if (session.archivedAt) {
+    return [
+      openSeries,
+      {
+        label: "Khôi phục",
+        icon: ArchiveRestore,
+        onClick: () => updateSession(session.id, { archived: false }),
       },
-    },
+      "separator",
+      remove,
+    ];
+  }
+  if (session.doneAt) {
+    return [
+      openSeries,
+      { label: "Mở lại", icon: Undo2, onClick: () => updateSession(session.id, { done: false }) },
+      archive,
+      "separator",
+      remove,
+    ];
+  }
+  const pinned = Boolean(session.pinnedAt);
+  return [
+    openSeries,
+    { label: "Đổi tên", icon: Pencil, onClick: handlers.rename },
     {
       label: pinned ? "Bỏ ghim" : "Ghim",
       icon: pinned ? PinOff : Pin,
-      onClick: () => setPinned("session", session.id, !pinned),
+      onClick: () => updateSession(session.id, { pinned: !pinned }),
     },
-    { label: "Lưu trữ", icon: Archive, onClick: () => setArchiving(true) },
+    { label: "Xong", icon: Check, onClick: () => updateSession(session.id, { done: true }) },
+    archive,
     "separator",
     remove,
   ];
-  const actions = session.archivedAt ? archivedActions : activeActions;
+}
+
+function SessionRow({ session, seriesName }: { session: Session; seriesName: string }) {
+  const [renaming, setRenaming] = useState(false);
+  const renameAfterMenu = useRef(false);
+  const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const navigate = useNavigate();
+  const params = useParams({ strict: false }) as { sessionId?: string };
+  const making = Boolean(useVideosBeingMade()[session.id]);
+  const titles = useScriptTitles(session.id);
+  const label = sessionLabel(session, titles);
+  const daysLeft = daysUntilPacked(session, Date.now());
+  const showsDays = daysLeft !== null && daysLeft > 0;
+  const actions = sessionActions(session, {
+    openSeries: () =>
+      void navigate({ to: "/series/$seriesId", params: { seriesId: session.seriesId } }),
+    rename: () => {
+      renameAfterMenu.current = true;
+    },
+    archive: () => setArchiving(true),
+    remove: () => setDeleting(true),
+  });
 
   return (
-    <Fragment>
+    <>
       {renaming ? (
         <RenameInput session={session} onDone={() => setRenaming(false)} />
       ) : (
-        <ContextMenu
-          onOpenChange={setMenuOpen}
-          onOpenChangeComplete={(open) => {
-            if (!open && renameAfterMenu.current) {
+        <SidebarRow
+          name={label}
+          selected={params.sessionId === session.id}
+          link={
+            <Link
+              to="/sessions/$sessionId"
+              params={{ sessionId: session.id }}
+              className={ROW_LINK}
+              onDoubleClick={() => setRenaming(true)}
+            />
+          }
+          marks={
+            making || session.pinnedAt || showsDays ? (
+              <>
+                {making && <MakingVideos />}
+                {session.pinnedAt && (
+                  <Pin aria-label="Đã ghim" className="size-3.5 text-sidebar-muted-foreground" />
+                )}
+                {showsDays && (
+                  <span className="text-xs text-sidebar-muted-foreground">còn {daysLeft} ngày</span>
+                )}
+              </>
+            ) : null
+          }
+          tooltip={<SessionCard seriesName={seriesName} titles={[...new Set(titles)]} />}
+          actions={actions}
+          onMenuClosed={() => {
+            if (renameAfterMenu.current) {
               renameAfterMenu.current = false;
               setRenaming(true);
             }
           }}
-        >
-          <ContextMenuTrigger
-            render={
-              <Link
-                to="/sessions/$sessionId"
-                params={{ sessionId: session.id }}
-                className={cn(
-                  "group/session flex items-center gap-2 rounded-[var(--control-radius)] px-2.5 py-2 hover:bg-sidebar-row-hover [&.active]:bg-sidebar-row-selected",
-                  menuOpen && "bg-sidebar-row-hover",
-                )}
-                activeOptions={{ exact: false }}
-                onDoubleClick={() => setRenaming(true)}
-              />
-            }
-          >
-            <ScrollingName name={label} />
-            {pinned && (
-              <Pin
-                aria-label="Đã ghim"
-                className="size-3.5 shrink-0 text-sidebar-muted-foreground"
-              />
-            )}
-            {making && <MakingVideos />}
-            {daysLeft !== null && daysLeft > 0 && (
-              <span className="shrink-0 text-xs text-sidebar-muted-foreground">
-                còn {daysLeft} ngày
-              </span>
-            )}
-          </ContextMenuTrigger>
-          <ContextMenuPopup finalFocus={false}>
-            <RowActionItems actions={actions} />
-          </ContextMenuPopup>
-        </ContextMenu>
+        />
       )}
       <DeleteSessionDialog session={session} open={deleting} onOpenChange={setDeleting} />
       <ArchiveSessionDialog session={session} open={archiving} onOpenChange={setArchiving} />
-    </Fragment>
+    </>
   );
-}
-
-function useSessionLabel(session: Session): string {
-  const board = useBoard(session.id);
-  const titles = board ? boardOrder(board.scripts).map((s) => s.title) : [];
-  return sessionLabel(session.name, titles);
 }
 
 function MakingVideos() {

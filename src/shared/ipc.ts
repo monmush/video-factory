@@ -29,7 +29,6 @@ export interface Series {
   reuseMaterial?: boolean;
   bookends?: SeriesBookends;
   pinnedAt?: string;
-  doneAt?: string;
   notes?: Note[];
   createdAt: string;
   updatedAt: string;
@@ -49,6 +48,7 @@ export interface Session {
   committedScriptIds?: string[];
   pinnedAt?: string;
   archivedAt?: string;
+  doneAt?: string;
   settings?: SessionSettings;
   lastWorkedAt?: string;
   createdAt: string;
@@ -292,7 +292,6 @@ export interface SeriesInput {
 export type SeriesUpdate = {
   id: string;
   pinned?: boolean;
-  done?: boolean;
   guide?: GuideEdit;
   bookends?: BookendChanges;
 } & Partial<SeriesInput>;
@@ -597,6 +596,7 @@ export interface IpcContract {
         id: string;
         name?: string;
         pinned?: boolean;
+        done?: boolean;
         archived?: boolean;
         settings?: { [K in keyof SessionSettings]?: SessionSettings[K] | null };
       },

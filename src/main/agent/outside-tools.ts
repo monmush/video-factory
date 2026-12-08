@@ -9,6 +9,7 @@ import {
   type AssetKind,
   SERIES_ASSET_FIELD,
   type Series,
+  type Session,
   type Workspace,
 } from "../../shared/ipc";
 import {
@@ -51,7 +52,7 @@ import { assetDir, videoFile } from "../media";
 import { dataDir, materialDir, mediaDir } from "../paths";
 import { childPathOrNull } from "../safe-path";
 import { saveNewSeries, saveSeriesChange, startSession } from "../series-actions";
-import { getWorkspace } from "../store";
+import { getWorkspace, recordSessionWork, updateSession } from "../store";
 import * as video from "../video/runner";
 import { findOne, matches } from "./lookup";
 import type { ToolTerms } from "./outside-policy";
@@ -285,7 +286,6 @@ async function seriesText(seriesId: string): Promise<string> {
   const left = leftInApp(ws, series);
   return [
     `Series ${series.name} (id ${series.id})`,
-    series.doneAt ? DONE_NOTE : "",
     `Định hướng${series.guide && !series.guide.confirmedAt ? " (chờ người dùng xác nhận)" : ""}:\n${directionLines(series)}`,
     `Độ dài mặc định: ${seriesTargetSec(series)} giây`,
     `Cách nhắc sản phẩm: ${PRODUCT_MENTION_LABEL[effectiveMention(series.guide, series.productIds.length)]}`,
@@ -301,15 +301,9 @@ async function seriesText(seriesId: string): Promise<string> {
     .join("\n\n");
 }
 
-const DONE_NOTE =
-  "Người dùng đã đánh dấu series này là xong: nó nằm ở nhóm Đã xong cuối thanh bên. Làm tiếp trong series sẽ đưa nó trở lại.";
-
 function changeLines(ws: Workspace, before: Series, after: Series): string[] {
   const lines: string[] = [];
   if (before.name !== after.name) lines.push(`Tên: trước "${before.name}"`);
-  if (Boolean(before.doneAt) !== Boolean(after.doneAt)) {
-    lines.push(`Đã xong: trước ${before.doneAt ? "có" : "không"}`);
-  }
   const was = guideOf(before);
   const now = guideOf(after);
   for (const slot of GUIDE_SLOTS) {
@@ -369,8 +363,29 @@ async function sessionLine(sessionId: string) {
   ]
     .filter(Boolean)
     .join(", ");
-  const archived = session.archivedAt ? " [đã lưu trữ]" : "";
-  return `- ${session.name || "(chưa đặt tên)"} (id ${session.id}, tạo ${session.createdAt.slice(0, 10)})${archived}: ${state}`;
+  const marks = [
+    session.pinnedAt && "đã ghim",
+    session.doneAt && "đã xong",
+    session.archivedAt && "đã lưu trữ",
+  ]
+    .filter(Boolean)
+    .map((mark) => ` [${mark}]`)
+    .join("");
+  return `- ${session.name || "(chưa đặt tên)"} (id ${session.id}, tạo ${session.createdAt.slice(0, 10)})${marks}: ${state}`;
+}
+
+const yesNo = (value: unknown) => (value ? "có" : "không");
+
+function sessionChangeLines(before: Session, after: Session): string[] {
+  return [
+    before.name !== after.name ? `Tên: trước "${before.name}"` : "",
+    Boolean(before.pinnedAt) !== Boolean(after.pinnedAt)
+      ? `Ghim: trước ${yesNo(before.pinnedAt)}`
+      : "",
+    Boolean(before.doneAt) !== Boolean(after.doneAt)
+      ? `Đã xong: trước ${yesNo(before.doneAt)}`
+      : "",
+  ].filter(Boolean);
 }
 
 function voiceTakesText(asset: Readonly<Asset>): string {
@@ -425,7 +440,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "list_series",
     description:
-      "Danh sách series trong M5 Studio: id, tên, một dòng định hướng, số phiên làm việc, series nào người dùng đã đánh dấu xong. Bắt đầu từ đây.",
+      "Danh sách series trong M5 Studio: id, tên, một dòng định hướng, số phiên làm việc. Bắt đầu từ đây.",
     shape: {},
     async run() {
       const ws = await getWorkspace();
@@ -434,7 +449,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         .map((s) => {
           const sessions = ws.sessions.filter((x) => x.seriesId === s.id && !x.archivedAt).length;
           const direction = shortLine(summaryLine(s));
-          return `- ${s.name} (id ${s.id})${s.doneAt ? " [đã xong]" : ""}: ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
+          return `- ${s.name} (id ${s.id}): ${sessions} phiên làm việc${direction ? `. ${direction}` : ""}`;
         })
         .join("\n");
     },
@@ -499,7 +514,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "update_series",
     description:
-      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. done: true đánh dấu series là xong (như nút Xong ở thanh bên: chuyển xuống nhóm Đã xong, bỏ ghim, không xóa gì), done: false mở lại. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
+      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
     shape: {
       series: z.string().min(1).describe("id hoặc tên series"),
       name: NAME_ARG.optional().describe("Tên mới"),
@@ -508,16 +523,13 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       target_seconds: TARGET_SECONDS_ARG.optional(),
       add: ITEMS_ARG("Mục Thư viện thêm vào series").optional(),
       remove: ITEMS_ARG("Mục Thư viện bỏ khỏi series").optional(),
-      done: z.boolean().optional().describe("true: đánh dấu xong; false: mở lại"),
     },
     changes: "replaces",
     async run(args) {
       const target = seriesArg(await getWorkspace(), args.series);
       const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
       const touchesItems = Boolean(args.add?.length || args.remove?.length);
-      if (!args.name && !edit && !touchesItems && args.done === undefined) {
-        throw new Error("Chưa có gì để sửa.");
-      }
+      if (!args.name && !edit && !touchesItems) throw new Error("Chưa có gì để sửa.");
       const seen: { before?: Series } = {};
       const saved = await saveSeriesChange(target.id, async (current, ws) => {
         seen.before = current;
@@ -534,7 +546,6 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
           ...(args.name ? { name: args.name } : {}),
           ...(edit ? { guide: edit } : {}),
           ...items,
-          ...(args.done === undefined ? {} : { done: args.done }),
         };
       });
       const { before } = seen;
@@ -582,6 +593,41 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       if (!sessions.length) return `Series ${series.name} chưa có phiên làm việc nào.`;
       return (await Promise.all(sessions.map((s) => sessionLine(s.id)))).join("\n");
+    },
+  }),
+
+  define({
+    name: "update_session",
+    description:
+      "Sửa một phiên làm việc như ở thanh bên của M5 Studio: đổi tên, ghim hoặc bỏ ghim, done: true đánh dấu xong (phiên chuyển vào Đã xong, bỏ ghim, không xóa gì), done: false mở lại. Làm tiếp trong phiên cũng tự mở lại. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại.",
+    shape: {
+      session: z.string().min(1).describe("id phiên (list_sessions)"),
+      name: NAME_ARG.optional().describe("Tên mới"),
+      pinned: z.boolean().optional(),
+      done: z.boolean().optional().describe("true: đánh dấu xong; false: mở lại"),
+    },
+    changes: "replaces",
+    async run(args) {
+      if (args.name === undefined && args.pinned === undefined && args.done === undefined) {
+        throw new Error("Chưa có gì để sửa.");
+      }
+      const { session: before } = await board.findSession(args.session);
+      if (args.pinned && args.done) throw new Error("Phiên đã xong thì không ghim được.");
+      if (args.pinned && before.archivedAt) {
+        throw new Error(
+          "Phiên đã lưu trữ thì không ghim được. Người dùng khôi phục trong M5 Studio.",
+        );
+      }
+      if (args.done === undefined) await recordSessionWork(before.id);
+      const after = await updateSession({
+        id: before.id,
+        ...(args.name ? { name: args.name } : {}),
+        ...(args.pinned === undefined ? {} : { pinned: args.pinned }),
+        ...(args.done === undefined ? {} : { done: args.done }),
+      });
+      const changed = sessionChangeLines(before, after);
+      if (!changed.length) return `Phiên ${after.name} đã đúng như vậy, không có gì đổi.`;
+      return `Đã sửa phiên ${after.name}. Người dùng thấy ngay ở thanh bên.\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
     },
   }),
 

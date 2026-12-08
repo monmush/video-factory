@@ -9,10 +9,15 @@ export function automaticSessionName(day: Date, earlierSameDay: number): string 
 
 export const isAutomaticSessionName = (name: string) => AUTOMATIC_NAME.test(name);
 
-export function sessionLabel(name: string, scriptTitles: readonly string[]): string {
-  if (!isAutomaticSessionName(name)) return name;
+const firstLine = (text: string | undefined) => text?.trim().split("\n")[0]?.trim() ?? "";
+
+export function sessionLabel(
+  session: { name: string; request?: string },
+  scriptTitles: readonly string[],
+): string {
+  if (!isAutomaticSessionName(session.name)) return session.name;
   const titles = [...new Set(scriptTitles.map((t) => t.trim()).filter(Boolean))];
   const [first] = titles;
-  if (!first) return name;
-  return titles.length > 1 ? `${first} +${titles.length - 1}` : first;
+  if (first) return titles.length > 1 ? `${first} +${titles.length - 1}` : first;
+  return firstLine(session.request) || session.name;
 }

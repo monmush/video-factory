@@ -47,4 +47,9 @@ describe("sessionWorkedOn", () => {
     expect(sessionWorkedOn("video:jobs", ["s"])).toBeNull();
     expect(sessionWorkedOn("session:update", [{ id: "s", archived: false }])).toBeNull();
   });
+
+  it("does not count marking a session done or open again as work, or Xong would undo itself", () => {
+    expect(sessionWorkedOn("session:update", [{ id: "s", done: true }])).toBeNull();
+    expect(sessionWorkedOn("session:update", [{ id: "s", done: false }])).toBeNull();
+  });
 });

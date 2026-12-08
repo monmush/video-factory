@@ -187,8 +187,6 @@ export function changeSeries(
     if (input.guidance !== undefined) series.guidance = input.guidance.trim();
     if (input.guide) applyGuideEdit(series, input.guide);
     if (input.pinned !== undefined) setPinned(series, input.pinned);
-    if (input.done !== undefined) setDone(series, input.done);
-    else if (editsSeries(input)) delete series.doneAt;
     if (input.models !== undefined) {
       const picked = seriesModels(input.models);
       if (picked) series.models = picked;
@@ -228,7 +226,6 @@ export function setSeriesBookends(
     const kept = seriesBookends(next);
     if (kept) series.bookends = kept;
     else delete series.bookends;
-    delete series.doneAt;
     series.updatedAt = now();
     return { series, replaced };
   });
@@ -277,24 +274,20 @@ function setPinned(item: { pinnedAt?: string }, pinned: boolean) {
   else delete item.pinnedAt;
 }
 
-function setDone(series: Series, done: boolean) {
+function setDone(session: Session, done: boolean) {
   if (!done) {
-    delete series.doneAt;
+    delete session.doneAt;
     return;
   }
-  series.doneAt ??= now();
-  delete series.pinnedAt;
+  session.doneAt ??= now();
+  delete session.pinnedAt;
 }
-
-const MARKS_ONLY: ReadonlySet<string> = new Set(["done", "pinned"]);
-
-const editsSeries = (change: SeriesChange) =>
-  Object.entries(change).some(([field, value]) => value !== undefined && !MARKS_ONLY.has(field));
 
 export function updateSession(input: {
   id: string;
   name?: string;
   pinned?: boolean;
+  done?: boolean;
   archived?: boolean;
   settings?: {
     productMix?: ProductMix | null;
@@ -306,6 +299,7 @@ export function updateSession(input: {
     if (!session) throw new Error(`Session not found: ${input.id}`);
     if (input.name !== undefined) session.name = input.name.trim() || session.name;
     if (input.pinned !== undefined) setPinned(session, input.pinned);
+    if (input.done !== undefined) setDone(session, input.done);
     if (input.archived !== undefined) setArchived(session, input.archived);
     if (input.settings) {
       const next: SessionSettings = { ...session.settings };
@@ -344,23 +338,21 @@ function setArchived(session: Session, archived: boolean) {
   delete session.pinnedAt;
 }
 
-function workChanges(ws: Workspace, id: string, at: Date): boolean {
+function workChanges(ws: Workspace, id: string): boolean {
   const session = ws.sessions.find((s) => s.id === id);
   if (!session) return false;
-  const series = ws.series.find((s) => s.id === session.seriesId);
-  return Boolean(session.archivedAt || series?.doneAt) || shouldRecordWork(ws, id, at);
+  return Boolean(session.archivedAt || session.doneAt) || shouldRecordWork(ws, id);
 }
 
 export async function recordSessionWork(id: string): Promise<void> {
   const at = new Date();
-  if (!workChanges(await getWorkspace(), id, at)) return;
+  if (!workChanges(await getWorkspace(), id)) return;
   await mutate((ws) => {
     const session = ws.sessions.find((s) => s.id === id);
     if (!session) return;
     delete session.archivedAt;
+    delete session.doneAt;
     session.lastWorkedAt = at.toISOString();
-    const series = ws.series.find((s) => s.id === session.seriesId);
-    if (series) delete series.doneAt;
   });
 }
 
@@ -415,7 +407,6 @@ export function createSession(input: {
       updatedAt: now(),
     };
     ws.sessions.unshift(session);
-    delete series.doneAt;
     await mkdir(mediaDir(session.seriesId, session.id), { recursive: true });
     return session;
   });

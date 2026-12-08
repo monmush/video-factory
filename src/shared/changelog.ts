@@ -5,7 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
-  'Thanh bên gọn hơn: mỗi series một dòng, series vừa làm nằm trên cùng, bấm "Xong" để cất series đã làm xong.',
+  'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
 ];
 
 const RELEASES: Release[] = [
