@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   availableFormat,
+  byHandAfterPicking,
   castNote,
   formatStarters,
   guidanceForChosenFormat,
+  latestChoiceOnly,
+  NOTHING_BY_HAND,
+  pictureNeeded,
   startersForChosenFormat,
 } from "./formats";
 
@@ -19,61 +23,67 @@ describe("castNote", () => {
   });
 });
 
-describe("startersForChosenFormat", () => {
+describe("starters and sample filled for a chosen format", () => {
   const skit = formatStarters("dialogue");
   const solo = formatStarters("presenter");
   const free = formatStarters(null);
 
-  it("swaps the starter cast and place when the operator moves to another format", () => {
-    expect(
-      startersForChosenFormat(skit.characterIds, skit.characterIds, solo.characterIds),
-    ).toEqual(solo.characterIds);
-    expect(
-      startersForChosenFormat(skit.environmentIds, skit.environmentIds, solo.environmentIds),
-    ).toEqual(solo.environmentIds);
-    expect(startersForChosenFormat([], free.environmentIds, skit.environmentIds)).toEqual(
-      skit.environmentIds,
+  it("swaps what was filled automatically when the operator moves to another format", () => {
+    expect(startersForChosenFormat(skit.characterIds, false, solo.characterIds)).toEqual(
+      solo.characterIds,
     );
+    expect(startersForChosenFormat(skit.environmentIds, false, solo.environmentIds)).toEqual(
+      solo.environmentIds,
+    );
+    expect(startersForChosenFormat(skit.characterIds, false, free.characterIds)).toEqual([]);
   });
 
-  it("clears untouched starters when the operator goes back to no format", () => {
-    expect(
-      startersForChosenFormat(skit.characterIds, skit.characterIds, free.characterIds),
-    ).toEqual([]);
-    expect(
-      startersForChosenFormat(skit.environmentIds, skit.environmentIds, free.environmentIds),
-    ).toEqual([]);
+  it("keeps a pick made by hand even when it equals another format's starters", () => {
+    const linh = formatStarters("presenter").characterIds;
+    expect(startersForChosenFormat(linh, true, formatStarters("narrated").characterIds)).toEqual(
+      linh,
+    );
+    expect(startersForChosenFormat([], true, skit.characterIds)).toEqual([]);
   });
 
-  it("keeps a cast or place the operator picked", () => {
-    expect(startersForChosenFormat(["own"], skit.characterIds, solo.characterIds)).toEqual(["own"]);
+  it("marks a field picked by hand once the operator changes it, clearing included", () => {
+    const before = { characterIds: ["a"], environmentIds: ["p"] };
+    expect(byHandAfterPicking(NOTHING_BY_HAND, before, before)).toEqual(NOTHING_BY_HAND);
     expect(
-      startersForChosenFormat([...skit.characterIds, "own"], skit.characterIds, solo.characterIds),
-    ).toEqual([...skit.characterIds, "own"]);
-    expect(startersForChosenFormat(["own"], free.environmentIds, skit.environmentIds)).toEqual([
-      "own",
-    ]);
-    expect(startersForChosenFormat(["own"], skit.environmentIds, free.environmentIds)).toEqual([
-      "own",
-    ]);
+      byHandAfterPicking(NOTHING_BY_HAND, before, { characterIds: [], environmentIds: ["p"] }),
+    ).toEqual({ ...NOTHING_BY_HAND, cast: true });
+    expect(
+      byHandAfterPicking(NOTHING_BY_HAND, before, { characterIds: ["a"], environmentIds: [] }),
+    ).toEqual({ ...NOTHING_BY_HAND, place: true });
+    expect(byHandAfterPicking({ ...NOTHING_BY_HAND, cast: true }, before, before).cast).toBe(true);
+  });
+
+  it("fills the description with the format's sample until the operator writes in it", () => {
+    const skitSample = availableFormat("dialogue")?.sample ?? "";
+    const story = availableFormat("narrated")?.sample ?? "";
+    expect(guidanceForChosenFormat("", false, "dialogue")).toBe(skitSample);
+    expect(guidanceForChosenFormat(skitSample, false, "narrated")).toBe(story);
+    expect(guidanceForChosenFormat(skitSample, false, null)).toBe("");
+    expect(guidanceForChosenFormat(story, true, "presenter")).toBe(story);
+    expect(guidanceForChosenFormat("", true, "dialogue")).toBe("");
+  });
+
+  it("lets only the latest format choice fill the fields", () => {
+    const choices = latestChoiceOnly();
+    const first = choices.choose();
+    expect(first()).toBe(true);
+    const second = choices.choose();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
   });
 });
 
-describe("guidanceForChosenFormat", () => {
-  const skit = availableFormat("dialogue")?.sample ?? "";
-  const story = availableFormat("narrated")?.sample ?? "";
-
-  it("fills an empty box and swaps a sample the operator left as it was", () => {
-    expect(guidanceForChosenFormat("", null, "dialogue")).toBe(skit);
-    expect(guidanceForChosenFormat(skit, "dialogue", "narrated")).toBe(story);
-    expect(guidanceForChosenFormat(skit, "dialogue", null)).toBe("");
-  });
-
-  it("never replaces what the operator wrote", () => {
-    expect(guidanceForChosenFormat("Trà chiều", null, "dialogue")).toBe("Trà chiều");
-    expect(guidanceForChosenFormat(`${skit} Thêm mèo.`, "dialogue", "narrated")).toBe(
-      `${skit} Thêm mèo.`,
-    );
-    expect(guidanceForChosenFormat(story, "dialogue", "presenter")).toBe(story);
+describe("pictureNeeded", () => {
+  it("asks no picture of a speaker who is never seen, but always of a product", () => {
+    expect(pictureNeeded("character", "narrated")).toBe(false);
+    expect(pictureNeeded("character", "faceless")).toBe(false);
+    expect(pictureNeeded("character", "dialogue")).toBe(true);
+    expect(pictureNeeded("character", undefined)).toBe(true);
+    expect(pictureNeeded("product", "faceless")).toBe(true);
   });
 });

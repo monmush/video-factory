@@ -1,10 +1,14 @@
 import {
   availableFormat,
+  byHandAfterPicking,
   castNote,
+  type FilledByHand,
   FORMATS,
   type FormatKind,
   formatStarters,
   guidanceForChosenFormat,
+  latestChoiceOnly,
+  NOTHING_BY_HAND,
   startersForChosenFormat,
 } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
@@ -30,15 +34,20 @@ export function HomePage() {
   const [format, setFormat, clearFormat] = useDraft<FormatKind | null>("series-new:format", null);
   const [name, setName, clearName] = useDraft("series-new:name", "");
   const [guidance, setGuidance, clearGuidance] = useDraft("series-new:guidance", "");
-  const [characterIds, setCharacterIds, clearCharacters] = useDraft<string[]>(
+  const [characterIds, setCharacterIds, clearCharacters, latestCharacterIds] = useDraft<string[]>(
     "series-new:characters",
     [],
   );
   const [productIds, setProductIds, clearProducts] = useDraft<string[]>("series-new:products", []);
-  const [environmentIds, setEnvironmentIds, clearEnvironments] = useDraft<string[]>(
-    "series-new:environments",
-    [],
+  const [environmentIds, setEnvironmentIds, clearEnvironments, latestEnvironmentIds] = useDraft<
+    string[]
+  >("series-new:environments", []);
+  const [byHand, setByHand, clearByHand, latestByHand] = useDraft<FilledByHand>(
+    "series-new:by-hand",
+    NOTHING_BY_HAND,
   );
+  const choices = useRef(latestChoiceOnly());
+  const filling = useRef<Promise<void>>(Promise.resolve());
   const [models, setModels, clearModels] = useDraft<SeriesModels>("series-new:models", {});
   const [dropped, setDropped] = useState<StagedImage[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,18 +66,19 @@ export function HomePage() {
     }
   };
 
-  const fillStarters = async (next: FormatKind | null, previous: FormatKind | null) => {
+  const fillStarters = async (next: FormatKind | null, stillChosen: () => boolean) => {
     try {
       const present = next ? await api.invoke("starters:add", { force: false }) : [];
       if (next) await refreshWorkspace();
-      const was = formatStarters(previous);
+      if (!stillChosen()) return;
       const will = formatStarters(next);
       const kept = (ids: readonly string[]) => ids.filter((id) => present.includes(id));
+      const hand = latestByHand();
       setCharacterIds((selected) =>
-        startersForChosenFormat(selected, was.characterIds, kept(will.characterIds)),
+        startersForChosenFormat(selected, hand.cast, kept(will.characterIds)),
       );
       setEnvironmentIds((selected) =>
-        startersForChosenFormat(selected, was.environmentIds, kept(will.environmentIds)),
+        startersForChosenFormat(selected, hand.place, kept(will.environmentIds)),
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -76,7 +86,7 @@ export function HomePage() {
   };
 
   const fillSample = (next: FormatKind | null) => {
-    const filled = guidanceForChosenFormat(guidance, format, next);
+    const filled = guidanceForChosenFormat(guidance, byHand.description, next);
     if (filled === guidance) return;
     flushSync(() => setGuidance(filled));
     if (filled) textareaRef.current?.select();
@@ -88,20 +98,33 @@ export function HomePage() {
     setFormat(next);
     if (next) textareaRef.current?.focus();
     fillSample(next);
-    void fillStarters(next, format);
+    filling.current = fillStarters(next, choices.current.choose());
+  };
+
+  const pickAssets = (next: { characterIds: string[]; environmentIds: string[] }) => {
+    setByHand((hand) =>
+      byHandAfterPicking(
+        hand,
+        { characterIds: latestCharacterIds(), environmentIds: latestEnvironmentIds() },
+        next,
+      ),
+    );
+    setCharacterIds(next.characterIds);
+    setEnvironmentIds(next.environmentIds);
   };
 
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
+      await filling.current;
       const series = await api.invoke("series:create", {
         name,
         guidance,
         ...(chosen ? { format: chosen.kind } : {}),
-        characterIds,
+        characterIds: latestCharacterIds(),
         productIds,
-        environmentIds,
+        environmentIds: latestEnvironmentIds(),
         models,
       });
       await refreshWorkspace();
@@ -113,6 +136,7 @@ export function HomePage() {
         clearProducts,
         clearEnvironments,
         clearModels,
+        clearByHand,
       ])
         clear();
       await navigate({ to: "/series/$seriesId", params: { seriesId: series.id } });
@@ -130,7 +154,10 @@ export function HomePage() {
       <div className="mx-auto max-w-2xl">
         <Composer
           value={guidance}
-          onChange={setGuidance}
+          onChange={(text) => {
+            setGuidance(text);
+            setByHand((hand) => ({ ...hand, description: true }));
+          }}
           onSubmit={create}
           busy={busy}
           rows={4}
@@ -153,9 +180,8 @@ export function HomePage() {
             <SeriesAssetFields
               value={{ characterIds, productIds, environmentIds }}
               onChange={(next) => {
-                setCharacterIds(next.characterIds);
+                pickAssets(next);
                 setProductIds(next.productIds);
-                setEnvironmentIds(next.environmentIds);
               }}
             />
             <SeriesOutputFields models={models} onModels={setModels} />
@@ -188,7 +214,12 @@ export function HomePage() {
           open
           initialImages={dropped}
           onOpenChange={(open) => !open && setDropped(null)}
-          onCreated={(asset) => setEnvironmentIds([...environmentIds, asset.id])}
+          onCreated={(asset) =>
+            pickAssets({
+              characterIds: latestCharacterIds(),
+              environmentIds: [...latestEnvironmentIds(), asset.id],
+            })
+          }
         />
       )}
     </div>

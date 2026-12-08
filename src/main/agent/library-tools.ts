@@ -268,7 +268,7 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
   defineOutside({
     name: "create_library_item",
     description:
-      "Tạo nhân vật hoặc bối cảnh mới trong Thư viện, như nút thêm trong Thư viện của M5 Studio. Miễn phí; chưa có ảnh và giọng. Sau đó make_library_picture (ảnh) và make_voice (giọng nhân vật), cả hai tốn tiền và có báo giá. Nhân vật chỉ có giọng (người dẫn chuyện) tạo được, nhưng video cần ảnh cho mọi nhân vật có lời thoại. Sản phẩm cần ảnh gốc từ máy người dùng nên chỉ tạo được trong M5 Studio.",
+      "Tạo nhân vật hoặc bối cảnh mới trong Thư viện, như nút thêm trong Thư viện của M5 Studio. Miễn phí; chưa có ảnh và giọng. Sau đó make_library_picture (ảnh) và make_voice (giọng nhân vật), cả hai tốn tiền và có báo giá. Nhân vật chỉ có giọng (người dẫn chuyện) tạo được; video cần ảnh cho mọi nhân vật có lời thoại, trừ thể loại chỉ nghe giọng. Sản phẩm cần ảnh gốc từ máy người dùng nên chỉ tạo được trong M5 Studio.",
     shape: {
       kind: z.enum(["character", "place"]),
       name: NAME_ARG,

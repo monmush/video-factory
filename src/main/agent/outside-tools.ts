@@ -4,7 +4,12 @@ import { nativeImage } from "electron";
 import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { formatCost } from "../../shared/credits";
-import { AVAILABLE_FORMAT_KINDS, AVAILABLE_FORMATS, availableFormat } from "../../shared/formats";
+import {
+  AVAILABLE_FORMAT_KINDS,
+  AVAILABLE_FORMATS,
+  availableFormat,
+  pictureNeeded,
+} from "../../shared/formats";
 import {
   type Asset,
   type AssetKind,
@@ -271,7 +276,14 @@ function leftInApp(ws: Workspace, series: Series): string[] {
     );
   }
   const chosen = [...series.characterIds, ...series.productIds];
-  for (const asset of ws.assets.filter((a) => chosen.includes(a.id) && !a.images.length)) {
+  const unpictured = ws.assets.filter(
+    (a) =>
+      chosen.includes(a.id) &&
+      !a.images.length &&
+      (a.kind === "character" || a.kind === "product") &&
+      pictureNeeded(a.kind, series.format),
+  );
+  for (const asset of unpictured) {
     left.push(
       asset.kind === "product"
         ? `${asset.name} chưa có ảnh: người dùng thêm ảnh sản phẩm trong Thư viện.`

@@ -208,6 +208,11 @@ export const isAvailableFormatKind = (value: unknown): value is AvailableFormatK
 export const isSpeakerUnseen = (kind: FormatKind | null | undefined): boolean =>
   availableFormat(kind)?.speakerUnseen ?? false;
 
+export const pictureNeeded = (
+  kind: "character" | "product",
+  format: FormatKind | null | undefined,
+): boolean => kind === "product" || !isSpeakerUnseen(format);
+
 export function castNote(
   kind: FormatKind | null | undefined,
   characterCount: number,
@@ -218,17 +223,32 @@ export function castNote(
   return characterCount >= min && characterCount <= max ? null : format.castHint;
 }
 
+export interface FilledByHand {
+  cast: boolean;
+  place: boolean;
+  description: boolean;
+}
+
+export const NOTHING_BY_HAND: FilledByHand = { cast: false, place: false, description: false };
+
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
+export const byHandAfterPicking = (
+  byHand: FilledByHand,
+  before: { characterIds: readonly string[]; environmentIds: readonly string[] },
+  after: { characterIds: readonly string[]; environmentIds: readonly string[] },
+): FilledByHand => ({
+  ...byHand,
+  cast: byHand.cast || !sameIds(before.characterIds, after.characterIds),
+  place: byHand.place || !sameIds(before.environmentIds, after.environmentIds),
+});
+
 export const guidanceForChosenFormat = (
   guidance: string,
-  previous: FormatKind | null,
+  byHand: boolean,
   next: FormatKind | null,
-): string => {
-  const untouched = !guidance.trim() || guidance === availableFormat(previous)?.sample;
-  return untouched ? (availableFormat(next)?.sample ?? "") : guidance;
-};
-
-const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length === b.length && a.every((id) => b.includes(id));
+): string => (byHand ? guidance : (availableFormat(next)?.sample ?? ""));
 
 export const formatStarters = (
   kind: FormatKind | null,
@@ -242,9 +262,16 @@ export const formatStarters = (
 
 export const startersForChosenFormat = (
   selected: readonly string[],
-  previousStarters: readonly string[],
+  byHand: boolean,
   nextStarters: readonly string[],
-): string[] => {
-  const untouched = selected.length === 0 || sameSet(selected, previousStarters);
-  return untouched ? [...nextStarters] : [...selected];
-};
+): string[] => (byHand ? [...selected] : [...nextStarters]);
+
+export function latestChoiceOnly(): { choose: () => () => boolean } {
+  let latest = 0;
+  return {
+    choose: () => {
+      const mine = ++latest;
+      return () => mine === latest;
+    },
+  };
+}
