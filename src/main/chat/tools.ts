@@ -57,7 +57,7 @@ import {
   type ToolReach,
   type ToolTerms,
 } from "../agent/outside-policy";
-import type { Priced } from "../agent/quotes";
+import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
 import { commitToVideos } from "../commit-videos";
 import { dataFile } from "../paths";
@@ -77,6 +77,7 @@ export interface ToolHost {
   request: string;
   stopped: Promise<void>;
   outside: boolean;
+  quoted?: Priced;
   notSpent?(usd: number): void;
 }
 
@@ -607,15 +608,17 @@ async function videoStarts(sessionId: string, numbers: number[]) {
       continue;
     }
     const commit = !committed.includes(script.id);
+    const usd = holdPriceUsd(job);
+    const step = stepOf(job);
     starts.push({
       number,
       script,
-      usd: holdPriceUsd(job),
+      usd,
       unknownPrice: unknownPriceSteps(job) > 0,
       commit,
       pauses: stopsForPreview(job),
-      step: stepOf(job),
-      state: [script.id, job.status, job.rev ?? 0, job.updatedAt, commit].join(":"),
+      step,
+      state: [script.id, job.status, job.rev ?? 0, job.updatedAt, commit, step, usd].join(":"),
     });
   }
   const warnings = readyWarnings(check, (id) => numberOf(ordered, id)).filter(
@@ -623,6 +626,11 @@ async function videoStarts(sessionId: string, numbers: number[]) {
   );
   return { session, starts, skipped, warnings };
 }
+
+const planOf = (starts: VideoStart[]) => ({
+  usd: starts.reduce((n, s) => n + s.usd, 0),
+  state: starts.map((s) => s.state).join("|"),
+});
 
 const startLine = (s: VideoStart) =>
   `- #${s.number} "${s.script.title}": ${s.step}, khoảng ${formatCost(s.usd)}${s.unknownPrice ? " (có bước chưa biết giá)" : ""}`;
@@ -683,6 +691,11 @@ async function fixToMake(
   const price = await video.priceFix(sessionId, script.id, fixes);
   return { script, job, fixes, price };
 }
+
+const fixPlanOf = ({ script, job, fixes, price }: Awaited<ReturnType<typeof fixToMake>>) => ({
+  usd: price.priceUsd,
+  state: [script.id, price.rev, job.status, JSON.stringify(fixes)].join(":"),
+});
 
 const fixParts = (price: { stills: number; shots: number }) =>
   [price.stills ? `${price.stills} khung hình` : "", price.shots ? `${price.shots} cảnh` : ""]
@@ -1437,12 +1450,12 @@ export const TOOLS = [
         ]
           .filter(Boolean)
           .join("\n"),
-        usd: starts.reduce((n, s) => n + s.usd, 0),
-        state: starts.map((s) => s.state).join("|"),
+        ...planOf(starts),
       };
     },
     async run({ numbers }, host) {
       const { starts, skipped } = await videoStarts(host.sessionId, numbers);
+      assertPlanHolds(host.quoted, planOf(starts));
       host.label(`Tạo video ${list(starts.map((s) => s.number))}`);
       const toCommit = starts.filter((s) => s.commit).map((s) => s.script.id);
       if (toCommit.length) await commitToVideos(host.sessionId, toCommit, host.log.messageId);
@@ -1500,16 +1513,17 @@ export const TOOLS = [
     reach: "outside",
     destructive: true,
     async price({ number, summary, changes }, host) {
-      const { fixes, price, job } = await fixToMake(host.sessionId, { number, changes });
+      const fix = await fixToMake(host.sessionId, { number, changes });
       return {
-        what: `Sửa video #${number}: ${summary.trim()}. Tạo lại ${fixParts(price)}.`,
-        usd: price.priceUsd,
-        state: [price.rev, job.status, JSON.stringify(fixes)].join(":"),
+        what: `Sửa video #${number}: ${summary.trim()}. Tạo lại ${fixParts(fix.price)}.`,
+        ...fixPlanOf(fix),
       };
     },
     async run({ number, summary, changes }, host) {
+      const fix = await fixToMake(host.sessionId, { number, changes });
+      assertPlanHolds(host.quoted, fixPlanOf(fix));
       host.label(`Sửa video #${number}`);
-      const { script, job, fixes, price } = await fixToMake(host.sessionId, { number, changes });
+      const { script, job, fixes, price } = fix;
       await video.fix(host.sessionId, script.id, fixes, price.rev);
       await rememberFix(host, script, job, { summary, changes, priceUsd: price.priceUsd });
       return `Đã bắt đầu sửa #${number}: tạo lại ${fixParts(price)}, khoảng ${formatCost(price.priceUsd)}. Người dùng thấy ở bước Video và quay lại bản trước được ở đó. Xem tiến độ bằng list_videos.`;

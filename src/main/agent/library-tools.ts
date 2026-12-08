@@ -48,6 +48,7 @@ import { makePicture } from "../picture-maker";
 import { getWorkspace } from "../store";
 import { makeTake } from "../voice-maker";
 import { assetArg, defineOutside, KIND_NAME, type OutsideTool } from "./outside-tools";
+import { assertPlanHolds } from "./quotes";
 
 const ANGLES: readonly CoreAngle[] = ["closeup", "three-quarter", "full-body"];
 
@@ -95,12 +96,19 @@ const itemLine = (asset: Pick<Asset, "name" | "handle" | "id">) =>
   `${asset.name} (@${asset.handle}, id ${asset.id})`;
 
 const picturesInFlight = new Map<string, number>();
+const sameOrdersInFlight = new Set<string>();
 
-function holdPictureSlot(asset: Readonly<Asset>): () => void {
+const SAME_PICTURE_RUNNING =
+  "Đang tạo đúng ảnh này cho mục này. Chờ xong rồi xem bằng read_library_item; muốn thêm một ảnh nữa thì gọi lại không có quote để lấy giá mới.";
+
+function holdPictureSlot(asset: Readonly<Asset>, plan: string): () => void {
   const busy = picturesInFlight.get(asset.id) ?? 0;
   if (asset.images.length + busy >= MAX_CHARACTER_IMAGES) throw new Error(fullText(asset));
+  if (sameOrdersInFlight.has(plan)) throw new Error(SAME_PICTURE_RUNNING);
   picturesInFlight.set(asset.id, busy + 1);
+  sameOrdersInFlight.add(plan);
   return () => {
+    sameOrdersInFlight.delete(plan);
     const left = (picturesInFlight.get(asset.id) ?? 1) - 1;
     if (left > 0) picturesInFlight.set(asset.id, left);
     else picturesInFlight.delete(asset.id);
@@ -161,6 +169,8 @@ async function pictureOrder(args: PictureArgs) {
   };
 }
 
+type PictureOrder = Awaited<ReturnType<typeof pictureOrder>>;
+
 const angleOf = (kind: PictureKind, change: PictureChange | null): AngleId | undefined =>
   kind === "character" && change && ANGLES.includes(change as CoreAngle)
     ? (change as CoreAngle)
@@ -191,8 +201,32 @@ async function voiceAsk(args: VoiceArgs) {
   };
 }
 
+type VoiceOrder = Awaited<ReturnType<typeof voiceAsk>>;
+
 const assetState = (asset: Readonly<Asset>) =>
-  [asset.updatedAt, asset.images.map((i) => i.id).join(","), asset.voiceSample ?? ""].join(":");
+  [
+    asset.id,
+    asset.updatedAt,
+    asset.images.map((i) => i.id).join(","),
+    asset.voiceSample ?? "",
+  ].join(":");
+
+const picturePlanOf = ({ asset, usd, referenceNumber, order }: PictureOrder) => ({
+  usd,
+  state: [
+    assetState(asset),
+    asset.description,
+    order.model,
+    order.shape,
+    referenceNumber,
+    order.change ?? "",
+  ].join(":"),
+});
+
+const voicePlanOf = ({ asset, usd, ask }: VoiceOrder) => ({
+  usd,
+  state: [assetState(asset), ask.text, ask.model, ask.spoken, ask.variant].join(":"),
+});
 
 const NAME_ARG = z.string().trim().min(1).max(80);
 const DESCRIPTION_ARG = z
@@ -350,7 +384,8 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
     },
     changes: "adds",
     async price(args) {
-      const { asset, usd, referenceNumber, order } = await pictureOrder(args);
+      const picture = await pictureOrder(args);
+      const { asset, referenceNumber, order } = picture;
       const from = referenceNumber
         ? `từ ảnh ${referenceNumber}${order.change ? `, ${CHANGE_LABEL[order.change]}` : ""}`
         : asset.images.length
@@ -358,13 +393,15 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
           : "từ mô tả";
       return {
         what: `Tạo 1 ảnh cho ${itemLine(asset)} bằng ${pictureModel(order.model).name}, tỉ lệ ${order.shape}, ${from}. Ảnh được thêm thành ảnh ${asset.images.length + 1}.`,
-        usd,
-        state: [assetState(asset), asset.description].join(":"),
+        ...picturePlanOf(picture),
       };
     },
-    async run(args) {
-      const { asset, order } = await pictureOrder(args);
-      const release = holdPictureSlot(asset);
+    async run(args, quoted) {
+      const picture = await pictureOrder(args);
+      const plan = picturePlanOf(picture);
+      assertPlanHolds(quoted, plan);
+      const { asset, order } = picture;
+      const release = holdPictureSlot(asset, plan.state);
       try {
         const made = await makePicture(order);
         const angle = angleOf(order.kind, order.change);
@@ -408,15 +445,17 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
     },
     changes: "adds",
     async price(args) {
-      const { asset, usd, ask } = await voiceAsk(args);
+      const voice = await voiceAsk(args);
+      const { asset, ask } = voice;
       return {
         what: `Tạo giọng mẫu cho ${itemLine(asset)} bằng ${voiceModel(ask.model).name}, theo mô tả giọng "${ask.text}", đọc câu "${ask.spoken}". Giọng mới được dùng cho ${asset.name}.`,
-        usd,
-        state: [assetState(asset), ask.text, ask.variant].join(":"),
+        ...voicePlanOf(voice),
       };
     },
-    async run(args) {
-      const { asset, ask } = await voiceAsk(args);
+    async run(args, quoted) {
+      const voice = await voiceAsk(args);
+      assertPlanHolds(quoted, voicePlanOf(voice));
+      const { asset, ask } = voice;
       const take = await makeTake(ask);
       followVoices();
       const saved = await changeAsset(asset.id, (current) => {

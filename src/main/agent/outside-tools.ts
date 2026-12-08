@@ -59,7 +59,7 @@ export interface OutsideTool extends ToolTerms {
   readOnly?: true;
   destructive?: true;
   price?(args: unknown): Promise<Priced>;
-  execute(args: unknown): Promise<OutsideResult>;
+  execute(args: unknown, quoted?: Priced): Promise<OutsideResult>;
 }
 
 interface OutsideToolDef<S extends z.ZodRawShape> {
@@ -68,7 +68,7 @@ interface OutsideToolDef<S extends z.ZodRawShape> {
   shape: S;
   changes?: "adds" | "replaces";
   price?(args: z.infer<z.ZodObject<S>>): Promise<Priced>;
-  run(args: z.infer<z.ZodObject<S>>): Promise<string | OutsideResult>;
+  run(args: z.infer<z.ZodObject<S>>, quoted?: Priced): Promise<string | OutsideResult>;
 }
 
 const parsedArgs = <S extends z.ZodRawShape>(shape: S, args: unknown) => {
@@ -88,8 +88,8 @@ export const defineOutside = <S extends z.ZodRawShape>(def: OutsideToolDef<S>): 
     ...(def.changes ? {} : { readOnly: true as const }),
     ...(def.changes === "replaces" ? { destructive: true as const } : {}),
     ...(price ? { price: (args: unknown) => price(parsedArgs(def.shape, args)) } : {}),
-    async execute(args) {
-      const result = await def.run(parsedArgs(def.shape, args));
+    async execute(args, quoted) {
+      const result = await def.run(parsedArgs(def.shape, args), quoted);
       return typeof result === "string" ? { kind: "text", text: result } : result;
     },
   };

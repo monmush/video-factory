@@ -62,8 +62,8 @@ const sessionEntry = (tool: Tool): OutsideEntry => ({
   ...(tool.price
     ? { price: ({ session, ...args }) => priceFromOutside(tool, String(session), args) }
     : {}),
-  async call({ session, ...args }) {
-    const turn = await runFromOutside(tool, String(session), args);
+  async call({ session, ...args }, quoted) {
+    const turn = await runFromOutside(tool, String(session), args, quoted);
     return { kind: "text", text: turn.text, unspentUsd: turn.unspentUsd };
   },
 });
@@ -72,7 +72,7 @@ const plainEntry = (tool: OutsideTool): OutsideEntry => ({
   ...termsOf(tool),
   shape: tool.shape,
   ...(tool.price ? { price: tool.price } : {}),
-  call: (args) => tool.execute(args),
+  call: (args, quoted) => tool.execute(args, quoted),
 });
 
 export const outsideEntries = (): OutsideEntry[] =>

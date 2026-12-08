@@ -80,3 +80,15 @@ export function quoteBook(now: () => number = Date.now) {
 }
 
 export type QuoteBook = ReturnType<typeof quoteBook>;
+
+export const PLAN_CHANGED =
+  "Tình trạng đã đổi từ lúc báo giá nên chưa làm gì. Gọi lại không có quote để lấy giá mới rồi hỏi người dùng.";
+
+export function assertPlanHolds(
+  quoted: Priced | undefined,
+  now: Pick<Priced, "usd" | "state">,
+): void {
+  if (!quoted || quoted.state !== now.state || !sameMoney(quoted.usd, now.usd)) {
+    throw new Error(PLAN_CHANGED);
+  }
+}
