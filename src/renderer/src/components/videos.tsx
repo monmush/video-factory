@@ -5,6 +5,7 @@ import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
 import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
 import { mediaUrl, type Script } from "@shared/ipc";
+import { cleanWords, draftOf, scenesText } from "@shared/line-words";
 import { shotModelId } from "@shared/model-requests";
 import {
   MODEL_KIND_ORDER,
@@ -37,13 +38,17 @@ import { OUTDATED_TEXT, readyToMake } from "@shared/staging-status";
 import { finishedLength, jobTempo } from "@shared/tempo";
 import { costWithModel, usedModels } from "@shared/used-models";
 import {
+  applyFix,
   canFix,
   canRestore,
   type FixChange,
   fixPriceUsd,
+  fixScenes,
   MADE_THE_OLD_WAY,
   previousIsNewer,
   retryPriceUsd,
+  wordChanges,
+  wordsChangeable,
 } from "@shared/video-fix";
 import {
   doneShots,
@@ -86,6 +91,7 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { addRefs, editAsNewVersion, requestChatFocus, useBoard } from "@/lib/board";
+import { sceneRequestTaken, useSceneRequest } from "@/lib/scene-request";
 import { type ScriptStaging, STAGE_LABEL, stagingOf } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -139,6 +145,7 @@ import {
 import { SettingChip } from "./ui/setting-chip";
 import { Switch } from "./ui/switch";
 import { Tabs, TabsList, TabsTab } from "./ui/tabs";
+import { Textarea } from "./ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
 
@@ -1041,6 +1048,17 @@ function JobBody({
 }) {
   const phase = jobPhase(job);
   const [picked, setPicked] = useState<number | null>(null);
+  const [preview, setPreview] = useState<WordsPreview | null>(null);
+  const sceneRequest = useSceneRequest(job.scriptId);
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sceneRequest) return;
+    sceneRequestTaken(sceneRequest);
+    const scene = sceneToOpen(job, sceneRequest.line);
+    if (scene === undefined) return;
+    setPicked(scene);
+    requestAnimationFrame(() => body.current?.scrollIntoView({ block: "center" }));
+  }, [sceneRequest, job]);
   const url = (file: string) => mediaUrl.video(job.sessionId, job.scriptId, file);
   const fixable = canFix(job);
   const redoable = (shot: JobShot) =>
@@ -1071,6 +1089,8 @@ function JobBody({
       job={job}
       shot={shot}
       selected={selected?.index === shot.index}
+      again={preview?.scenes.includes(shot.index)}
+      words={preview?.texts[shot.index]}
       onPick={
         pickable(shot) ? () => setPicked((p) => (p === shot.index ? null : shot.index)) : undefined
       }
@@ -1098,6 +1118,7 @@ function JobBody({
       number={number}
       run={run}
       onClose={() => setPicked(null)}
+      onPreview={setPreview}
     />
   );
   const assembling = recutting(job) || (phase === "assemble" && job.status === "running");
@@ -1107,7 +1128,10 @@ function JobBody({
   const tempo = jobTempo(job);
   if (playable) {
     return (
-      <div className="mt-3.5 grid grid-cols-[minmax(0,320px)_1fr] items-start gap-4 max-md:grid-cols-1">
+      <div
+        ref={body}
+        className="mt-3.5 grid grid-cols-[minmax(0,320px)_1fr] items-start gap-4 max-md:grid-cols-1"
+      >
         {/* biome-ignore lint/a11y/useMediaCaption: subtitles are burned into the video */}
         <video
           key={playable}
@@ -1157,18 +1181,88 @@ function JobBody({
   );
 }
 
+interface WordsPreview {
+  scenes: number[];
+  texts: Record<number, string>;
+}
+
+const nowIso = () => new Date().toISOString();
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function fixAttempt(job: VideoJob, changes: FixChange[]): { usd: number } | { error: string } {
+  try {
+    return { usd: fixPriceUsd(job, changes, nowIso()) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function previewOf(job: VideoJob, changes: FixChange[]): WordsPreview | null {
+  try {
+    const fixed = applyFix(job, changes, nowIso());
+    const texts: Record<number, string> = {};
+    for (const s of fixed.shots) {
+      if (s.text !== job.shots[s.index]?.text) texts[s.index] = s.text;
+    }
+    return { scenes: fixScenes(job, changes, nowIso()), texts };
+  } catch {
+    return null;
+  }
+}
+
+const lineSpeaks = (job: VideoJob, line: number) =>
+  (job.segments ?? []).some((g) => g.line === line && g.state === "done");
+
+export function sceneToOpen(job: VideoJob, line: number): number | undefined {
+  const own = job.shots.filter((s) => s.lineIndex === line);
+  const draft = draftOf(job, line);
+  const scenes = draft ? (previewOf(job, wordChanges(job, line, draft.text))?.scenes ?? []) : [];
+  const speaking = scenes.find((i) => job.shots[i]?.speech);
+  return speaking ?? scenes[0] ?? (own.find((s) => s.speech) ?? own[0])?.index;
+}
+
+function useDraftSaving(job: VideoJob, line: number, words: string, on: boolean) {
+  const { sessionId, scriptId } = job;
+  const saved = draftOf(job, line)?.text ?? job.lines[line]?.text ?? "";
+  const pending = useRef<string | null>(null);
+  const save = useRef((text: string) =>
+    api.invoke("video:draft-words", { sessionId, scriptId, line, text }).catch(() => undefined),
+  );
+  useEffect(() => {
+    if (!on || cleanWords(words) === cleanWords(saved)) {
+      pending.current = null;
+      return;
+    }
+    pending.current = words;
+    const timer = setTimeout(() => {
+      pending.current = null;
+      void save.current(words);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [on, words, saved]);
+  useEffect(
+    () => () => {
+      if (pending.current !== null) void save.current(pending.current);
+    },
+    [],
+  );
+}
+
 function RedoBar({
   job,
   shot,
   number,
   run,
   onClose,
+  onPreview,
 }: {
   job: VideoJob;
   shot: JobShot;
   number: number;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   onClose: () => void;
+  onPreview: (preview: WordsPreview | null) => void;
 }) {
   const [note, setNote] = useState("");
   const retry = failedAt(job, shot);
@@ -1179,17 +1273,48 @@ function RedoBar({
   const asksWish = retry ? !reading : asksForWishAndModel(target);
   const choosesModel = retry ? retriedByAModel(job, shot) : asksForWishAndModel(target);
   const [model, setModel] = useState<string>(() => madeWith(job, shot, kind));
+  const line = shot.lineIndex;
+  const asksWords = !retry && wordsChangeable(job) && lineSpeaks(job, line);
+  const current = job.lines[line]?.text ?? "";
+  const [words, setWords] = useState(() => draftOf(job, line)?.text ?? current);
+  const wordsChanged = asksWords && cleanWords(words) !== cleanWords(current);
+  useDraftSaving(job, line, words, asksWords);
+  const wordsField = useRef<HTMLTextAreaElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => (wordsField.current ?? field.current)?.focus(), []);
   const ids = { sessionId: job.sessionId, scriptId: job.scriptId };
   const typed = asksWish ? note.trim() : "";
-  const priceWith = (id?: string) =>
-    retry
-      ? retriedByAModel(job, shot) || reading
+  const changesWith = (id?: string): FixChange[] => {
+    if (!wordsChanged) return [redoChange(job, shot, target, typed, id)];
+    if (target === "picture") {
+      return [...wordChanges(job, line, words), redoChange(job, shot, target, typed, id)];
+    }
+    return wordChanges(job, line, words, {
+      ...(typed ? { note: typed } : {}),
+      ...(id && kind === "speech" ? { model: id } : {}),
+    });
+  };
+  const priceWith = (id?: string): number | null => {
+    if (retry) {
+      return retriedByAModel(job, shot) || reading
         ? retryPriceUsd(job, shot.index, typed, id)
-        : null
-      : priceOf(job, redoChange(job, shot, target, typed, id));
+        : null;
+    }
+    const attempt = fixAttempt(job, changesWith(id));
+    return "usd" in attempt ? attempt.usd : null;
+  };
+  const chosenId = choosesModel ? model : undefined;
   const price = choosesModel ? priceWith(model) : reading || !retry ? priceWith() : null;
+  const attempt = wordsChanged ? fixAttempt(job, changesWith(chosenId)) : null;
+  const problem = attempt && "error" in attempt ? attempt.error : null;
+  const preview = wordsChanged && !problem ? previewOf(job, changesWith(chosenId)) : null;
+  const previewKey = JSON.stringify(preview);
+  const latestPreview = useRef(preview);
+  latestPreview.current = preview;
+  useEffect(() => {
+    onPreview(previewKey === "null" ? null : latestPreview.current);
+  }, [previewKey, onPreview]);
+  useEffect(() => () => onPreview(null), [onPreview]);
   const pickTarget = (next: RedoTarget) => {
     setTarget(next);
     setModel(madeWith(job, shot, redoKind(shot, next)));
@@ -1205,10 +1330,7 @@ function RedoBar({
           ...chosen,
         });
       } else {
-        await api.invoke("video:fix", {
-          ...ids,
-          changes: [redoChange(job, shot, target, typed, model)],
-        });
+        await api.invoke("video:fix", { ...ids, changes: changesWith(model) });
       }
       onClose();
     });
@@ -1223,6 +1345,20 @@ function RedoBar({
         onClose();
       }}
     >
+      {asksWords && (
+        <Textarea
+          ref={wordsField}
+          rows={1}
+          value={words}
+          onChange={(e) => setWords(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+          }}
+          className="field-sizing-content min-h-0 w-[min(28rem,80vw)] max-w-full text-sm"
+          aria-label={`Lời thoại câu ${line + 1}`}
+          title="Lời thoại"
+        />
+      )}
       {asksWish && (
         <Input
           ref={field}
@@ -1283,14 +1419,19 @@ function RedoBar({
       )}
       <div className="flex flex-wrap items-center gap-2 pl-1">
         <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-          Video #{number} · Cảnh {shot.index + 1}
+          Video #{number} ·{" "}
+          {preview ? capitalized(scenesText(preview.scenes)) : `Cảnh ${shot.index + 1}`}
         </span>
-        {(retry || price !== null) && (
-          <HoldButton size="xs" tone="outline" onHold={send}>
-            <RotateCw />
-            {retry ? "Giữ để thử lại" : "Giữ để làm lại"}
-            {price !== null && <ButtonPrice>~{formatCost(price)}</ButtonPrice>}
-          </HoldButton>
+        {problem ? (
+          <span className="text-xs text-destructive-foreground">{problem}</span>
+        ) : (
+          (retry || price !== null) && (
+            <HoldButton size="xs" tone="outline" onHold={send}>
+              <RotateCw />
+              {retry ? "Giữ để thử lại" : "Giữ để làm lại"}
+              {price !== null && <ButtonPrice>~{formatCost(price)}</ButtonPrice>}
+            </HoldButton>
+          )
         )}
         <Button
           variant="ghost-muted"
@@ -1375,6 +1516,8 @@ function ShotTile({
   job,
   shot,
   selected,
+  again,
+  words,
   onPick,
   onView,
   thumbRef,
@@ -1382,6 +1525,8 @@ function ShotTile({
   job: VideoJob;
   shot: JobShot;
   selected?: boolean;
+  again?: boolean;
+  words?: string;
   onPick?: () => void;
   onView: () => void;
   thumbRef: (el: HTMLElement | null) => void;
@@ -1441,7 +1586,13 @@ function ShotTile({
         notesMark && "pr-6",
       )}
     >
-      {shot.text}
+      {words ?? shot.text}
+    </span>
+  );
+  const againMark = again && (
+    <span className="absolute top-1 right-1 z-[1] inline-flex items-center gap-0.5 rounded-full bg-primary px-1.5 py-0.5 text-2xs text-primary-foreground">
+      <RotateCw className="size-2.5" aria-hidden />
+      Làm lại
     </span>
   );
   const reusedMark = (frame?.source === "material" || shot.reused) && (
@@ -1455,7 +1606,7 @@ function ShotTile({
       Dùng lại
     </span>
   );
-  const redoMark = onPick && !selected && (
+  const redoMark = onPick && !selected && !again && (
     <span
       aria-hidden
       className="absolute top-1 right-1 hidden items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-2xs text-white group-hover/tile:inline-flex group-focus-visible/tile:inline-flex"
@@ -1467,6 +1618,7 @@ function ShotTile({
   const base = cn(
     "relative block aspect-[9/16] w-full overflow-hidden rounded-[10px] border bg-muted",
     selected && "ring-2 ring-ring ring-offset-1 ring-offset-card",
+    again && !selected && "ring-2 ring-primary/70 ring-offset-1 ring-offset-card",
   );
 
   if (job.packedAt && image) {
@@ -1514,6 +1666,7 @@ function ShotTile({
         {topMarks}
         {reusedMark}
         {redoMark}
+        {againMark}
         {caption}
       </button>
     );
@@ -1560,6 +1713,7 @@ function ShotTile({
           {topMarks}
           {reusedMark}
           {redoMark}
+          {againMark}
           {caption}
         </button>
         {notesMark}

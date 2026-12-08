@@ -2,7 +2,13 @@ import { PACKED_NO_FIX } from "./archive";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import { swapEstimateUsd, swapsTheVoice } from "./cost/swap-cost";
 import { withoutCutMarks } from "./download";
-import { cleanWords, splitLineWords, withoutStaleDrafts } from "./line-words";
+import {
+  cleanWords,
+  splitLineWords,
+  waitingDrafts,
+  withoutStaleDrafts,
+  withWordDraft,
+} from "./line-words";
 import { plannedShotSec } from "./live-plan";
 import { TOO_LONG_TO_SAY } from "./mishaps";
 import { segmentEstimateUsd, segmentModelOf } from "./model-requests";
@@ -444,6 +450,20 @@ function changeWords(
     if (!segmentModelOf(next, g)) throw new FixError(TOO_LONG_TO_SAY);
   }
   return next;
+}
+
+export function wordChanges(
+  job: VideoJob,
+  line: number,
+  typed: string,
+  extra: { note?: string; model?: string } = {},
+): FixChange[] {
+  return waitingDrafts(withWordDraft(job, line, typed)).map((d) => ({
+    op: "change_words",
+    line: d.line,
+    text: d.text,
+    ...(d.line === line ? extra : {}),
+  }));
 }
 
 export function fixScenes(job: VideoJob, changes: FixChange[], now: string): number[] {
