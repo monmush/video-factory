@@ -14,6 +14,7 @@ interface Settings {
   saveFolder: string | null;
   agentDailyLimitUsd: number;
   starterCharactersAdded: boolean;
+  starterPlacesAdded: boolean;
 }
 
 const FILE = "settings.json";
@@ -29,6 +30,7 @@ const defaultSettings = (): Settings => ({
   saveFolder: null,
   agentDailyLimitUsd: DEFAULT_DAILY_LIMIT_USD,
   starterCharactersAdded: false,
+  starterPlacesAdded: false,
 });
 
 function storedSettings(): Settings {

@@ -1,4 +1,4 @@
-import type { Asset, AssetKind } from "./ipc";
+import type { Asset, AssetImage, AssetKind } from "./ipc";
 
 export const STARTER_LINH = "d4f76165-02f7-4342-b937-3ff9e2dfea1e";
 export const STARTER_KHOA = "417a8667-a343-4c44-9d61-f702a1d76409";
@@ -19,8 +19,37 @@ export const STARTER_IDS: Record<StarterKind, readonly string[]> = {
 export const isStarterKind = (value: unknown): value is StarterKind =>
   value === "character" || value === "environment";
 
-export const startersAddThemselves = (characterCount: number, addedBefore: boolean): boolean =>
-  characterCount === 0 && !addedBefore;
+const STARTER_KINDS: readonly StarterKind[] = ["character", "environment"];
+
+export function startersToAdd(input: {
+  force: boolean;
+  kind?: StarterKind;
+  assets: readonly Pick<Asset, "kind">[];
+  addedBefore: Record<StarterKind, boolean>;
+}): StarterKind[] {
+  const asked = input.kind ? [input.kind] : STARTER_KINDS;
+  const emptyOf = (kind: StarterKind) => !input.assets.some((a) => a.kind === kind);
+  return asked.filter((kind) => input.force || (emptyOf(kind) && !input.addedBefore[kind]));
+}
+
+const withoutCost = <T extends { costUsd?: number | null; costBilled?: boolean }>(item: T): T => {
+  const { costUsd: _, costBilled: __, ...rest } = item;
+  return rest as T;
+};
+
+const freeImage = (image: AssetImage): AssetImage => ({
+  ...image,
+  ...(image.made ? { made: withoutCost(image.made) } : {}),
+  ...(image.original?.made
+    ? { original: { ...image.original, made: withoutCost(image.original.made) } }
+    : {}),
+});
+
+export const freeStarter = (asset: Asset): Asset => ({
+  ...asset,
+  images: asset.images.map(freeImage),
+  ...(asset.voiceTakes ? { voiceTakes: asset.voiceTakes.map(withoutCost) } : {}),
+});
 
 export const presentStarterIds = (
   assets: readonly Pick<Asset, "id" | "kind">[],

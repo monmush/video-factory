@@ -1,10 +1,10 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
-import { presentStarterIds, type StarterKind, startersAddThemselves } from "../shared/starters";
+import { presentStarterIds, type StarterKind, startersToAdd } from "../shared/starters";
 import { dataDir } from "./paths";
 import { readSettings, writeSettings } from "./settings";
-import { importSetup } from "./setup-file";
+import { importStarters } from "./starter-import";
 import { getWorkspace, mutate } from "./store";
 
 const STARTERS_MISSING = "Không tìm thấy mục mẫu trong ứng dụng. Hãy cài lại ứng dụng.";
@@ -20,12 +20,6 @@ const isThere = (path: string) =>
     () => false,
   );
 
-async function startersWanted(force: boolean): Promise<boolean> {
-  if (force) return true;
-  const characters = (await getWorkspace()).assets.filter((a) => a.kind === "character").length;
-  return startersAddThemselves(characters, readSettings().starterCharactersAdded);
-}
-
 export async function addStarters({
   force,
   kind,
@@ -33,11 +27,24 @@ export async function addStarters({
   force: boolean;
   kind?: StarterKind;
 }): Promise<string[]> {
-  if (await startersWanted(force)) {
+  const settings = readSettings();
+  const kinds = startersToAdd({
+    force,
+    kind,
+    assets: (await getWorkspace()).assets,
+    addedBefore: {
+      character: settings.starterCharactersAdded,
+      environment: settings.starterPlacesAdded,
+    },
+  });
+  if (kinds.length) {
     const file = startersFile();
     if (await isThere(file)) {
-      await mutate((ws) => importSetup({ file, dataDir: dataDir(), ws, onlyKind: kind }));
-      await writeSettings({ starterCharactersAdded: true });
+      await mutate((ws) => importStarters({ file, dataDir: dataDir(), ws, kinds }));
+      await writeSettings({
+        ...(kinds.includes("character") ? { starterCharactersAdded: true } : {}),
+        ...(kinds.includes("environment") ? { starterPlacesAdded: true } : {}),
+      });
     } else if (force) {
       throw new Error(STARTERS_MISSING);
     }
