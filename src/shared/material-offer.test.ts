@@ -239,7 +239,12 @@ const motionShot = (patch: Partial<JobShot> = {}): JobShot =>
 
 const job = (frames: JobFrame[], shots: JobShot[], motion = "m"): VideoJob =>
   ({
-    live: { plan: { routes: shots.map(() => ({ route: "motion", input: { prompt: motion } })) } },
+    live: {
+      plan: {
+        keyframes: [],
+        routes: shots.map(() => ({ route: "motion", input: { prompt: motion } })),
+      },
+    },
     frames,
     shots,
   }) as unknown as VideoJob;
@@ -248,15 +253,44 @@ describe("what the store holds for a staged video right now", () => {
   const clip = (id: string, seconds: number, resolution = "720p") =>
     item(id, { kind: "clip", pictureId: "p1", seconds, motion: "m", resolution });
   const store = {
-    items: [item("p1"), clip("c3", 3), clip("c5", 5), clip("c6", 6), clip("c9", 9, "1080p")],
+    items: [
+      item("p1"),
+      clip("c3", 3),
+      clip("c4", 4.04),
+      clip("c5", 5),
+      clip("c6", 6),
+      clip("c9", 9, "1080p"),
+    ],
     assets: ASSETS,
   };
+  const replayed = (shot: Partial<JobShot>, items = store.items) =>
+    withMaterialAvailability(job([frame({ material: "p1" })], [motionShot(shot)]), {
+      items,
+      assets: ASSETS,
+    }).shots[0]?.materialClip?.id;
 
   it("links a keyed picture to its usable file and a motion shot to the shortest clip long enough", () => {
     const next = withMaterialAvailability(job([frame({ material: "p1" })], [motionShot()]), store);
     expect(next.frames[0]?.materialFile).toBe("p1.png");
-    expect(next.shots[0]?.materialClip).toEqual({ id: "c5", file: "c5.png", seconds: 5 });
+    expect(next.shots[0]?.materialClip).toEqual({ id: "c4", file: "c4.png", seconds: 4.04 });
     expect(withMaterialAvailability(next, store)).toBe(next);
+  });
+
+  it("never replays a clip longer than the one the shot's model would be asked for", () => {
+    const longOnly = store.items.filter((i) => i.id !== "c4");
+    expect(replayed({ model: "wan-3" }, longOnly)).toBeUndefined();
+    expect(replayed({ model: "veo-3-1", end: 4.5 })).toBe("c5");
+    expect(replayed({ model: "veo-3-1", end: 4.5 }, [item("p1"), clip("c9", 9)])).toBeUndefined();
+  });
+
+  it("replays a clip of the model's shortest length for a shot shorter than that", () => {
+    expect(replayed({ model: "kling-2-5-turbo", end: 3.5 })).toBe("c4");
+    expect(replayed({ model: "kling-2-5-turbo", end: 3.5 }, [item("p1"), clip("c5", 5)])).toBe(
+      "c5",
+    );
+    expect(replayed({ model: "kling-2-5-turbo", end: 3.5 }, [item("p1"), clip("c6", 6)])).toBe(
+      undefined,
+    );
   });
 
   it("replays a clip only for a shot planned with that clip's motion; the picture is reused either way", () => {

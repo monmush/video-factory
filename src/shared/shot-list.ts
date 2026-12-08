@@ -320,14 +320,22 @@ const pictureOfOffer = (p: OfferedPicture, id: string): Picture => ({
   description: p.description,
 });
 
+function clipOfStart(
+  list: ShotList,
+  offered: ReturnType<typeof offeredBy>,
+  scene: OfferedScene | null,
+) {
+  const master = list.pictures.find((p) => p.kind === "master")?.id;
+  return (picture: string | null) =>
+    picture && picture === master ? scene?.clip : offered(picture)?.clip;
+}
+
 function withClipMotion(
   list: ShotList,
   offered: ReturnType<typeof offeredBy>,
   scene: OfferedScene | null,
 ): ShotList {
-  const master = list.pictures.find((p) => p.kind === "master")?.id;
-  const clipOf = (picture: string | null) =>
-    picture && picture === master ? scene?.clip : offered(picture)?.clip;
+  const clipOf = clipOfStart(list, offered, scene);
   const routes = list.routes.map((r) => {
     const clip = r.route === "motion" && !r.motion ? clipOf(r.picture) : undefined;
     return clip ? { ...r, motion: clip.motion } : r;
@@ -380,11 +388,16 @@ function openingShotNew(list: ShotList, offered: ReturnType<typeof offeredBy>): 
   };
 }
 
-function atMostHalfExisting(list: ShotList, offered: ReturnType<typeof offeredBy>): Fitted {
+function atMostHalfExisting(
+  list: ShotList,
+  offered: ReturnType<typeof offeredBy>,
+  scene: OfferedScene | null,
+): Fitted {
   const limit = Math.floor(list.routes.length / 2);
-  const using = list.routes.flatMap((r, i) => (offered(r.picture) ? [i] : []));
+  const using = list.routes.flatMap((_, i) => (fromExisting(list, offered, i) ? [i] : []));
   if (using.length <= limit) return { list, repaired: [] };
-  const hasClip = (i: number) => Boolean(offered(list.routes[i]?.picture ?? null)?.clip);
+  const clipOf = clipOfStart(list, offered, scene);
+  const hasClip = (i: number) => Boolean(clipOf(list.routes[i]?.picture ?? null));
   const keep = new Set(
     [...using.filter(hasClip), ...using.filter((i) => !hasClip(i))].slice(0, limit),
   );
@@ -415,7 +428,7 @@ function fitToOffer(list: ShotList, offer: MaterialOffer): Fitted {
   const scened = withScene(list, offer.scene);
   const offered = offeredBy(offer, scened);
   const opening = openingShotNew(withClipMotion(scened, offered, offer.scene), offered);
-  const capped = atMostHalfExisting(opening.list, offered);
+  const capped = atMostHalfExisting(opening.list, offered, offer.scene);
   return {
     list: withOfferedPictures(capped.list, offered),
     repaired: [...opening.repaired, ...capped.repaired],

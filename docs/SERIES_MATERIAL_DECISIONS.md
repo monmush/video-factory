@@ -77,10 +77,12 @@ Code then enforces what must hold, without a second AI call:
 | Rule | Why |
 | --- | --- |
 | **The opening shot is always new.** | It is the hook and the thumbnail. A channel whose videos all open on one frame looks like one video posted forty times. |
-| **At most half of a video's pictures are reused** (the scene's master not counted). | Every video adds new material, so the store grows and videos differ. |
+| **At most half of a video's shots start from a reused picture**, the scene's master counted (since 8 December 2026). | Every video adds new material, so the store grows and videos differ. |
 | **An item rests** for the series' next video after a video makes or uses it (`REST_VIDEOS = 1`). | Two videos in a row never share a shot. Two was tried first and left nothing to offer in a batch of three. |
-| **A moving clip is replayed only when the plan asks for exactly that clip**, it is long enough for the new shot, and it has the video's output size. | A shot for which the director wrote its own action gets that action, made from the reused picture. Never stretch or freeze paid footage. |
+| **A moving clip is replayed only when the plan asks for exactly that clip**, it is at least as long as the new shot and no longer than the clip that would be asked for it new (the shot's length rounded up to the model's next allowed length, plus 0.25 s because providers return a little more than asked), and it has the video's output size. | A shot for which the director wrote its own action, or a shot of another length, gets a new clip made from the reused picture. Never stretch, freeze or cut paid footage. |
 | Only items that are current (see above) and not switched off. | Identity. |
+
+**Why the upper length limit (8 December 2026).** An operator reported a reused clip cut off partway: a 7 s clip had been put into a 3 s shot, and the cut plays a clip from its start and stops at the shot's end, so the action stopped in the middle. A clip made new for the shot never has this problem. The same limit now holds wherever a clip is matched to a shot: the price, "Dàn dựng", the moment the video is made, and waiting for a clip another running video is making. The director is told a clip is replayed only for a shot about as long as it. For the same reason the master now counts toward the half: shots from it are reused material like any other.
 
 A plan that breaks the first two rules is repaired in code: the surplus reuse becomes a new picture with the same description. No extra staging call, no failure. The offer is at most 16 pictures, those from kept videos first, then the least used.
 
@@ -88,7 +90,7 @@ Why this is the right amount of sameness for these users: the operators judge a 
 
 ### When the video is made
 
-Each planned picture carries the key of the item it stands for. When its turn comes: the store has that item, current and switched on → the file is linked in, free and instant; otherwise the picture is generated as planned and filed under that key when the video finishes. A moving shot whose picture has a filed clip of sufficient length takes the clip. Everything else in the pipeline (prices, the cost panel, stop and resume, fixes) already treats "made without a charge" correctly, as it does for clips carried between quality versions.
+Each planned picture carries the key of the item it stands for. When its turn comes: the store has that item, current and switched on → the file is linked in, free and instant; otherwise the picture is generated as planned and filed under that key when the video finishes. A moving shot whose picture has a filed clip that fits its length (see the table above) takes the clip; otherwise a new clip is made from the reused picture. Everything else in the pipeline (prices, the cost panel, stop and resume, fixes) already treats "made without a charge" correctly, as it does for clips carried between quality versions.
 
 Prices follow: the button's price counts a reused item as free only when the item exists at that moment. Within a first batch the estimate is therefore an upper bound and "Đã chi" comes in under it.
 

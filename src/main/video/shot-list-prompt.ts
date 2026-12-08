@@ -34,7 +34,7 @@ function sceneBlock(scene: OfferedScene, names: Names): string {
     "A wide shot that shows the scene as it is starts from `master`. When a wide shot needs anything else (another pose, something in a hand, a later state of the scene), list a new picture for it.",
     ...(scene.clip
       ? [
-          `The master already has its moving clip of ${clipSeconds(scene.clip.seconds)} s: a \`motion\` shot of at most ${clipSeconds(scene.clip.seconds)} seconds that starts from \`master\` replays it. Write that shot's \`motion\` as null.`,
+          `The master already has its moving clip of ${clipSeconds(scene.clip.seconds)} s: a \`motion\` shot that starts from \`master\` and is about as long as the clip (up to one second shorter, never longer) replays it. Write that shot's \`motion\` as null. A shot of another length gets its own \`motion\`.`,
         ]
       : []),
   ].join("\n\n");
@@ -66,7 +66,7 @@ function picturesBlock(pictures: readonly OfferedPicture[], names: Names): strin
     "- A `speak` shot may start from an existing `character` picture of its speaker.",
     ...(pictures.some((p) => p.clip)
       ? [
-          '- A picture marked "moving, N s" already has its moving clip: a `motion` shot of at most N seconds that starts from it replays that clip. Write that shot\'s `motion` as null.',
+          '- A picture marked "moving, N s" already has its moving clip: a `motion` shot that starts from it and is about N seconds long (up to one second shorter, never longer) replays that clip. Write that shot\'s `motion` as null. A shot of another length gets its own `motion`.',
         ]
       : []),
   ];

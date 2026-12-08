@@ -12,6 +12,7 @@ export const nextBuildChanges: string[] = [
   "Thêm Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite và Gemini Omni Flash 1.2 cho cảnh nhân vật nói.",
   "Số phiên bản của ứng dụng hiện ở thanh trên cùng.",
   "Kết nối Claude trên máy tính trong Cài đặt để Claude làm từ nhân vật, series, kịch bản tới video; Claude báo giá trước mỗi việc tốn tiền và chi trong giới hạn mỗi ngày bạn đặt.",
+  "Cảnh động dùng lại giờ luôn vừa với độ dài của cảnh.",
 ];
 
 const RELEASES: Release[] = [
