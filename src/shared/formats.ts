@@ -28,6 +28,7 @@ interface AvailableFormatData extends FormatBase {
   noCastHint: string;
   staging: readonly string[];
   speakerUnseen: boolean;
+  sample: string;
 }
 
 export interface ComingFormat extends FormatBase {
@@ -56,6 +57,8 @@ const AVAILABLE = [
     noCastHint: "(Chưa chọn nhân vật. Dùng hai nhân vật hợp với định hướng.)",
     staging: [],
     speakerUnseen: false,
+    sample:
+      "Hai người bạn thân trò chuyện ở quán cà phê. Mỗi video một tình huống đời thường: một người hiểu sai, người kia giải thích, kết bằng một câu gây cười. Giọng vui, gần gũi.",
   },
   {
     kind: "presenter",
@@ -81,6 +84,8 @@ const AVAILABLE = [
       "There is no listener: never cut to a reaction or a listener shot. Vary the picture between lines with a different framing of the same person (medium, close) or a detail of what they talk about.",
     ],
     speakerUnseen: false,
+    sample:
+      "Một cô gái trẻ chia sẻ mẹo chăm sóc da mỗi ngày, nói thẳng với người xem. Mỗi video một mẹo, giọng thân thiện, kết bằng một lời rủ thử.",
   },
   {
     kind: "narrated",
@@ -109,6 +114,8 @@ const AVAILABLE = [
       "Lean on atmosphere, objects and the place that carry each beat of the story: the light, a texture, a thing left on a table, a door half open.",
     ],
     speakerUnseen: true,
+    sample:
+      "Giọng kể ấm, chậm rãi, kể những câu chuyện ngắn về một tiệm bánh nhỏ: mẻ bánh đầu ngày, vị khách quen, mùi bơ buổi sớm. Mỗi video một câu chuyện, kết bằng một câu đáng nhớ.",
   },
   {
     kind: "faceless",
@@ -136,6 +143,8 @@ const AVAILABLE = [
       "Lean on hands doing the thing step by step on a surface: each step the voice names is shown at its words, close enough to follow.",
     ],
     speakerUnseen: true,
+    sample:
+      "Video hướng dẫn pha cà phê tại nhà, chỉ thấy đôi tay và dụng cụ trên bàn bếp. Mỗi video một cách pha, lời hướng dẫn ngắn gọn, rõ từng bước.",
   },
 ] as const satisfies readonly AvailableFormatData[];
 
@@ -196,6 +205,15 @@ export function castNote(
   const { min, max } = format.cast;
   return characterCount >= min && characterCount <= max ? null : format.castHint;
 }
+
+export const guidanceForChosenFormat = (
+  guidance: string,
+  previous: FormatKind | null,
+  next: FormatKind | null,
+): string => {
+  const untouched = !guidance.trim() || guidance === availableFormat(previous)?.sample;
+  return untouched ? (availableFormat(next)?.sample ?? "") : guidance;
+};
 
 const sameCast = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id) => b.includes(id));

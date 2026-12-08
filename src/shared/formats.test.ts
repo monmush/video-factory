@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availableFormat, castForChosenFormat, castNote } from "./formats";
+import { availableFormat, castForChosenFormat, castNote, guidanceForChosenFormat } from "./formats";
 
 describe("castNote", () => {
   it("speaks only when the cast is outside the format's range", () => {
@@ -25,5 +25,24 @@ describe("castForChosenFormat", () => {
   it("keeps a cast the operator picked", () => {
     expect(castForChosenFormat(["own"], "dialogue", solo)).toEqual(["own"]);
     expect(castForChosenFormat([...skit, "own"], "dialogue", solo)).toEqual([...skit, "own"]);
+  });
+});
+
+describe("guidanceForChosenFormat", () => {
+  const skit = availableFormat("dialogue")?.sample ?? "";
+  const story = availableFormat("narrated")?.sample ?? "";
+
+  it("fills an empty box and swaps a sample the operator left as it was", () => {
+    expect(guidanceForChosenFormat("", null, "dialogue")).toBe(skit);
+    expect(guidanceForChosenFormat(skit, "dialogue", "narrated")).toBe(story);
+    expect(guidanceForChosenFormat(skit, "dialogue", null)).toBe("");
+  });
+
+  it("never replaces what the operator wrote", () => {
+    expect(guidanceForChosenFormat("Trà chiều", null, "dialogue")).toBe("Trà chiều");
+    expect(guidanceForChosenFormat(`${skit} Thêm mèo.`, "dialogue", "narrated")).toBe(
+      `${skit} Thêm mèo.`,
+    );
+    expect(guidanceForChosenFormat(story, "dialogue", "presenter")).toBe(story);
   });
 });

@@ -4,11 +4,13 @@ import {
   castNote,
   FORMATS,
   type FormatKind,
+  guidanceForChosenFormat,
 } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
 import type { SeriesModels } from "@shared/models";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { AssetDialog } from "@/components/asset-dialog";
 import { SeriesAssetFields } from "@/components/asset-picker";
 import { Composer } from "@/components/composer";
@@ -66,13 +68,22 @@ export function HomePage() {
     }
   };
 
+  const fillSample = (next: FormatKind | null) => {
+    const filled = guidanceForChosenFormat(guidance, format, next);
+    if (filled === guidance) return;
+    flushSync(() => setGuidance(filled));
+    if (filled) textareaRef.current?.select();
+  };
+
   const chooseFormat = (kind: FormatKind) => {
     if (format === kind) {
+      fillSample(null);
       setFormat(null);
       return;
     }
     setFormat(kind);
     textareaRef.current?.focus();
+    fillSample(kind);
     void castStarters(kind, format);
   };
 
