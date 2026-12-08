@@ -11,7 +11,6 @@ import { AssetsPage } from "./screens/assets";
 import { HomePage } from "./screens/home";
 import { NotFound } from "./screens/not-found";
 import { SeriesPage } from "./screens/series";
-import { SeriesNewPage } from "./screens/series-new";
 import {
   DownloadPage,
   ScriptsPage,
@@ -31,10 +30,12 @@ const seriesRoute = createRoute({
   component: SeriesPage,
 });
 
-const seriesNewRoute = createRoute({
+const retiredSeriesNewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/series/new",
-  component: SeriesNewPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/" });
+  },
 });
 
 const sessionRoute = createRoute({
@@ -103,7 +104,7 @@ const settingsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  seriesNewRoute,
+  retiredSeriesNewRoute,
   seriesRoute,
   sessionRoute.addChildren([
     sessionIndexRoute,

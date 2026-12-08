@@ -14,9 +14,8 @@ export function Breadcrumb() {
 
   let current: string | null = null;
   if (routeIds.includes("/settings")) current = "Cài đặt";
-  else if (routeIds.includes("/series/new")) current = "Series mới";
   else if (session) current = session.name;
-  else if (leaf?.routeId === "/") current = "Bắt đầu";
+  else if (leaf?.routeId === "/") current = "Trang chủ";
 
   const showParent = series && current;
 

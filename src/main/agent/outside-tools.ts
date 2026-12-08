@@ -4,6 +4,7 @@ import { nativeImage } from "electron";
 import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { formatCost } from "../../shared/credits";
+import { type FormatKind, guidanceWithFormat } from "../../shared/formats";
 import {
   type Asset,
   type AssetKind,
@@ -444,9 +445,13 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "create_series",
     description:
-      "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Trả về series như read_series, kèm việc còn lại.",
+      "Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): dialogue là tiểu phẩm đối thoại, hai hoặc ba nhân vật trò chuyện trong một tình huống ngắn; presenter là một nhân vật nói thẳng với người xem trước ống kính. Trả về series như read_series, kèm việc còn lại.",
     shape: {
       name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
+      format: z
+        .enum(["dialogue", "presenter"] as const satisfies readonly FormatKind[])
+        .optional()
+        .describe("Thể loại video; bỏ trống thì không theo thể loại nào"),
       direction: DIRECTION.optional(),
       product_mention: PRODUCT_MENTION_ARG.optional(),
       target_seconds: TARGET_SECONDS_ARG.optional(),
@@ -472,7 +477,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
             libraryItems(ws, refs ?? [], kind).map((a) => a.id);
           return {
             name: args.name ?? "",
-            guidance: "",
+            guidance: guidanceWithFormat(args.format, ""),
             characterIds: ids(args.characters, "character"),
             productIds: ids(args.products, "product"),
             environmentIds: ids(args.places, "environment"),
