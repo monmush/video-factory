@@ -33,7 +33,7 @@ export const FORMATS: readonly Format[] = [
     kind: "dialogue",
     status: "available",
     title: "Tiểu phẩm đối thoại",
-    description: "Hai hoặc ba nhân vật trò chuyện trong một tình huống ngắn.",
+    description: "Hai hoặc ba nhân vật trò chuyện với nhau.",
     recipe:
       "Thể loại: tiểu phẩm đối thoại. Hai hoặc ba nhân vật trò chuyện với nhau trong một tình huống đời thường. Mỗi video là một tình huống trọn vẹn, mở đầu gây tò mò và kết bằng một câu chốt.",
     cast: { min: 2, max: 3 },
