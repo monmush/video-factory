@@ -1,10 +1,11 @@
 import {
   availableFormat,
-  castForChosenFormat,
   castNote,
   FORMATS,
   type FormatKind,
+  formatStarters,
   guidanceForChosenFormat,
+  startersForChosenFormat,
 } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
 import type { SeriesModels } from "@shared/models";
@@ -56,13 +57,19 @@ export function HomePage() {
     }
   };
 
-  const castStarters = async (kind: FormatKind, previous: FormatKind | null) => {
-    const starterCast = availableFormat(kind)?.starterCast ?? [];
+  const fillStarters = async (next: FormatKind, previous: FormatKind | null) => {
     try {
       const present = await api.invoke("starters:add", { force: false });
       await refreshWorkspace();
-      const cast = starterCast.filter((id) => present.includes(id));
-      setCharacterIds((selected) => castForChosenFormat(selected, previous, cast));
+      const was = formatStarters(previous);
+      const will = formatStarters(next);
+      const kept = (ids: readonly string[]) => ids.filter((id) => present.includes(id));
+      setCharacterIds((selected) =>
+        startersForChosenFormat(selected, was.characterIds, kept(will.characterIds)),
+      );
+      setEnvironmentIds((selected) =>
+        startersForChosenFormat(selected, was.environmentIds, kept(will.environmentIds)),
+      );
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -84,7 +91,7 @@ export function HomePage() {
     setFormat(kind);
     textareaRef.current?.focus();
     fillSample(kind);
-    void castStarters(kind, format);
+    void fillStarters(kind, format);
   };
 
   const create = async () => {

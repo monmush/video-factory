@@ -29,6 +29,7 @@ import {
   type PictureKind,
   PLACE_CHANGES,
 } from "../../shared/picture-prompt";
+import type { StarterKind } from "../../shared/starters";
 import {
   cleanSpoken,
   DEFAULT_VOICE_MODEL,
@@ -45,7 +46,7 @@ import { afterAssetSaved, followVoices } from "../asset-saved";
 import { changeAsset, createAsset } from "../assets";
 import { assetDir } from "../media";
 import { makePicture } from "../picture-maker";
-import { addStarterCharacters } from "../starters";
+import { addStarters } from "../starters";
 import { getWorkspace } from "../store";
 import { makeTake } from "../voice-maker";
 import { assetArg, defineOutside, KIND_NAME, libraryLine, type OutsideTool } from "./outside-tools";
@@ -256,6 +257,13 @@ function handleOf(asked: string | undefined, name: string): string {
   return handle;
 }
 
+async function starterLines(kind: StarterKind, title: string): Promise<string> {
+  const ids = await addStarters({ force: true, kind });
+  const { assets } = await getWorkspace();
+  const lines = assets.filter((a) => a.kind === kind && ids.includes(a.id)).map(libraryLine);
+  return `${title} trong Thư viện, người dùng thấy ngay:\n${lines.join("\n")}`;
+}
+
 export const LIBRARY_TOOLS: readonly OutsideTool[] = [
   defineOutside({
     name: "create_library_item",
@@ -296,12 +304,16 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
       "Thêm ba nhân vật mẫu có sẵn trong M5 Studio (Linh, Khoa, cô Hạnh) vào Thư viện, mỗi nhân vật đã có ảnh và giọng. Miễn phí, không tạo gì mới; nhân vật mẫu đã có thì giữ nguyên. Dùng khi Thư viện chưa có nhân vật nào để bắt đầu series ngay.",
     shape: {},
     changes: "adds",
-    async run() {
-      const ids = await addStarterCharacters({ force: true });
-      const { assets } = await getWorkspace();
-      const lines = ids.flatMap((id) => assets.filter((a) => a.id === id)).map(libraryLine);
-      return `Nhân vật mẫu trong Thư viện, người dùng thấy ngay:\n${lines.join("\n")}`;
-    },
+    run: () => starterLines("character", "Nhân vật mẫu"),
+  }),
+
+  defineOutside({
+    name: "add_starter_places",
+    description:
+      "Thêm bốn bối cảnh mẫu có sẵn trong M5 Studio (Quán cà phê, Phòng khách, Bàn bếp, Studio màu) vào Thư viện, mỗi bối cảnh đã có ảnh. Miễn phí, không tạo gì mới; bối cảnh mẫu đã có thì giữ nguyên. Dùng khi Thư viện chưa có bối cảnh nào để dàn dựng ngay.",
+    shape: {},
+    changes: "adds",
+    run: () => starterLines("environment", "Bối cảnh mẫu"),
   }),
 
   defineOutside({

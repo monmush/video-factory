@@ -5,15 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AVAILABLE_FORMATS } from "../shared/formats";
 import type { Workspace } from "../shared/ipc";
 import { canBeRead } from "../shared/speech-reading";
-import {
-  presentStarterIds,
-  STARTER_CHARACTER_IDS,
-  startersAddThemselves,
-} from "../shared/starters";
+import { presentStarterIds, STARTER_IDS, startersAddThemselves } from "../shared/starters";
 import { pinnedVoiceChoice } from "../shared/voice-takes";
 import { importSetup } from "./setup-file";
 
-const BUNDLED = join(__dirname, "../../resources/starters/characters.vfsetup");
+const BUNDLED = join(__dirname, "../../resources/starters/starters.vfsetup");
 const folders: string[] = [];
 afterEach(async () => {
   await Promise.all(folders.splice(0).map((f) => rm(f, { recursive: true, force: true })));
@@ -21,32 +17,48 @@ afterEach(async () => {
 
 const emptyWorkspace = (): Workspace => ({ version: 1, series: [], sessions: [], assets: [] });
 
-describe("bundled starter characters", () => {
-  it("import into an empty library as three characters with a picture and a voice on disk", async () => {
+describe("bundled starters", () => {
+  it("import into an empty library as three characters with a voice and four places, each with a picture on disk", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "starters-"));
     folders.push(dataDir);
     const ws = emptyWorkspace();
     await importSetup({ file: BUNDLED, dataDir, ws });
 
-    expect(presentStarterIds(ws.assets)).toEqual(STARTER_CHARACTER_IDS);
+    expect(presentStarterIds(ws.assets, "character")).toEqual(STARTER_IDS.character);
+    expect(presentStarterIds(ws.assets, "environment")).toEqual(STARTER_IDS.environment);
+    expect(ws.assets).toHaveLength(7);
     expect(ws.series).toEqual([]);
     for (const asset of ws.assets) {
       expect(asset.images).toHaveLength(1);
       await access(join(dataDir, "assets", asset.id, asset.images[0]?.file ?? ""));
-      expect(asset.voiceSample).toBeTruthy();
-      await access(join(dataDir, "voices", asset.voiceSample ?? ""));
+      if (asset.kind === "character") {
+        expect(asset.voiceSample).toBeTruthy();
+        await access(join(dataDir, "voices", asset.voiceSample ?? ""));
+      }
     }
   });
 
-  it("hold every character a format pre-selects", async () => {
+  it("bring only the asked kind when a library button adds them", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "starters-"));
+    folders.push(dataDir);
+    const ws = emptyWorkspace();
+    await importSetup({ file: BUNDLED, dataDir, ws, onlyKind: "environment" });
+
+    expect(presentStarterIds(ws.assets, "environment")).toEqual(STARTER_IDS.environment);
+    expect(presentStarterIds(ws.assets, "character")).toEqual([]);
+  });
+
+  it("hold every character and place a format pre-selects", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "starters-"));
     folders.push(dataDir);
     const ws = emptyWorkspace();
     await importSetup({ file: BUNDLED, dataDir, ws });
-    const present = presentStarterIds(ws.assets);
+    const characters = presentStarterIds(ws.assets, "character");
+    const places = presentStarterIds(ws.assets, "environment");
     for (const format of AVAILABLE_FORMATS) {
       expect(format.starterCast.length).toBeGreaterThanOrEqual(format.cast.min);
-      expect(present).toEqual(expect.arrayContaining([...format.starterCast]));
+      expect(characters).toEqual(expect.arrayContaining([...format.starterCast]));
+      expect(places).toContain(format.starterPlace);
     }
   });
 

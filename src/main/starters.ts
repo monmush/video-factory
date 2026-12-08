@@ -1,17 +1,17 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
-import { presentStarterIds, startersAddThemselves } from "../shared/starters";
+import { presentStarterIds, type StarterKind, startersAddThemselves } from "../shared/starters";
 import { dataDir } from "./paths";
 import { readSettings, writeSettings } from "./settings";
 import { importSetup } from "./setup-file";
 import { getWorkspace, mutate } from "./store";
 
-const STARTERS_MISSING = "Không tìm thấy nhân vật mẫu trong ứng dụng. Hãy cài lại ứng dụng.";
+const STARTERS_MISSING = "Không tìm thấy mục mẫu trong ứng dụng. Hãy cài lại ứng dụng.";
 
-export function starterCharactersFile(): string {
+export function startersFile(): string {
   const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources");
-  return join(resources, "starters", "characters.vfsetup");
+  return join(resources, "starters", "starters.vfsetup");
 }
 
 const isThere = (path: string) =>
@@ -26,15 +26,22 @@ async function startersWanted(force: boolean): Promise<boolean> {
   return startersAddThemselves(characters, readSettings().starterCharactersAdded);
 }
 
-export async function addStarterCharacters({ force }: { force: boolean }): Promise<string[]> {
+export async function addStarters({
+  force,
+  kind,
+}: {
+  force: boolean;
+  kind?: StarterKind;
+}): Promise<string[]> {
   if (await startersWanted(force)) {
-    const file = starterCharactersFile();
+    const file = startersFile();
     if (await isThere(file)) {
-      await mutate((ws) => importSetup({ file, dataDir: dataDir(), ws }));
+      await mutate((ws) => importSetup({ file, dataDir: dataDir(), ws, onlyKind: kind }));
       await writeSettings({ starterCharactersAdded: true });
     } else if (force) {
       throw new Error(STARTERS_MISSING);
     }
   }
-  return presentStarterIds((await getWorkspace()).assets);
+  const { assets } = await getWorkspace();
+  return [...presentStarterIds(assets, "character"), ...presentStarterIds(assets, "environment")];
 }

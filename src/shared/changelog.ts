@@ -9,6 +9,7 @@ export const nextBuildChanges: string[] = [
   "Có sẵn ba nhân vật mẫu, kèm ảnh và giọng, để bắt đầu series ngay mà không phải tạo nhân vật.",
   "Thêm hai thể loại: Kể chuyện có giọng đọc và Video không lộ mặt.",
   "Chọn thể loại sẽ điền sẵn một mô tả mẫu để bạn sửa lại.",
+  "Có sẵn bốn bối cảnh mẫu để dùng ngay cho series mới.",
 ];
 
 const RELEASES: Release[] = [

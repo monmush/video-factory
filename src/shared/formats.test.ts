@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { availableFormat, castForChosenFormat, castNote, guidanceForChosenFormat } from "./formats";
+import {
+  availableFormat,
+  castNote,
+  formatStarters,
+  guidanceForChosenFormat,
+  startersForChosenFormat,
+} from "./formats";
 
 describe("castNote", () => {
   it("speaks only when the cast is outside the format's range", () => {
@@ -13,18 +19,43 @@ describe("castNote", () => {
   });
 });
 
-describe("castForChosenFormat", () => {
-  const skit = availableFormat("dialogue")?.starterCast ?? [];
-  const solo = availableFormat("presenter")?.starterCast ?? [];
+describe("startersForChosenFormat", () => {
+  const skit = formatStarters("dialogue");
+  const solo = formatStarters("presenter");
+  const free = formatStarters(null);
 
-  it("swaps the starter cast when the operator moves to another format", () => {
-    expect(castForChosenFormat(skit, "dialogue", solo)).toEqual(solo);
-    expect(castForChosenFormat([], null, skit)).toEqual(skit);
+  it("swaps the starter cast and place when the operator moves to another format", () => {
+    expect(
+      startersForChosenFormat(skit.characterIds, skit.characterIds, solo.characterIds),
+    ).toEqual(solo.characterIds);
+    expect(
+      startersForChosenFormat(skit.environmentIds, skit.environmentIds, solo.environmentIds),
+    ).toEqual(solo.environmentIds);
+    expect(startersForChosenFormat([], free.environmentIds, skit.environmentIds)).toEqual(
+      skit.environmentIds,
+    );
   });
 
-  it("keeps a cast the operator picked", () => {
-    expect(castForChosenFormat(["own"], "dialogue", solo)).toEqual(["own"]);
-    expect(castForChosenFormat([...skit, "own"], "dialogue", solo)).toEqual([...skit, "own"]);
+  it("clears untouched starters when the operator goes back to no format", () => {
+    expect(
+      startersForChosenFormat(skit.characterIds, skit.characterIds, free.characterIds),
+    ).toEqual([]);
+    expect(
+      startersForChosenFormat(skit.environmentIds, skit.environmentIds, free.environmentIds),
+    ).toEqual([]);
+  });
+
+  it("keeps a cast or place the operator picked", () => {
+    expect(startersForChosenFormat(["own"], skit.characterIds, solo.characterIds)).toEqual(["own"]);
+    expect(
+      startersForChosenFormat([...skit.characterIds, "own"], skit.characterIds, solo.characterIds),
+    ).toEqual([...skit.characterIds, "own"]);
+    expect(startersForChosenFormat(["own"], free.environmentIds, skit.environmentIds)).toEqual([
+      "own",
+    ]);
+    expect(startersForChosenFormat(["own"], skit.environmentIds, free.environmentIds)).toEqual([
+      "own",
+    ]);
   });
 });
 

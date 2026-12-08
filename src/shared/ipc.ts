@@ -8,6 +8,7 @@ import type { PictureModelId, PictureShape } from "./picture-models";
 import type { PictureChange, PictureKind } from "./picture-prompt";
 import type { ProductMix } from "./product-mix";
 import type { GuideEdit, SeriesGuide } from "./series-guide";
+import type { StarterKind } from "./starters";
 import type { UsageData } from "./usage-stats";
 import type { FixChange } from "./video-fix";
 import type { StepAverages, VideoJob } from "./video-job";
@@ -560,7 +561,10 @@ export interface IpcContract {
   "agent:start-spending-over": { args: []; result: AgentSpending };
   "setup:export": { args: []; result: { file: string } };
   "setup:import": { args: []; result: ImportOutcome | null };
-  "starters:add": { args: [input: { force: boolean }]; result: string[] };
+  "starters:add": {
+    args: [input: { force: boolean; kind?: StarterKind }];
+    result: string[];
+  };
   "data-copy:size": { args: []; result: { files: number; bytes: number } };
   "data-copy:export": { args: []; result: { file: string } };
   "app:activity-export": { args: []; result: { file: string } };

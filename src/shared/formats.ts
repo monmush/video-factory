@@ -1,4 +1,11 @@
-import { STARTER_CO_HANH, STARTER_KHOA, STARTER_LINH } from "./starters";
+import {
+  STARTER_BAN_BEP,
+  STARTER_CO_HANH,
+  STARTER_KHOA,
+  STARTER_LINH,
+  STARTER_PHONG_KHACH,
+  STARTER_QUAN_CA_PHE,
+} from "./starters";
 
 export type FormatKind =
   | "dialogue"
@@ -20,6 +27,7 @@ interface AvailableFormatData extends FormatBase {
   status: "available";
   cast: { min: number; max: number };
   starterCast: readonly string[];
+  starterPlace: string;
   castHint: string;
   placeholder: string;
   targetSec: number;
@@ -43,6 +51,7 @@ const AVAILABLE = [
     description: "Hai hoặc ba nhân vật trò chuyện với nhau.",
     cast: { min: 2, max: 3 },
     starterCast: [STARTER_LINH, STARTER_KHOA],
+    starterPlace: STARTER_QUAN_CA_PHE,
     castHint: "Tiểu phẩm cần 2 hoặc 3 nhân vật.",
     placeholder:
       "Tiểu phẩm nói về điều gì: ai trò chuyện với ai, ở đâu, giọng điệu, cách nhắc đến sản phẩm…",
@@ -67,6 +76,7 @@ const AVAILABLE = [
     description: "Một nhân vật nói thẳng với người xem.",
     cast: { min: 1, max: 1 },
     starterCast: [STARTER_LINH],
+    starterPlace: STARTER_PHONG_KHACH,
     castHint: "Thể loại này cần đúng 1 nhân vật.",
     placeholder: "Nhân vật nói về điều gì: chủ đề, giọng điệu, cách nhắc đến sản phẩm…",
     targetSec: 30,
@@ -94,6 +104,7 @@ const AVAILABLE = [
     description: "Giọng đọc dẫn chuyện trên các cảnh minh họa.",
     cast: { min: 1, max: 1 },
     starterCast: [STARTER_CO_HANH],
+    starterPlace: STARTER_QUAN_CA_PHE,
     castHint: "Thể loại này cần đúng 1 người kể.",
     placeholder:
       "Câu chuyện kể về điều gì: người kể là ai, chuyện ở đâu, giọng kể, cách nhắc đến sản phẩm…",
@@ -124,6 +135,7 @@ const AVAILABLE = [
     description: "Chia sẻ kiến thức, mẹo vặt mà không cần lên hình.",
     cast: { min: 1, max: 1 },
     starterCast: [STARTER_LINH],
+    starterPlace: STARTER_BAN_BEP,
     castHint: "Thể loại này cần đúng 1 giọng nói.",
     placeholder: "Video chỉ cách làm gì: làm bằng gì, ở đâu, giọng nói, cách nhắc đến sản phẩm…",
     targetSec: 30,
@@ -215,15 +227,24 @@ export const guidanceForChosenFormat = (
   return untouched ? (availableFormat(next)?.sample ?? "") : guidance;
 };
 
-const sameCast = (a: readonly string[], b: readonly string[]): boolean =>
+const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id) => b.includes(id));
 
-export const castForChosenFormat = (
+export const formatStarters = (
+  kind: FormatKind | null,
+): { characterIds: readonly string[]; environmentIds: readonly string[] } => {
+  const format = availableFormat(kind);
+  return {
+    characterIds: format?.starterCast ?? [],
+    environmentIds: format ? [format.starterPlace] : [],
+  };
+};
+
+export const startersForChosenFormat = (
   selected: readonly string[],
-  previous: FormatKind | null,
-  starters: readonly string[],
+  previousStarters: readonly string[],
+  nextStarters: readonly string[],
 ): string[] => {
-  const untouched =
-    selected.length === 0 || sameCast(selected, availableFormat(previous)?.starterCast ?? []);
-  return untouched ? [...starters] : [...selected];
+  const untouched = selected.length === 0 || sameSet(selected, previousStarters);
+  return untouched ? [...nextStarters] : [...selected];
 };

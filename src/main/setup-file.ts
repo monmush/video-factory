@@ -1,6 +1,6 @@
 import { access, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Workspace } from "../shared/ipc";
+import type { AssetKind, Workspace } from "../shared/ipc";
 import { isSafeSegment } from "../shared/safe-segment";
 import {
   buildShare,
@@ -157,16 +157,20 @@ async function extractAdded(zip: StoredZip, dataDir: string, added: Added) {
   }
 }
 
+const ofKind = (share: ShareFile, kind: AssetKind | undefined): ShareFile =>
+  kind ? { ...share, assets: share.assets.filter((asset) => asset.kind === kind) } : share;
+
 export async function importSetup(input: {
   file: string;
   dataDir: string;
   ws: Workspace;
+  onlyKind?: AssetKind;
 }): Promise<SetupImport> {
   const zip = await openStoredZip(input.file).catch((error) => {
     throw error instanceof InvalidZipError ? error : new Error(INVALID_SHARE_MESSAGE);
   });
   try {
-    const merge = mergeShare(input.ws, await readShare(zip));
+    const merge = mergeShare(input.ws, ofKind(await readShare(zip), input.onlyKind));
     await extractAdded(zip, input.dataDir, {
       assetIds: new Set(merge.addedAssetIds),
       seriesIds: new Set(merge.addedSeriesIds),
