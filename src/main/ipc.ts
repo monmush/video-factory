@@ -84,6 +84,7 @@ import { saveNewSeries, saveSeriesChange, startSession } from "./series-actions"
 import { draftGuide } from "./series-guide";
 import { readSettings, writeSettings } from "./settings";
 import { exportSetup, importSetup, SETUP_EXTENSION } from "./setup-file";
+import { addStarterCharacters } from "./starters";
 import { storageUsage } from "./storage";
 import {
   answerSeriesQuestion,
@@ -203,6 +204,7 @@ export function registerIpc() {
     await openDataCopyAsProfile({ file, manifest, onProgress: progressSender("open") });
     return { kind: "data-copy" as const };
   });
+  handle("starters:add", ({ force }) => addStarterCharacters({ force: force === true }));
   handle("data-copy:size", () => dataCopySize(dataDir()));
   handle("data-copy:export", async () => {
     if (video.isMakingVideo())

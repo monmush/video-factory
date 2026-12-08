@@ -45,9 +45,10 @@ import { afterAssetSaved, followVoices } from "../asset-saved";
 import { changeAsset, createAsset } from "../assets";
 import { assetDir } from "../media";
 import { makePicture } from "../picture-maker";
+import { addStarterCharacters } from "../starters";
 import { getWorkspace } from "../store";
 import { makeTake } from "../voice-maker";
-import { assetArg, defineOutside, KIND_NAME, type OutsideTool } from "./outside-tools";
+import { assetArg, defineOutside, KIND_NAME, libraryLine, type OutsideTool } from "./outside-tools";
 import { assertPlanHolds } from "./quotes";
 
 const ANGLES: readonly CoreAngle[] = ["closeup", "three-quarter", "full-body"];
@@ -286,6 +287,20 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
           ? "Chưa có ảnh và giọng mẫu: make_library_picture, make_voice."
           : "Chưa có ảnh: make_library_picture.";
       return `Đã tạo ${KIND_NAME[kind]} ${itemLine(asset)}. Người dùng thấy ngay trong Thư viện. ${next}${asset.voice ? `\nGiọng: ${asset.voice}` : ""}`;
+    },
+  }),
+
+  defineOutside({
+    name: "add_starter_characters",
+    description:
+      "Thêm ba nhân vật mẫu có sẵn trong M5 Studio (Linh, Khoa, cô Hạnh) vào Thư viện, mỗi nhân vật đã có ảnh và giọng. Miễn phí, không tạo gì mới; nhân vật mẫu đã có thì giữ nguyên. Dùng khi Thư viện chưa có nhân vật nào để bắt đầu series ngay.",
+    shape: {},
+    changes: "adds",
+    async run() {
+      const ids = await addStarterCharacters({ force: true });
+      const { assets } = await getWorkspace();
+      const lines = ids.flatMap((id) => assets.filter((a) => a.id === id)).map(libraryLine);
+      return `Nhân vật mẫu trong Thư viện, người dùng thấy ngay:\n${lines.join("\n")}`;
     },
   }),
 

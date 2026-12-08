@@ -1,3 +1,5 @@
+import { STARTER_KHOA, STARTER_LINH } from "./starters";
+
 export type FormatKind =
   | "dialogue"
   | "presenter"
@@ -17,6 +19,7 @@ interface FormatBase {
 interface AvailableFormatData extends FormatBase {
   status: "available";
   cast: { min: number; max: number };
+  starterCast: readonly string[];
   castHint: string;
   placeholder: string;
   targetSec: number;
@@ -37,6 +40,7 @@ const AVAILABLE = [
     title: "Tiểu phẩm đối thoại",
     description: "Hai hoặc ba nhân vật trò chuyện với nhau.",
     cast: { min: 2, max: 3 },
+    starterCast: [STARTER_LINH, STARTER_KHOA],
     castHint: "Tiểu phẩm cần 2 hoặc 3 nhân vật.",
     placeholder:
       "Tiểu phẩm nói về điều gì: ai trò chuyện với ai, ở đâu, giọng điệu, cách nhắc đến sản phẩm…",
@@ -57,6 +61,7 @@ const AVAILABLE = [
     title: "Một nhân vật trước ống kính",
     description: "Một nhân vật nói thẳng với người xem.",
     cast: { min: 1, max: 1 },
+    starterCast: [STARTER_LINH],
     castHint: "Thể loại này cần đúng 1 nhân vật.",
     placeholder: "Nhân vật nói về điều gì: chủ đề, giọng điệu, cách nhắc đến sản phẩm…",
     targetSec: 30,

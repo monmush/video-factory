@@ -560,6 +560,7 @@ export interface IpcContract {
   "agent:start-spending-over": { args: []; result: AgentSpending };
   "setup:export": { args: []; result: { file: string } };
   "setup:import": { args: []; result: ImportOutcome | null };
+  "starters:add": { args: [input: { force: boolean }]; result: string[] };
   "data-copy:size": { args: []; result: { files: number; bytes: number } };
   "data-copy:export": { args: []; result: { file: string } };
   "app:activity-export": { args: []; result: { file: string } };
@@ -821,6 +822,7 @@ export const IPC_CHANNELS = [
   "agent:start-spending-over",
   "setup:export",
   "setup:import",
+  "starters:add",
   "data-copy:size",
   "data-copy:export",
   "app:activity-export",

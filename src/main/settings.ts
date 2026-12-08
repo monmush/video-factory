@@ -13,6 +13,7 @@ interface Settings {
   onboarded: boolean;
   saveFolder: string | null;
   agentDailyLimitUsd: number;
+  starterCharactersAdded: boolean;
 }
 
 const FILE = "settings.json";
@@ -27,6 +28,7 @@ const defaultSettings = (): Settings => ({
   onboarded: false,
   saveFolder: null,
   agentDailyLimitUsd: DEFAULT_DAILY_LIMIT_USD,
+  starterCharactersAdded: false,
 });
 
 function storedSettings(): Settings {

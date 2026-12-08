@@ -48,6 +48,18 @@ export function HomePage() {
     }
   };
 
+  const castStarters = async (kind: FormatKind) => {
+    const starterCast = availableFormat(kind)?.starterCast ?? [];
+    try {
+      const present = await api.invoke("starters:add", { force: false });
+      await refreshWorkspace();
+      const cast = starterCast.filter((id) => present.includes(id));
+      setCharacterIds((selected) => (selected.length === 0 ? cast : selected));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
   const chooseFormat = (kind: FormatKind) => {
     if (format === kind) {
       setFormat(null);
@@ -55,6 +67,7 @@ export function HomePage() {
     }
     setFormat(kind);
     textareaRef.current?.focus();
+    void castStarters(kind);
   };
 
   const create = async () => {

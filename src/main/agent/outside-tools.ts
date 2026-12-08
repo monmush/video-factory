@@ -161,6 +161,9 @@ const shortLine = (text: string) =>
 
 const assetLine = (a: Asset) => `- ${a.name} (@${a.handle}, id ${a.id})`;
 
+export const libraryLine = (a: Asset) =>
+  `${assetLine(a)} [${KIND_NAME[a.kind]}, ${a.images.length} ảnh]${a.voice ? ` Giọng: ${a.voice}` : ""}`;
+
 const SLOT_TEXT = z.string().max(GUIDE_LINE_MAX);
 
 const DIRECTION = z
@@ -592,12 +595,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       const ws = await getWorkspace();
       const assets = ws.assets.filter((a) => !kind || a.kind === KIND_ARG[kind]);
       if (!assets.length) return "Thư viện chưa có gì.";
-      return assets
-        .map(
-          (a) =>
-            `${assetLine(a)} [${KIND_NAME[a.kind]}, ${a.images.length} ảnh]${a.voice ? ` Giọng: ${a.voice}` : ""}`,
-        )
-        .join("\n");
+      return assets.map(libraryLine).join("\n");
     },
   }),
 

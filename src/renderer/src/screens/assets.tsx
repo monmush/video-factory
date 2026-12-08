@@ -1,6 +1,7 @@
 import { type Asset, type AssetInput, type AssetKind, mediaUrl } from "@shared/ipc";
+import { allStartersPresent } from "@shared/starters";
 import { useParams } from "@tanstack/react-router";
-import { ImagePlus, Plus } from "lucide-react";
+import { ImagePlus, Plus, UserRoundPlus } from "lucide-react";
 import { type DragEvent, useState } from "react";
 import { AssetDialog } from "@/components/asset-dialog";
 import { Page, Placeholder } from "@/components/page";
@@ -10,11 +11,13 @@ import { api } from "@/lib/api";
 import { findCategory } from "@/lib/asset-categories";
 import { ASSET_KINDS, CATEGORY_KIND } from "@/lib/asset-kinds";
 import { errorMessage } from "@/lib/errors";
+import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
 import { NotFound } from "./not-found";
 
 const CARD = "x-hyan/asset";
+const ADD_STARTERS = "Thêm nhân vật mẫu";
 
 export const withContains = (asset: Asset, contains: string[]): AssetInput => ({
   kind: asset.kind,
@@ -38,6 +41,8 @@ export function AssetsPage() {
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const starters = useAction();
+  const [addingStarters, setAddingStarters] = useState(false);
 
   if (category && !found) return <NotFound />;
 
@@ -46,6 +51,16 @@ export function AssetsPage() {
   const assets = kind ? workspace.assets.filter((a) => a.kind === kind) : workspace.assets;
   const copy = kind ? ASSET_KINDS[kind] : null;
   const isProducts = kind === "product";
+  const offerStarters = kind === "character" && !allStartersPresent(workspace.assets);
+
+  const addStarters = async () => {
+    setAddingStarters(true);
+    await starters.run(async () => {
+      await api.invoke("starters:add", { force: true });
+      await refreshWorkspace();
+    });
+    setAddingStarters(false);
+  };
 
   const groupInto = async (childId: string, targetId: string) => {
     const child = workspace.assets.find((a) => a.id === childId);
@@ -88,6 +103,12 @@ export function AssetsPage() {
             Nhập nhiều ảnh
           </Button>
         )}
+        {offerStarters && assets.length > 0 && (
+          <Button variant="outline" disabled={addingStarters} onClick={() => void addStarters()}>
+            <UserRoundPlus />
+            {ADD_STARTERS}
+          </Button>
+        )}
         {copy && assets.length > 0 && (
           <Button onClick={() => setCreating(true)}>
             <Plus />
@@ -95,6 +116,10 @@ export function AssetsPage() {
           </Button>
         )}
       </div>
+
+      {starters.error && (
+        <p className="-mt-4 mb-5 text-xs text-destructive-foreground">{starters.error}</p>
+      )}
 
       {isProducts && assets.length > 1 && (
         <p className="-mt-4 mb-5 text-xs text-muted-foreground">
@@ -110,6 +135,8 @@ export function AssetsPage() {
             kind={kind}
             onCreate={() => setCreating(true)}
             onImport={isProducts ? () => setImporting(true) : undefined}
+            onAddStarters={offerStarters ? () => void addStarters() : undefined}
+            addingStarters={addingStarters}
           />
         ) : (
           <Placeholder title="Chưa có tài nguyên" />
@@ -229,10 +256,14 @@ function EmptyKind({
   kind,
   onCreate,
   onImport,
+  onAddStarters,
+  addingStarters,
 }: {
   kind: AssetKind;
   onCreate: () => void;
   onImport?: () => void;
+  onAddStarters?: () => void;
+  addingStarters: boolean;
 }) {
   const copy = ASSET_KINDS[kind];
   const Icon = copy.icon;
@@ -254,6 +285,12 @@ function EmptyKind({
           <Plus />
           {copy.create}
         </Button>
+        {onAddStarters && (
+          <Button variant="outline" disabled={addingStarters} onClick={onAddStarters}>
+            <UserRoundPlus />
+            {ADD_STARTERS}
+          </Button>
+        )}
       </div>
     </div>
   );
