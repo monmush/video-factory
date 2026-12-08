@@ -44,6 +44,11 @@ export function readSettings(): Settings {
   return paidTextIsOffered() ? stored : { ...stored, textProvider: "claude-code" };
 }
 
-export async function writeSettings(patch: Partial<Settings>): Promise<void> {
-  await writeJsonAtomic(dataFile(FILE), { ...storedSettings(), ...patch });
+let writes: Promise<void> = Promise.resolve();
+
+export function writeSettings(patch: Partial<Settings>): Promise<void> {
+  const write = () => writeJsonAtomic(dataFile(FILE), { ...storedSettings(), ...patch });
+  const next = writes.then(write, write);
+  writes = next.catch(() => undefined);
+  return next;
 }
