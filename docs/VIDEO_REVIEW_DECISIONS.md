@@ -16,13 +16,14 @@ Content staff spending company money, not directors, judged on accepted videos p
 | An action or object is not shown; wrong kind of shot at a moment | One new still, moved locally | About $0.12 |
 | A character looks wrong everywhere (direction, outfit) | Their still and all their speaking shots | About half the video |
 | Voice wrong (pronunciation, tone) | Voice and every shot; stills stay | Nearly full |
-| Words wrong | A new script version ([scripts to videos](VIDEO_COMMIT_DECISIONS.md)) | Full |
+| Words of a line wrong on a finished video (same speaker, same place) | The speech clip of that line, in place ([below](#changing-the-words-of-a-finished-video--agreed-with-the-owner-and-built-8-december-2026)) | About one clip |
+| Lines added, removed, moved or given to another speaker | A new script version ([scripts to videos](VIDEO_COMMIT_DECISIONS.md)) | Full |
 
 The operator never classifies the problem. The chat does, and code computes the price.
 
 ### Rules
 
-1. **Picture fixes happen in place.** One script stays one card with one video. Only a change to the words makes a new version. This narrows the 12 November rule "a new version reuses nothing": that rule existed because a re-voiced line sounds different, which does not apply when the voice is unchanged.
+1. **Picture fixes happen in place.** One script stays one card with one video. Since 8 December 2026 a change to the words of existing lines of a finished video also happens in place (below); adding, removing or moving lines, or another speaker, still makes a new version. This narrows the 12 November rule "a new version reuses nothing": that rule existed because a re-voiced line sounds different, which does not apply when the voice is unchanged.
 2. **The old video stays until the new one is ready**, playable on the card while the fix runs.
 3. **"Bản trước"** swaps the video with the cut before the last fix, free, and "Bản sau" swaps back. A stopped or failed fix can be abandoned the same way. Nothing is deleted; one earlier cut is kept.
 4. **Two ways in.** Click a shot on a finished video: "Giữ để làm lại" with its price (no words needed), or "Nhắc trong chat" (puts "Cảnh N: " in the composer). On the card, "Sửa video" references the whole video and opens the chat (13 Nov: renamed from "Nhắc trong chat" so the label names the outcome; while a video is still being made it stays "Nhắc trong chat"). Hovering a pickable shot shows "Làm lại", so the click is discoverable.
@@ -44,11 +45,27 @@ The operator never classifies the problem. The chat does, and code computes the 
 
 ### Not possible yet (the chat says so)
 
-Changing the words of a line once speech exists (refused with "Chưa sửa được phần lời nói của video"); the chat edits the script instead, which makes a new video.
+Re-planning a line once speech exists (refused with "Chưa sửa được phần lời nói của video"). Changing its words is possible on a finished video since 8 December 2026 (next section).
 
 Since 4 December 2026 a speaking clip can be made again without changing its words (fixture mode only so far). Redoing a speaking shot remakes its line on the chosen speaking model; redoing a character's still remakes every line spoken on it. Only those clips are paid. The other lines are not asked again: their raw clips are gone from a finished video ([disk space](STORAGE_DECISIONS.md)), so the new dialogue file is joined from the previous dialogue file and the new clip (`dialogueBefore` and `withSpeechRemade` in `src/shared/video-fix.ts`, `dialogueCuts` in `src/shared/speech.ts`). Every later shot and subtitle moves for free, and "Bản trước" goes back. A video whose saved speech positions do not add up to its dialogue file is refused ("Lời nói của bản này dựng theo cách cũ nên chưa làm lại được").
 
 Characters walking or standing up; detail shots with real motion (they are a still with a slow push-in); two people speaking in one shot; correcting a subtitle on its own (subtitles are timed from the voice's own text); music.
+
+### Changing the words of a finished video — agreed with the owner and built, 8 December 2026
+
+Built and checked in fixture mode only; not yet used by an operator. One paid proof of 7 December (one clip re-spoken with new words, owner listened 8 December) showed the fix can work; it did not show why the old words were misread.
+
+**One video has one set of words.** The voice, the subtitles, Kịch bản and Dàn dựng always show the words of the video in use. Changing the words of existing lines of a finished video is a fix in place, like "Làm lại": same script, same number, no "bản 2".
+
+- **Where.** The redo bar of a scene has a field with the whole line (not only the scene's part). Unchanged words give the plain redo. Typing saves a draft on the video (free; it changes nothing else and survives leaving the screen). Emptying the field or typing the current words removes it. A draft is kept only while the line still reads what it was written against (`wordDrafts`, `src/shared/line-words.ts`).
+- **Several lines.** One hold remakes every line with a waiting draft; the price is the sum; the scenes made again are marked "Làm lại" and listed on the bar.
+- **The hold.** In one write the current video becomes "Bản trước" (its cut now keeps the lines), the new words go on the video, the drafts are cleared and the request is marked. Then the script takes the video's words (`followVideoWords` in `src/main/board.ts`, also after "Bản trước"/"Bản sau" and on start), without a new version, a restage or an outdated mark.
+- **What is made again** (`change_words` in `src/shared/video-fix.ts`). The new words are shared out over the line's scenes: unchanged words stay with their scene, changed words go to the scene they were in, words added exactly between two scenes go to the scene before, and the result must split after punctuation as any plan (`splitLineWords`). Only speech clips whose words changed are remade, on the same picture, voice and model pick unless another model is picked in the bar; their length is asked from the new words, never from the old clip. A note saved on the scene by an earlier redo is not carried over. A line read by a voice model remakes only the reading; a model whose voice is replaced remakes the clip and the replacement, both priced.
+- **Silent scenes inside the line.** No clip is sped up or slowed down. A silent provider clip keeps its clip and is placed again for free while its estimated new place fits; if not, it is made again inside the price. If it turns out shorter only after the new speech arrives, it holds its last frame and the scene gets the note "Lời mới dài hơn cảnh này nên cảnh dừng hình ở cuối, hãy xem lại cảnh này". The price on the hold is the most that is spent.
+- **Refused.** Unknown or empty line, unchanged words, a line without speech, words no model can say in one clip, words that cannot be split where the scenes change, a video not finished (including the "Xem cảnh chính" pause, which keeps today's behaviour), packed or made the old way.
+- **Kịch bản and Dàn dựng never spend.** In Kịch bản the editor of a line of a finished video says "Đã có video"; Enter is "Sửa trên video" (keeps the draft and opens the scene on the Video step with the bar open), the quieter "Lưu thành bản mới" is the earlier behaviour. A line with a waiting draft shows "Chờ làm lại", which opens the scene. In Dàn dựng the words of a scene open the same editor with the whole line.
+- **Chat and outside agents.** `change_words` is one of the fix changes of `propose_video_fix` (card "Đổi lời câu N", "Làm lại cảnh …") and `fix_video` (quoted, started only with the quote, within the daily limit). `draft_line_words` saves a draft exactly as the bar does and answers with the scenes and the estimate; `read_video` lists waiting drafts.
+- **Costs and recovery** are those of any fix: the new clip is a charge on the same video, the replaced clip counts under "Làm lại", download marks are cleared, and the request marks, attach after restart, one automatic retry, stop and free local retry all apply.
 
 ### Open
 
