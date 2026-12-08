@@ -1060,6 +1060,26 @@ export function withShotTimes(job: VideoJob, inputs: ShotInput[]): VideoJob {
   };
 }
 
+const CLIP_SLACK_SEC = 0.05;
+
+const lengthOf = (s: Pick<JobShot, "start" | "end">) =>
+  s.start === undefined || s.end === undefined ? undefined : s.end - s.start;
+
+function heldAtItsEnd(before: JobShot, after: JobShot, at: string): JobShot {
+  const was = lengthOf(before);
+  const now = lengthOf(after);
+  const outgrown =
+    before.state === "done" &&
+    madeByProvider(before) &&
+    before.clipSec !== undefined &&
+    was !== undefined &&
+    now !== undefined &&
+    now > was + CLIP_SLACK_SEC &&
+    now > before.clipSec + CLIP_SLACK_SEC &&
+    !before.mishaps?.some((m) => m.kind === "held");
+  return outgrown ? withMishaps(after, ["held"], at, after.model) : after;
+}
+
 export function placedOnTimeline(job: VideoJob, speech: SpeechTimeline, at: string): VideoJob {
   const planned = job.shots.map((s) => ({ line: s.lineIndex, text: s.text, hold: s.hold }));
   const spoken = shotTimes(planned, job.lineSpans ?? [], job.dialogueSec ?? 0, speech.timing);
@@ -1070,7 +1090,9 @@ export function placedOnTimeline(job: VideoJob, speech: SpeechTimeline, at: stri
     const words = spoken[i] as { start: number; end: number };
     return piece ? { ...time, cutFrom: cutFrom(piece, words.start) } : time;
   });
-  return { ...withJobSounds(withShotTimes(job, inputs)), phaseStartedAt: at };
+  const timed = withShotTimes(job, inputs);
+  const shots = timed.shots.map((s, i) => heldAtItsEnd(job.shots[i] as JobShot, s, at));
+  return { ...withJobSounds({ ...timed, shots }), phaseStartedAt: at };
 }
 
 export function withDialogue(

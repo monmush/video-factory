@@ -4,9 +4,10 @@ import { shotEstimateUsd } from "./cost/estimate";
 import { finished, NOW } from "./job.fixture";
 import { waitingDrafts, withWordDraft } from "./line-words";
 import { segmentEstimateUsd, segmentPrompt } from "./model-requests";
+import { sceneNotes } from "./scene-notes";
 import { heardOf, type JobSegment, speechTimeline } from "./speech";
 import { applyFix, FixError, fixPriceUsd, fixScenes, restorePrevious } from "./video-fix";
-import type { VideoJob } from "./video-job";
+import { type JobShot, placedOnTimeline, type VideoJob } from "./video-job";
 import { videoModel } from "./video-models";
 
 const LATER = "2026-11-25T11:00:00.000Z";
@@ -179,4 +180,31 @@ it("needs a model that can say the new words in one clip", () => {
   const job = done();
   const long = Array.from({ length: 60 }, () => "nói mãi").join(" ");
   expect(() => applyFix(job, [words(0, `${long}.`)], NOW)).toThrow("dài quá");
+});
+
+describe("a kept silent clip that turns out shorter than its new place", () => {
+  const replaced = (job: VideoJob, clipSec: number): VideoJob => ({
+    ...job,
+    shots: job.shots.map((s) =>
+      s.index === MOVING_WIDE ? { ...s, start: 2, end: 2.5, clipSec } : s,
+    ),
+  });
+  const timeline = (job: VideoJob) =>
+    speechTimeline(heardOf(job.segments ?? []) ?? [], job.lines.length);
+
+  it("holds its last frame and asks the operator to look at the scene", () => {
+    const job = replaced(done(), 0.5);
+    const placed = placedOnTimeline(job, timeline(job), LATER);
+    const wide = placed.shots[MOVING_WIDE] as JobShot;
+    expect(wide.mishaps?.map((m) => m.kind)).toEqual(["held"]);
+    expect(sceneNotes(placed, wide).join(" ")).toContain("xem lại cảnh này");
+    const again = placedOnTimeline(replaced(placed, 0.5), timeline(placed), LATER);
+    expect(again.shots[MOVING_WIDE]?.mishaps).toHaveLength(1);
+  });
+
+  it("says nothing while the clip still fills its place", () => {
+    const job = replaced(done(), 30);
+    const placed = placedOnTimeline(job, timeline(job), LATER);
+    expect(placed.shots[MOVING_WIDE]?.mishaps ?? []).toEqual([]);
+  });
 });

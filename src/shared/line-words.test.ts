@@ -7,6 +7,7 @@ import {
   waitingDrafts,
   withWordDraft,
 } from "./line-words";
+import type { VideoJob } from "./video-job";
 
 const TWO_SCENES = ["Ừ cháu ngồi đây,", "uống chén trà đã cháu."];
 
@@ -53,7 +54,9 @@ const lines = (...texts: string[]): ScriptLine[] =>
 
 describe("words typed for a line wait on the video until they are used", () => {
   it("keeps a draft, and drops it when emptied or typed back to the current words", () => {
-    const job = { lines: lines("Một hai ba.", "Bốn năm sáu.") };
+    const job: Pick<VideoJob, "lines" | "wordDrafts"> = {
+      lines: lines("Một hai ba.", "Bốn năm sáu."),
+    };
     const drafted = withWordDraft(job, 1, " Bốn  năm bảy. ");
     expect(waitingDrafts(drafted)).toEqual([
       { line: 1, text: "Bốn năm bảy.", against: "Bốn năm sáu." },
