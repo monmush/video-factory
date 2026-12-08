@@ -2,7 +2,16 @@ import { PACKED_NO_FIX } from "./archive";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import { swapEstimateUsd, swapsTheVoice } from "./cost/swap-cost";
 import { withoutCutMarks } from "./download";
-import { segmentEstimateUsd } from "./model-requests";
+import {
+  cleanWords,
+  splitLineWords,
+  waitingDrafts,
+  withoutStaleDrafts,
+  withWordDraft,
+} from "./line-words";
+import { plannedShotSec } from "./live-plan";
+import { TOO_LONG_TO_SAY } from "./mishaps";
+import { segmentEstimateUsd, segmentModelOf } from "./model-requests";
 import { isModel, type ModelKind } from "./models";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
 import {
@@ -25,8 +34,10 @@ import {
   type JobCut,
   type JobFrame,
   type JobShot,
+  jobPace,
   madeByProvider,
   retryShot,
+  segmentAnchor,
   type VideoJob,
   withNote,
   withPick,
@@ -38,7 +49,8 @@ export type FixChange =
   | { op: "redo_shot"; shot: number; visual?: string; note?: string; model?: string }
   | { op: "redo_still"; frame: string; note?: string; model?: string }
   | { op: "redo_voice"; shot: number }
-  | { op: "replace_line"; line: number; shots: PlannedShot[] };
+  | { op: "replace_line"; line: number; shots: PlannedShot[] }
+  | { op: "change_words"; line: number; text: string; note?: string; model?: string };
 
 export const canFix = (job: VideoJob) =>
   !job.dubbed &&
@@ -132,6 +144,11 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
   if (!changes.length) throw new FixError("Không có gì để sửa");
   if (changes.some((c) => !FIX_OPS.includes(c.op))) throw new FixError(SPEECH_FIXED);
   if (changes.some((c) => speechFixRefused(job, c))) throw new FixError(SPEECH_FIXED);
+  if (changes.some((c) => c.op === "change_words") && !wordsChangeable(job)) {
+    throw new FixError(WORDS_ONLY_ON_A_FINISHED_VIDEO);
+  }
+  const lines = changes.flatMap((c) => (c.op === "change_words" ? [c.line] : []));
+  if (new Set(lines).size !== lines.length) throw new FixError(ONE_CHANGE_PER_LINE);
   let next: VideoJob = {
     ...withoutCutState(job),
     rev: (job.rev ?? 0) + 1,
@@ -142,7 +159,7 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
   for (const change of changes) next = applyChange(next, change);
   next = withSpeechRemade(job, withSpeech(next));
   return {
-    ...next,
+    ...withoutStaleDrafts(next),
     status: "waiting",
     queuedAt: now,
     updatedAt: now,
@@ -154,7 +171,19 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
 
 const SPEECH_FIXED = "Chưa sửa được phần lời nói của video";
 
-const FIX_OPS: readonly string[] = ["redo_shot", "redo_still", "redo_voice", "replace_line"];
+const FIX_OPS: readonly string[] = [
+  "redo_shot",
+  "redo_still",
+  "redo_voice",
+  "replace_line",
+  "change_words",
+];
+
+const WORDS_ONLY_ON_A_FINISHED_VIDEO = "Chỉ đổi lời được trên video đã xong";
+const ONE_CHANGE_PER_LINE = "Mỗi câu chỉ đổi lời một lần trong một lần sửa";
+
+export const wordsChangeable = (job: VideoJob) =>
+  canFix(job) && job.status === "done" && Boolean(job.final);
 
 export const MADE_THE_OLD_WAY = "Video làm theo cách cũ";
 
@@ -267,6 +296,8 @@ function applyChange(job: VideoJob, change: FixChange): VideoJob {
       return redoVoice(job, change.shot);
     case "replace_line":
       return replaceLine(job, change.line, change.shots);
+    case "change_words":
+      return changeWords(job, change.line, change.text, change.note, change.model);
   }
 }
 
@@ -334,6 +365,115 @@ function redoStill(job: VideoJob, frameId: string, note?: string, model?: string
     shots: job.shots.map((s) => (frameIdFor(s) === frameId ? clearShot(s) : s)),
     segments: remakeSegmentsOf(job.segments, frameId),
   };
+}
+
+const LINE_EMPTY = "Câu thoại đang trống";
+const WORDS_SAME = "Lời thoại không đổi";
+const NO_SPEECH_IN_LINE = "Câu này không có lời nói để làm lại";
+const WORDS_DO_NOT_SPLIT =
+  "Lời mới không chia được cho các cảnh của câu này. Giữ dấu câu ở chỗ chuyển cảnh.";
+
+const withTexts = <T extends { text: string }>(list: T[], texts: ReadonlyMap<number, string>) =>
+  list.map((item, i) => {
+    const text = texts.get(i);
+    return text === undefined ? item : { ...item, text };
+  });
+
+function withPlanTexts(job: VideoJob, texts: ReadonlyMap<number, string>): Partial<VideoJob> {
+  const plan = job.plan && { ...job.plan, shots: withTexts(job.plan.shots, texts) };
+  const live = job.live && {
+    ...job.live,
+    plan: {
+      ...job.live.plan,
+      shots: { ...job.live.plan.shots, shots: withTexts(job.live.plan.shots.shots, texts) },
+    },
+  };
+  return { ...(plan ? { plan } : {}), ...(live ? { live } : {}) };
+}
+
+const silentClipTooShort = (job: VideoJob, shot: JobShot, text: string) =>
+  madeByProvider(shot) &&
+  shot.state === "done" &&
+  shot.clipSec !== undefined &&
+  plannedShotSec({ text, hold: shot.hold }, jobPace(job)) > shot.clipSec;
+
+function changeWords(
+  job: VideoJob,
+  line: number,
+  text: string,
+  note?: string,
+  model?: string,
+): VideoJob {
+  const current = job.lines[line];
+  if (!current) throw new FixError(`Không có câu thoại ${line + 1}`);
+  const words = cleanWords(text);
+  if (!words) throw new FixError(LINE_EMPTY);
+  if (words === cleanWords(current.text)) throw new FixError(WORDS_SAME);
+  const segments = (job.segments ?? []).filter((g) => g.line === line);
+  if (!segments.some(segmentDone)) throw new FixError(NO_SPEECH_IN_LINE);
+  const own = job.shots.filter((s) => s.lineIndex === line);
+  const parts = splitLineWords(
+    own.map((s) => s.text),
+    words,
+  );
+  if (!parts) throw new FixError(WORDS_DO_NOT_SPLIT);
+  const pick = checkedModel("speech", model);
+  const texts = new Map<number, string>();
+  own.forEach((s, k) => {
+    const part = parts[k] as string;
+    if (part !== cleanWords(s.text)) texts.set(s.index, part);
+  });
+  const textOf = (index: number) => texts.get(index) ?? (job.shots[index] as JobShot).text;
+  const changed = segments.filter(
+    (g) => cleanWords(g.shots.map(textOf).join(" ")) !== cleanWords(g.text),
+  );
+  const anchors = new Set(changed.map(segmentAnchor));
+  const remade = new Map(
+    changed.map((g) => [
+      g.id,
+      { ...segmentRemade(g, pick), text: cleanWords(g.shots.map(textOf).join(" ")) },
+    ]),
+  );
+  const next: VideoJob = {
+    ...job,
+    ...withPlanTexts(job, texts),
+    lines: job.lines.map((l, i) => (i === line ? { ...l, text: words } : l)),
+    shots: job.shots.map((s) => {
+      const part = texts.get(s.index);
+      const worded = part === undefined ? s : { ...s, text: part };
+      const noted = anchors.has(s.index) ? withNote({ ...worded, note: undefined }, note) : worded;
+      return part !== undefined && silentClipTooShort(job, s, part) ? clearShot(noted) : noted;
+    }),
+    segments: job.segments?.map((g) => remade.get(g.id) ?? g),
+  };
+  for (const g of remade.values()) {
+    if (!segmentModelOf(next, g)) throw new FixError(TOO_LONG_TO_SAY);
+  }
+  return next;
+}
+
+export function wordChanges(
+  job: VideoJob,
+  line: number,
+  typed: string,
+  extra: { note?: string; model?: string } = {},
+): FixChange[] {
+  return waitingDrafts(withWordDraft(job, line, typed)).map((d) => ({
+    op: "change_words",
+    line: d.line,
+    text: d.text,
+    ...(d.line === line ? extra : {}),
+  }));
+}
+
+export function fixScenes(job: VideoJob, changes: FixChange[], now: string): number[] {
+  const fixed = applyFix(job, changes, now);
+  const speaking = new Set(
+    (fixed.segments ?? []).filter((g) => !segmentDone(g)).flatMap((g) => g.shots),
+  );
+  return fixed.shots
+    .filter((s) => speaking.has(s.index) || (madeByProvider(s) && s.state !== "done"))
+    .map((s) => s.index);
 }
 
 const sameShot = (old: JobShot, p: PlannedShot) =>
@@ -534,7 +674,7 @@ export function restorePrevious(job: VideoJob, now: string): VideoJob {
   if (!canRestore(job)) throw new FixError("Đợi các cảnh đang quay xong rồi thử lại");
   const next: VideoJob = { ...withCut(job, job.previous), previous: cutOf(job) };
   return {
-    ...next,
+    ...withoutStaleDrafts(next),
     status: "done",
     updatedAt: now,
     error: undefined,

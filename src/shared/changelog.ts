@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Sửa lời vài câu trên video đã xong mà không phải tạo lại cả video: chỉ cảnh có lời đổi được làm lại.",
   "Độ dài video chọn được từ 15 giây tới 3 phút 30 giây.",
   "Câu thoại của nhân vật không có mặt trong cảnh giờ được lồng tiếng, nhanh hơn và rẻ hơn.",
   "Có thể làm lại riêng giọng của một cảnh.",

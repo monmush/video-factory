@@ -13,6 +13,7 @@ import {
   resolveChoice,
   type Script,
 } from "@shared/ipc";
+import { scenesText } from "@shared/line-words";
 import { findHash, matchScripts } from "@shared/mentions";
 import { undoCount } from "@shared/turn-changes";
 import { canFix } from "@shared/video-fix";
@@ -806,12 +807,13 @@ function FixPart({
 }) {
   const job = useVideoJobs(ctx.sessionId)?.jobs.get(part.scriptId);
   const number = ctx.scripts.findIndex((s) => s.id === part.scriptId) + 1;
-  const scope = [
-    part.stills ? `${part.stills} khung hình` : "",
-    part.shots ? `${part.shots} cảnh` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const wordLines = part.changes.flatMap((c) => (c.op === "change_words" ? [c.line + 1] : []));
+  const title = wordLines.length ? `Đổi lời câu ${wordLines.join(", ")}` : null;
+  const scope = part.scenes?.length
+    ? scenesText(part.scenes)
+    : [part.stills ? `${part.stills} khung hình` : "", part.shots ? `${part.shots} cảnh` : ""]
+        .filter(Boolean)
+        .join(", ");
   const apply = () =>
     ctx.act(() =>
       api.invoke("chat:apply-fix", {
@@ -825,7 +827,7 @@ function FixPart({
     <div className="flex flex-col gap-2 rounded-lg border bg-card p-2.5">
       <p data-selectable>
         {number > 0 && <span className="text-muted-foreground tabular-nums">#{number} </span>}
-        {part.summary}
+        {title ?? part.summary}
       </p>
       <div className="flex items-center gap-2">
         {part.applied ? (

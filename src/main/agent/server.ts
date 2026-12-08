@@ -40,6 +40,7 @@ const INSTRUCTIONS = `M5 Studio là ứng dụng làm hàng loạt video ngắn 
 Cách sắp xếp: mỗi series có định hướng, nhân vật, sản phẩm và bối cảnh từ Thư viện. Trong series có các phiên làm việc; mỗi phiên có một bảng kịch bản đánh số #1, #2… Mỗi kịch bản được dàn dựng (chia cảnh, người xem thấy gì) rồi mới thành video.
 Thứ tự: Thư viện (create_library_item, make_library_picture, make_voice), series (create_series, update_series), phiên làm việc (create_session), kịch bản (add_script, add_scripts), dàn dựng (stage_scripts), video (make_videos, list_videos, fix_video). Sản phẩm cần ảnh gốc nên người dùng thêm trong M5 Studio.
 Bạn làm được ảnh, giọng và video, nhưng đó là việc tốn tiền: lần gọi đầu chỉ báo giá. Luôn báo người dùng việc sẽ làm và giá, chỉ khi họ đồng ý mới gọi lại với quote. Không tự đồng ý thay người dùng. Người dùng đặt giới hạn chi mỗi ngày cho bạn trong M5 Studio.
+Đổi chữ vài câu của một video đã xong (cùng người nói, cùng vị trí): fix_video với change_words; chỉ đoạn lời có chữ đổi được làm lại, kịch bản theo lời mới, không có bản mới. Thêm, bớt, đổi chỗ câu hay muốn một bản khác: edit_lines (bản mới, cần video mới).
 Mọi thay đổi hiện ngay trong ứng dụng; thay đổi trong phiên làm việc người dùng hoàn tác được, và dừng được video ở đó.
 Bắt đầu bằng list_series; list_sessions cho id phiên.`;
 

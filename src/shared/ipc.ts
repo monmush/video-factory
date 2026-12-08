@@ -127,6 +127,7 @@ export type ChatPart =
       priceUsd: number;
       shots: number;
       stills: number;
+      scenes?: number[];
       rev: number;
       applied?: boolean;
     };
@@ -759,6 +760,10 @@ export interface IpcContract {
     args: [input: { sessionId: string; scriptId: string; changes: FixChange[] }];
     result: null;
   };
+  "video:draft-words": {
+    args: [input: { sessionId: string; scriptId: string; line: number; text: string }];
+    result: null;
+  };
   "video:restore": {
     args: [input: { sessionId: string; scriptId: string }];
     result: null;
@@ -904,6 +909,7 @@ export const IPC_CHANNELS = [
   "video:stop-all",
   "video:retry-shot",
   "video:fix",
+  "video:draft-words",
   "video:restore",
   "video:remake",
   "video:fresh-picture",

@@ -1,6 +1,7 @@
 import { directionAt } from "@shared/direction";
 import { unstarted } from "@shared/edit-in-place";
 import { mediaUrl, type Script } from "@shared/ipc";
+import { cleanWords, draftOf, scriptLineOf } from "@shared/line-words";
 import type { Reworded } from "@shared/reworded";
 import { sceneBrief, sceneFraming, sceneMoves, sceneSeconds, spokenParts } from "@shared/scene";
 import {
@@ -12,18 +13,21 @@ import {
   sceneAction,
 } from "@shared/scene-actions";
 import { stagedWithoutPlace } from "@shared/series-place";
+import { wordsChangeable } from "@shared/video-fix";
 import { frameFor, type JobFrame, type JobShot, jobPace, type VideoJob } from "@shared/video-job";
 import { Pencil, PenLine, Trash2, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { removeScriptLine } from "@/lib/board-notice";
+import { lineSavedNotice, removeScriptLine, showBoardNotice } from "@/lib/board-notice";
 import { withOccurrenceKeys } from "@/lib/occurrence-keys";
 import { stagingOf } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
+import { useWordsOnVideo } from "@/lib/words-on-video";
 import { useWorkspace } from "@/lib/workspace";
 import { ImageViewer } from "./image-viewer";
+import { LineEditor } from "./line-editor";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
@@ -62,6 +66,9 @@ export function ShotBrief({
   const job = given !== undefined ? given : (jobs?.jobs.get(script.id) ?? null);
   const { error, run } = useAction();
   const [editing, setEditing] = useState<number | null>(null);
+  const [wordsAt, setWordsAt] = useState<number | null>(null);
+  const wordsTyped = useRef("");
+  const onVideo = useWordsOnVideo(sessionId);
   const [viewing, setViewing] = useState<number | null>(null);
   const viewedFrom = useRef<HTMLElement | null>(null);
   const ids = { sessionId, scriptId: script.id };
@@ -152,6 +159,47 @@ export function ShotBrief({
       />
     );
   };
+  const wordsJob = wordsChangeable(job) ? job : null;
+  const lineWords = (shot: JobShot) =>
+    draftOf(job, shot.lineIndex)?.text ?? job.lines[shot.lineIndex]?.text ?? "";
+  const openWords = (shot: JobShot) => {
+    wordsTyped.current = lineWords(shot);
+    setWordsAt(shot.index);
+  };
+  const wordsToVideo = (shot: JobShot) => {
+    setWordsAt(null);
+    const text = cleanWords(wordsTyped.current);
+    const current = cleanWords(job.lines[shot.lineIndex]?.text ?? "");
+    if (text && text !== current) {
+      void run(() => onVideo.draftAndOpen(script.id, shot.lineIndex, text));
+    } else if (draftOf(job, shot.lineIndex)) {
+      void run(() => api.invoke("video:draft-words", { ...ids, line: shot.lineIndex, text: "" }));
+    }
+  };
+  const wordsAsNewVersion = (shot: JobShot) => {
+    setWordsAt(null);
+    const index = scriptLineOf(script.lines, shot.lineIndex);
+    const was = index === null ? undefined : script.lines[index]?.text;
+    const text = cleanWords(wordsTyped.current);
+    if (index === null || was === undefined || !text || text === cleanWords(was)) return;
+    void run(async () => {
+      const saved = await api.invoke("board:edit-line", { ...ids, index, was, text });
+      if (saved) showBoardNotice(sessionId, lineSavedNotice(saved, "Đã sửa lời thoại"));
+    });
+  };
+  const wordsEditorOf = (shot: JobShot) =>
+    wordsAt === shot.index && (
+      <LineEditor
+        label={`Lời thoại câu ${shot.lineIndex + 1}`}
+        initial={lineWords(shot)}
+        onChange={(text) => {
+          wordsTyped.current = text;
+        }}
+        onSave={() => wordsAsNewVersion(shot)}
+        onCancel={() => setWordsAt(null)}
+        onVideo={() => wordsToVideo(shot)}
+      />
+    );
   const save = (shot: JobShot, value: string) => {
     setEditing(null);
     const want = value.replace(/\s+/g, " ").trim();
@@ -211,6 +259,8 @@ export function ShotBrief({
             onCancel={() => setEditing(null)}
             onSave={(value) => save(shot, value)}
             reuse={reuseOf(shot)}
+            onWords={wordsJob && wordsAt === null ? () => openWords(shot) : undefined}
+            wordsEditor={wordsEditorOf(shot)}
           />
         ))}
       </ol>
@@ -259,6 +309,8 @@ function Scene({
   onCancel,
   onSave,
   reuse,
+  onWords,
+  wordsEditor,
 }: {
   shot: JobShot;
   seconds: number;
@@ -277,6 +329,8 @@ function Scene({
   onCancel: () => void;
   onSave: (value: string) => void;
   reuse: ReactNode;
+  onWords?: () => void;
+  wordsEditor?: ReactNode;
 }) {
   const brief = wish ?? sceneBrief(shot);
   const seen = brief ?? <span className="text-muted-foreground/60">Chưa có mô tả</span>;
@@ -297,8 +351,27 @@ function Scene({
         {action && <SceneActionButton action={action} onClick={() => onAction(action)} />}
       </div>
       <p
-        className={cn("text-sm leading-relaxed text-foreground", merging && "opacity-60")}
+        className={cn(
+          "text-sm leading-relaxed text-foreground",
+          merging && "opacity-60",
+          onWords && "-mx-1 cursor-text rounded-sm px-1 transition-colors hover:bg-accent/40",
+        )}
         data-selectable
+        {...(onWords
+          ? {
+              role: "button",
+              tabIndex: 0,
+              title: "Sửa lời thoại",
+              onClick: () => {
+                if (!window.getSelection()?.toString()) onWords();
+              },
+              onKeyDown: (e: KeyboardEvent<HTMLParagraphElement>) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                onWords();
+              },
+            }
+          : {})}
       >
         “
         {withOccurrenceKeys(spokenParts(shot.text), (part) => part.text).map(
@@ -314,6 +387,7 @@ function Scene({
           <span className="ml-1.5 text-xs whitespace-nowrap text-muted-foreground">{name}</span>
         )}
       </p>
+      {wordsEditor}
       {merging ? (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           {MERGING_TEXT[merging]}

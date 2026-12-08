@@ -13,6 +13,7 @@ const NOTHING_REDONE_KINDS: readonly MishapKind[] = [
   "simpler",
   "cut-kept",
   "lips-kept",
+  "held",
 ];
 
 const MODEL_KIND: Record<Made, ModelKind> = { still: "image", clip: "motion" };
@@ -67,6 +68,8 @@ function cause(kind: MishapKind, made: Made, model: string | undefined): string 
       return "Không tạo được chuyển động, dùng ảnh tĩnh";
     case "simpler":
       return "Không vẽ được hình như dàn dựng, dùng cách vẽ đơn giản hơn";
+    case "held":
+      return "Lời mới dài hơn cảnh này nên cảnh dừng hình ở cuối, hãy xem lại cảnh này";
   }
 }
 

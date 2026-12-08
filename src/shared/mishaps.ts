@@ -17,6 +17,7 @@ export const MISHAP_KINDS = [
   "app",
   "still-instead",
   "simpler",
+  "held",
 ] as const;
 
 export type MishapKind = (typeof MISHAP_KINDS)[number];
