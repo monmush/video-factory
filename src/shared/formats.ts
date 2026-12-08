@@ -145,3 +145,16 @@ export function castNote(
   const { min, max } = format.cast;
   return characterCount >= min && characterCount <= max ? null : format.castHint;
 }
+
+const sameCast = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
+export const castForChosenFormat = (
+  selected: readonly string[],
+  previous: FormatKind | null,
+  starters: readonly string[],
+): string[] => {
+  const untouched =
+    selected.length === 0 || sameCast(selected, availableFormat(previous)?.starterCast ?? []);
+  return untouched ? [...starters] : [...selected];
+};

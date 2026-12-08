@@ -1,4 +1,10 @@
-import { availableFormat, castNote, FORMATS, type FormatKind } from "@shared/formats";
+import {
+  availableFormat,
+  castForChosenFormat,
+  castNote,
+  FORMATS,
+  type FormatKind,
+} from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
 import type { SeriesModels } from "@shared/models";
 import { useNavigate } from "@tanstack/react-router";
@@ -48,13 +54,13 @@ export function HomePage() {
     }
   };
 
-  const castStarters = async (kind: FormatKind) => {
+  const castStarters = async (kind: FormatKind, previous: FormatKind | null) => {
     const starterCast = availableFormat(kind)?.starterCast ?? [];
     try {
       const present = await api.invoke("starters:add", { force: false });
       await refreshWorkspace();
       const cast = starterCast.filter((id) => present.includes(id));
-      setCharacterIds((selected) => (selected.length === 0 ? cast : selected));
+      setCharacterIds((selected) => castForChosenFormat(selected, previous, cast));
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -67,7 +73,7 @@ export function HomePage() {
     }
     setFormat(kind);
     textareaRef.current?.focus();
-    void castStarters(kind);
+    void castStarters(kind, format);
   };
 
   const create = async () => {
