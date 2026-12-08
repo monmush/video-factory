@@ -15,7 +15,7 @@ import { flushSync } from "react-dom";
 import { AssetDialog } from "@/components/asset-dialog";
 import { SeriesAssetFields } from "@/components/asset-picker";
 import { Composer } from "@/components/composer";
-import { FormatCard } from "@/components/format-card";
+import { FormatCard, FreeFormatRow } from "@/components/format-card";
 import { SeriesOutputFields } from "@/components/video-model-menu";
 import { api } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
@@ -57,10 +57,10 @@ export function HomePage() {
     }
   };
 
-  const fillStarters = async (next: FormatKind, previous: FormatKind | null) => {
+  const fillStarters = async (next: FormatKind | null, previous: FormatKind | null) => {
     try {
-      const present = await api.invoke("starters:add", { force: false });
-      await refreshWorkspace();
+      const present = next ? await api.invoke("starters:add", { force: false }) : [];
+      if (next) await refreshWorkspace();
       const was = formatStarters(previous);
       const will = formatStarters(next);
       const kept = (ids: readonly string[]) => ids.filter((id) => present.includes(id));
@@ -82,16 +82,13 @@ export function HomePage() {
     if (filled) textareaRef.current?.select();
   };
 
-  const chooseFormat = (kind: FormatKind) => {
-    if (format === kind) {
-      fillSample(null);
-      setFormat(null);
-      return;
-    }
-    setFormat(kind);
-    textareaRef.current?.focus();
-    fillSample(kind);
-    void fillStarters(kind, format);
+  const chooseFormat = (kind: FormatKind | null) => {
+    const next = format === kind ? null : kind;
+    if (next === format) return;
+    setFormat(next);
+    if (next) textareaRef.current?.focus();
+    fillSample(next);
+    void fillStarters(next, format);
   };
 
   const create = async () => {
@@ -171,6 +168,9 @@ export function HomePage() {
       </div>
       <section className="mt-12">
         <h2 className="mb-3 text-sm font-medium">Thể loại</h2>
+        <div className="mb-3">
+          <FreeFormatRow chosen={format === null} onChoose={() => chooseFormat(null)} />
+        </div>
         <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
           {FORMATS.map((f) => (
             <FormatCard

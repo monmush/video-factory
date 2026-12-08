@@ -22,6 +22,9 @@ const FORMAT_PICTURE: Record<FormatKind, string> = {
 };
 
 const CARD = "relative aspect-[3/4] overflow-hidden rounded-2xl bg-muted";
+const CHOOSABLE =
+  "cursor-pointer outline-none transition-[scale,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.985]";
+const CHOSEN = "ring-2 ring-foreground ring-offset-2 ring-offset-background";
 
 function CardFace({ format, coming }: { format: Format; coming: boolean }) {
   return (
@@ -80,15 +83,38 @@ export function FormatCard({
       type="button"
       aria-pressed={chosen}
       onClick={onChoose}
-      className={cn(
-        CARD,
-        "group cursor-pointer outline-none transition-[scale,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.985]",
-        chosen && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
-      )}
+      className={cn(CARD, "group", CHOOSABLE, chosen && CHOSEN)}
     >
       <CardFace format={format} coming={false} />
       {chosen && (
         <span className="absolute top-2.5 right-2.5 grid size-6 place-items-center rounded-full bg-white text-black shadow-sm">
+          <Check className="size-3.5" strokeWidth={3} />
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function FreeFormatRow({ chosen, onChoose }: { chosen: boolean; onChoose: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen}
+      onClick={onChoose}
+      className={cn(
+        "flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left",
+        CHOOSABLE,
+        chosen ? cn("border-transparent bg-muted", CHOSEN) : "hover:bg-muted/60",
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] leading-snug font-medium">Tự do</span>
+        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+          Tự mô tả series theo ý bạn.
+        </span>
+      </span>
+      {chosen && (
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-foreground text-background shadow-sm">
           <Check className="size-3.5" strokeWidth={3} />
         </span>
       )}
