@@ -9,6 +9,7 @@ const base: WritingRuleInput = {
   closingStated: false,
   accents: [],
   formatRules: [],
+  soundCues: true,
 };
 
 describe("the writer's rules", () => {
@@ -44,6 +45,13 @@ describe("the writer's rules", () => {
     const edit = writingRules({ ...base, targetSec: null });
     expect(edit).not.toMatch(/âm tiết, lệch/);
     expect(edit).not.toMatch(/Video dọc dài khoảng/);
+  });
+
+  it("offers sounds in square brackets only when the voice will make them", () => {
+    expect(writingRules(base)).toMatch(/ngoặc vuông: \[/);
+    const read = writingRules({ ...base, soundCues: false });
+    expect(read).not.toMatch(/ngoặc vuông|Ngoài tiếng đó/);
+    expect(read).toMatch(/Không lời thoại trong ngoặc/);
   });
 
   it("adds each accent's wording rule once", () => {

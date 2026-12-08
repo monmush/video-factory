@@ -94,6 +94,15 @@ describe("readyCheck", () => {
     expect(dialogue.toMake.map((c) => c.script.id)).toEqual(["2"]);
   });
 
+  it("holds back a script with two voices in a format that has only one", () => {
+    const scripts = [script("1", [line("a"), line("b")]), script("2", [line("a"), line("a")])];
+    const faceless = readyCheck(scripts, ["1", "2"], [a, b], { ...SERIES, format: "faceless" });
+    expect(faceless.toMake.map((c) => c.script.id)).toEqual(["2"]);
+    expect(faceless.blocked[0]?.blockers).toEqual([{ kind: "one-voice" }]);
+    const dialogue = readyCheck(scripts, ["1", "2"], [a, b], { ...SERIES, format: "dialogue" });
+    expect(dialogue.toMake.map((c) => c.script.id)).toEqual(["1", "2"]);
+  });
+
   it("treats a deleted character as not in the library", () => {
     const check = readyCheck([script("1", [line("gone")])], ["1"], [a], SERIES);
     expect(check.blocked).toHaveLength(1);

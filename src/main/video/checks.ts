@@ -7,7 +7,13 @@ import { assetDir } from "../media";
 import { providerMode } from "../providers";
 import { askClaudeToLook, parseJsonObject, textAiMode } from "../text-ai";
 import { logUsage } from "../usage";
-import { characterPeopleProblem, scenePeopleProblem } from "./still-people";
+import {
+  characterPeopleProblem,
+  facesWhereNoneBelong,
+  NO_PROBLEM,
+  type StillCheck,
+  scenePeopleProblem,
+} from "./still-people";
 
 interface SeenProduct {
   name?: string;
@@ -94,8 +100,8 @@ export async function checkStill(
   plan: ShotPlan,
   sessionId: string,
   products: readonly Asset[] = [],
-): Promise<string | null> {
-  if (!checksEnabled()) return null;
+): Promise<StillCheck> {
+  if (!checksEnabled()) return NO_PROBLEM;
   const shown = compared(products);
   try {
     const answer = await askClaudeToLook({
@@ -133,9 +139,12 @@ export async function checkStill(
       const people = scenePeopleProblem(frame, seen, plan.seats.length);
       if (people) problems.push(people);
     }
-    return problems.length ? problems.join("; ") : null;
+    return {
+      problem: problems.length ? problems.join("; ") : null,
+      facesShown: facesWhereNoneBelong(frame, seen, plan.seats.length),
+    };
   } catch (error) {
     console.warn("[video] still check skipped:", (error as Error).message);
-    return null;
+    return NO_PROBLEM;
   }
 }

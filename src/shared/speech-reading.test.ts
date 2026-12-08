@@ -4,7 +4,7 @@ import { withInUsePaid } from "./cost/charges.fixture";
 import { stepEstimates } from "./cost/estimate";
 import { segmentStep } from "./cost/speech-cost";
 import type { Asset, VoiceTake } from "./ipc";
-import { finished, NOW, plannedJob, running, withMovingWide } from "./job.fixture";
+import { finished, NOW, plannedJob, running, withMovingWide, withStills } from "./job.fixture";
 import { AUTO_MODELS } from "./models";
 import { redoTargets } from "./redo-targets";
 import { reconcileJob, withSending } from "./request-reconcile";
@@ -15,9 +15,13 @@ import { usedModels } from "./used-models";
 import { applyFix, fixPriceUsd, retryPriceUsd } from "./video-fix";
 import {
   localWorkFailed,
+  narratorWhoCannotRead,
   nextActions,
+  resumeJob,
   retryShot,
+  runThrough,
   type VideoJob,
+  withSpeech,
   withVoicesChosen,
 } from "./video-job";
 import { voiceModel } from "./voice-models";
@@ -146,6 +150,49 @@ describe("which lines are read by a voice model", () => {
     const fixed = applyFix(readable, [{ op: "redo_shot", shot: 1 }], LATER);
     expect(ways(fixed)).toEqual(["clip", "clip", "clip"]);
     expect(fixed.segments?.every((s) => s.state === "done")).toBe(true);
+  });
+});
+
+describe("a video whose speaker is never seen", () => {
+  const unseen = (voice: (characterId: string) => VoiceChoice): VideoJob => {
+    const { voices: _, voicesKept: __, ...open } = plannedJob(AUTO_MODELS, offScreenLastLine());
+    return withVoicesChosen(withSpeech({ ...open, speechReadOnly: true }), [
+      voice("a"),
+      voice("b"),
+    ]);
+  };
+  const clipsSent = (job: VideoJob) =>
+    nextActions(job, new Set()).filter(
+      (a) => a.kind === "submit-segment" && !segmentOf(job, a.segment).way,
+    );
+
+  it("reads every line, never a speaking clip", () => {
+    const job = unseen(elevenVoice);
+    expect(ways(job)).toEqual(["read", "read", "read"]);
+    expect(narratorWhoCannotRead(job)).toBeNull();
+  });
+
+  it.each([
+    ["one video started", resumeJob],
+    ["a batch started", runThrough],
+  ])(
+    "%s after the voice changed to a take that cannot read refuses to start and sends no clip",
+    (_, start) => {
+      const changed = withVoicesChosen(withStills(unseen(elevenVoice)), [
+        oldVoice("a"),
+        oldVoice("b"),
+      ]);
+      expect(ways(changed)).toEqual(["read", "read", "read"]);
+      expect(narratorWhoCannotRead(changed)).toBe("a");
+      const started = running(start(changed, LATER));
+      expect(nextActions(started, new Set()).some((a) => a.kind === "submit-segment")).toBe(false);
+      expect(clipsSent(started)).toEqual([]);
+    },
+  );
+
+  it("a video of a seen speaker keeps lip-synced lines when its voice cannot read", () => {
+    expect(narratorWhoCannotRead(staged(oldVoice))).toBeNull();
+    expect(ways(staged(oldVoice))).toEqual(["clip", "clip", "clip"]);
   });
 });
 

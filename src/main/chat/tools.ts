@@ -556,6 +556,9 @@ interface VideoStart {
 }
 
 function blockerText(blocker: Blocker, assets: Asset[]): string {
+  if (blocker.kind === "one-voice") {
+    return "thể loại này chỉ có một giọng; sửa kịch bản để một nhân vật nói mọi câu";
+  }
   if (blocker.kind === "unknown-speaker") {
     return `người nói "${blocker.speaker}" chưa là nhân vật trong Thư viện`;
   }

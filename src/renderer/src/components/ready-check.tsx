@@ -1,7 +1,13 @@
 import { boardOrder, formatSeconds } from "@shared/board";
 import type { Asset } from "@shared/ipc";
 import { isFlagged, placeFinding, placeWarning } from "@shared/place-check";
-import { needsAttention, readyCheck, type ScriptCheck } from "@shared/ready-check";
+import {
+  needsAttention,
+  ONE_VOICE_TEXT,
+  readyCheck,
+  type ScriptCheck,
+  voiceNotReadText,
+} from "@shared/ready-check";
 import { ArrowRight, ChevronDown, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "@/lib/api";
@@ -161,7 +167,20 @@ function ReadyCheckBody({
               )}
               {check.blocked.map((c) =>
                 c.blockers.map((b) =>
-                  b.kind === "unknown-speaker" ? (
+                  b.kind === "one-voice" ? (
+                    <Problem
+                      key={`${c.script.id}-one-voice`}
+                      number={number(c)}
+                      text={ONE_VOICE_TEXT}
+                    >
+                      <DialogClose
+                        render={<Button variant="outline" size="xs" />}
+                        onClick={() => editInChat(c.script.id)}
+                      >
+                        Sửa trong chat
+                      </DialogClose>
+                    </Problem>
+                  ) : b.kind === "unknown-speaker" ? (
                     <Problem
                       key={`${c.script.id}-${b.speaker}`}
                       number={number(c)}
@@ -190,7 +209,7 @@ function ReadyCheckBody({
                     <Problem
                       key={`${c.script.id}-${b.characterId}-voice`}
                       number={number(c)}
-                      text={`Giọng của ${name(b.characterId)} chưa đọc lời dẫn được`}
+                      text={voiceNotReadText(name(b.characterId))}
                     >
                       <Button
                         variant="outline"

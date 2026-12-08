@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { characterPeopleProblem, scenePeopleProblem } from "./still-people";
+import { plannedJob, running } from "../../shared/job.fixture";
+import { settle, stillRefused, stillToDrawAgain, type VideoJob } from "../../shared/video-job";
+import {
+  characterPeopleProblem,
+  FACE_STILL_SHOWN,
+  facesWhereNoneBelong,
+  type StillCheck,
+  scenePeopleProblem,
+  stillVerdict,
+} from "./still-people";
 
 describe("characterPeopleProblem", () => {
   it("accepts the number of people a planned picture lists", () => {
@@ -40,5 +49,41 @@ describe("scenePeopleProblem", () => {
     expect(scenePeopleProblem({ kind: "wide" }, { people: 2, faces: 2 }, 0)).toBe(
       "2 readable faces, should show none",
     );
+  });
+});
+
+describe("a picture that shows a face twice", () => {
+  const face: StillCheck = {
+    problem: "1 readable face, should show none",
+    facesShown: facesWhereNoneBelong({ kind: "wide" }, { people: 1, faces: 1 }, 0),
+  };
+
+  function twoLooks(speakerUnseen: boolean): VideoJob {
+    const job = running({ ...plannedJob(), speechReadOnly: true });
+    const frame = job.frames.find((f) => f.kind === "wide");
+    if (!frame) throw new Error("no master picture");
+    expect(stillVerdict(face, frame, speakerUnseen)).toBe("draw-again");
+    const drawnAgain = stillToDrawAgain(frame, face.problem ?? "");
+    const second = stillVerdict(face, drawnAgain, speakerUnseen);
+    const after = second === "refuse" ? stillRefused(drawnAgain, FACE_STILL_SHOWN) : drawnAgain;
+    return settle({ ...job, frames: job.frames.map((f) => (f.id === frame.id ? after : f)) });
+  }
+
+  it("stops a video whose speaker is never seen and asks for the picture again", () => {
+    const job = twoLooks(true);
+    expect(job.status).toBe("failed");
+    expect(job.error).toBe(FACE_STILL_SHOWN);
+    expect(job.frames.find((f) => f.kind === "wide")?.file).toBeUndefined();
+  });
+
+  it("keeps the second picture in a video whose people are on screen", () => {
+    expect(stillVerdict(face, { redone: true }, false)).toBe("keep");
+    expect(twoLooks(false).status).toBe("running");
+  });
+
+  it("keeps a second picture whose only problem is not a face", () => {
+    expect(
+      stillVerdict({ problem: "unexpected text OPEN", facesShown: false }, { redone: true }, true),
+    ).toBe("keep");
   });
 });

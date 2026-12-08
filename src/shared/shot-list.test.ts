@@ -273,6 +273,28 @@ describe("a narrator who is never on screen", () => {
     expect(again.errors).toEqual([]);
   });
 
+  it("draws one detail picture for the fallback's detail shots that show nothing of their own", () => {
+    const sixLines: PlanContext = {
+      ...narrated,
+      lines: Array.from({ length: 6 }, (_, i) => ({
+        characterId: "a",
+        speaker: "An",
+        text: `Câu số ${i + 1} của người kể chuyện.`,
+      })),
+    };
+    const list = rulesShotList(sixLines);
+    const details = list.shots.shots.flatMap((s, i) =>
+      s.kind === "detail" ? [list.routes[i]?.picture] : [],
+    );
+    expect(details).toHaveLength(3);
+    expect(new Set(details).size).toBe(1);
+    expect(list.pictures.filter((p) => p.kind === "action")).toHaveLength(1);
+    const again = readShotList(shotListAnswer(list, sixLines) as ShotListAnswer, sixLines, {
+      motion: true,
+    });
+    expect(again.errors).toEqual([]);
+  });
+
   it("refuses a director's speaker shot", () => {
     const told = readShotList(answer(), narrated, NO_MOTION);
     expect(told.errors.join(" ")).toMatch(/"An" is not in the cast/);

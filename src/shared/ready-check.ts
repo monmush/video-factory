@@ -27,7 +27,12 @@ export function assertCommitted(session: Session, scripts: Script[], scriptId: s
   if (!committedIds(session, scripts).includes(scriptId)) throw new Error(NOT_COMMITTED);
 }
 
+export const voiceNotReadText = (name: string) => `Giọng của ${name} chưa đọc lời dẫn được`;
+
+export const ONE_VOICE_TEXT = "Thể loại này chỉ có một giọng. Hãy để một nhân vật nói mọi câu.";
+
 export type Blocker =
+  | { kind: "one-voice" }
   | { kind: "unknown-speaker"; speaker: string }
   | { kind: "no-image"; characterId: string }
   | { kind: "voice-not-read"; characterId: string };
@@ -79,6 +84,7 @@ export function checkScript(
   }));
   const speaking = new Set(script.lines.flatMap((l) => l.characterId ?? []));
   const unseen = isSpeakerUnseen(format);
+  if (unseen && speaking.size > 1) blockers.push({ kind: "one-voice" });
   for (const id of speaking) {
     const character = assets.find((a) => a.id === id);
     if (!character) continue;

@@ -17,12 +17,7 @@ import {
   PRODUCT_PHOTO_PEOPLE,
   productSizeSentence,
 } from "../../shared/prompt-text";
-import {
-  type Gaze,
-  productFreeProps,
-  type ShotPlan,
-  withoutProducts,
-} from "../../shared/shot-plan";
+import { type Gaze, type ShotPlan, withoutProducts } from "../../shared/shot-plan";
 import {
   frameModelId,
   frameProducts,
@@ -46,6 +41,7 @@ import { falClient, providerMode } from "../providers";
 import { shareFile } from "../share-file";
 import { fixtureClip } from "./ffmpeg";
 import { fixtureNetwork, fixtureTimesForShot } from "./fixture-net";
+import { IDENTITY, NO_PACKAGING, propsLine, widePrompt } from "./scene-prompt";
 
 const isFixture = () => providerMode() === "fixture";
 const fixtureMedia = (file: string) => join(app.getAppPath(), "resources/fixtures/video", file);
@@ -78,18 +74,6 @@ const GAZE: Record<Gaze, string> = {
   camera: "They face the camera with the head turned very slightly to one side.",
 };
 
-const IDENTITY =
-  "Identical face, age, skin, hair, facial hair, body proportions, outfit, colours and accessories as in their reference photos. Keep any logo or lettering on clothing exactly as in the references; if unreadable, keep that area plain.";
-
-const props = (plan: ShotPlan, productNames: readonly string[]) => {
-  const list = productFreeProps(plan.props, productNames);
-  return list.length
-    ? `Objects in the scene, each exactly once: ${list.map((p) => `${p.name} (${p.where})`).join("; ")}. No other objects on the table.`
-    : "";
-};
-
-const NO_PACKAGING =
-  "No product packaging and no box, bag, pouch or label with lettering anywhere in the image.";
 const NO_OTHER_PACKAGING =
   "No other packaging and no other box, bag, pouch or label with lettering anywhere in the image; the only lettering is what is printed on the product itself.";
 
@@ -156,40 +140,35 @@ function sceneRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs, shows
   const { plan, place, cast, productNames } = inputs;
   const visual = (text?: string) =>
     showsProduct ? (text ?? "").trim() : withoutProducts(text ?? "", productNames);
-  const name = (id: string) => cast.get(id)?.name ?? "";
   const placeNotes = place.description.trim()
     ? `Place notes (Vietnamese): ${place.description.trim()}`
     : "";
   if (frame.kind === "wide") {
-    const people = plan.seats
-      .map((s) => cast.get(s.characterId))
-      .filter((a): a is Asset => Boolean(a));
+    const seated = plan.seats.flatMap((seat) => {
+      const asset = cast.get(seat.characterId);
+      return asset ? [{ asset, side: seat.side }] : [];
+    });
     const shot = job.shots.find((s) => s.kind === "wide");
-    const seating = plan.seats
-      .map(
-        (s) =>
-          `${name(s.characterId)} sits on the ${s.side === "centre" ? "middle" : s.side} of the image`,
-      )
-      .join("; ");
     return {
       paths: [
         ...assetImagePaths(place, 2),
-        ...people.map((p) => inputs.lookPaths?.get(p.id) ?? (assetImagePaths(p, 1)[0] as string)),
-      ],
-      prompt: [
-        `The first ${Math.min(2, place.images.length)} photos show a place. The next photos show one person each, in this order: ${people.map((p) => p.name).join(", ")}.`,
-        "Create a new photorealistic vertical wide shot of exactly this place with exactly these people seated in it, the whole scene visible, faces small.",
-        `${seating}. They are turned toward each other, talking.`,
-        IDENTITY,
-        props(plan, productNames),
-        visual(shot?.visual) ? `Moment: ${visual(shot?.visual)}` : "",
-        "Keep the place's furniture, materials and light as in its photos. No other people. No text overlays.",
-        NO_PACKAGING,
-        placeNotes,
-        ...people.map((p) =>
-          p.description.trim() ? `${p.name} notes (Vietnamese): ${p.description.trim()}` : "",
+        ...seated.map(
+          ({ asset }) =>
+            inputs.lookPaths?.get(asset.id) ?? (assetImagePaths(asset, 1)[0] as string),
         ),
       ],
+      prompt: widePrompt({
+        plan,
+        people: seated.map(({ asset, side }) => ({
+          name: asset.name,
+          side,
+          description: asset.description,
+        })),
+        placePhotos: Math.min(2, place.images.length),
+        moment: visual(shot?.visual),
+        productNames,
+        placeNotes,
+      }),
     };
   }
   if (frame.kind === "character") {
@@ -225,7 +204,7 @@ function sceneRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs, shows
       prompt: [
         "The first photos show the scene. Create a new photorealistic vertical close shot of the product inside exactly this scene, same light, materials and objects:",
         visual(shot?.visual) || "the product on the main surface in front of the camera.",
-        props(plan, productNames),
+        propsLine(plan, productNames),
         state ? `By now in the scene: ${visual(state)}` : "",
         "No added text, labels or signs.",
         placeNotes,
@@ -240,7 +219,7 @@ function sceneRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs, shows
       "The photos show the scene. Create a new photorealistic vertical close detail shot inside exactly this scene, same light, materials and objects:",
       visual(shot?.visual),
       "No faces in frame; hands and sleeves may appear, matching the people's clothing in the scene.",
-      props(plan, productNames),
+      propsLine(plan, productNames),
       state ? `By now in the scene: ${visual(state)}` : "",
       showsProduct ? "No added text, labels or signs." : "No text, labels or signs.",
       NO_PACKAGING,

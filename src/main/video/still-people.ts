@@ -19,6 +19,33 @@ export interface SeenPeople {
 const facesProblem = (faces: number | undefined) =>
   faces ? `${faces} readable face${faces > 1 ? "s" : ""}, should show none` : null;
 
+export const facesWhereNoneBelong = (
+  frame: Pick<JobFrame, "kind">,
+  seen: SeenPeople,
+  seated: number,
+): boolean => frame.kind !== "character" && seated === 0 && Boolean(seen.faces);
+
+export interface StillCheck {
+  problem: string | null;
+  facesShown: boolean;
+}
+
+export const NO_PROBLEM: StillCheck = { problem: null, facesShown: false };
+
+export type StillVerdict = "keep" | "draw-again" | "refuse";
+
+export function stillVerdict(
+  check: StillCheck,
+  frame: Pick<JobFrame, "redone">,
+  speakerUnseen: boolean,
+): StillVerdict {
+  if (!check.problem) return "keep";
+  if (!frame.redone) return "draw-again";
+  return speakerUnseen && check.facesShown ? "refuse" : "keep";
+}
+
+export const FACE_STILL_SHOWN = "Ảnh vẫn lộ mặt. Hãy làm lại ảnh này.";
+
 export function scenePeopleProblem(
   frame: Pick<JobFrame, "kind">,
   seen: SeenPeople,

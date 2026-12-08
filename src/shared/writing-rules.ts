@@ -10,6 +10,7 @@ export interface WritingRuleInput {
   closingStated: boolean;
   accents: readonly VoiceAccent[];
   formatRules: readonly string[];
+  soundCues: boolean;
 }
 
 export function productRuleFor(
@@ -62,8 +63,10 @@ export function writingRules(input: WritingRuleInput): string {
     input.closingStated
       ? 'Câu thoại cuối cùng theo đúng "Câu kết" của định hướng, tính trong tổng âm tiết.'
       : null,
-    `Khi câu chuyện cần (ví dụ người nói cười sau câu đùa của mình), một lượt thoại được kết thúc bằng đúng một tiếng không lời trong ngoặc vuông: ${cueList}. Tiếng này nghe được nhưng không có phụ đề. Nhiều nhất hai lần mỗi kịch bản.`,
-    "Ngoài tiếng đó, không lời thoại trong ngoặc, không chỉ dẫn diễn xuất trong lời thoại.",
+    input.soundCues
+      ? `Khi câu chuyện cần (ví dụ người nói cười sau câu đùa của mình), một lượt thoại được kết thúc bằng đúng một tiếng không lời trong ngoặc vuông: ${cueList}. Tiếng này nghe được nhưng không có phụ đề. Nhiều nhất hai lần mỗi kịch bản.`
+      : null,
+    `${input.soundCues ? "Ngoài tiếng đó, không" : "Không"} lời thoại trong ngoặc, không chỉ dẫn diễn xuất trong lời thoại.`,
   ];
   return `## Quy tắc viết\n${rules
     .filter((rule): rule is string => rule !== null)

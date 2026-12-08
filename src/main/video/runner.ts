@@ -59,6 +59,7 @@ import {
   unstarted,
   videoUntouched,
 } from "../../shared/edit-in-place";
+import { isSpeakerUnseen } from "../../shared/formats";
 import type { Asset, Script, Series, Session, TurnChange, Workspace } from "../../shared/ipc";
 import { withWordDraft } from "../../shared/line-words";
 import { finishedVideo, plannedMotion } from "../../shared/material";
@@ -103,7 +104,12 @@ import {
 import { clocked, restartedClock } from "../../shared/phase-clock";
 import { followProduct } from "../../shared/product-follow";
 import { productPhotoFile, productPhotos } from "../../shared/product-photos";
-import { assertCommitted, committedIds, NOT_COMMITTED } from "../../shared/ready-check";
+import {
+  assertCommitted,
+  committedIds,
+  NOT_COMMITTED,
+  voiceNotReadText,
+} from "../../shared/ready-check";
 import {
   followingSubtitles,
   hasSubtitles,
@@ -204,6 +210,7 @@ import {
   madeByProvider,
   migrateJob,
   modelsOf,
+  narratorWhoCannotRead,
   newJob,
   nextActions,
   nextAverage,
@@ -226,6 +233,7 @@ import {
   stepGaveUp,
   stepReportedFailure,
   stepThrew,
+  stillRefused,
   stillToDrawAgain,
   stopJob,
   type VideoJob,
@@ -363,6 +371,7 @@ import {
   submitLiveFrame,
   submitMotion,
 } from "./steps";
+import { FACE_STILL_SHOWN, NO_PROBLEM, stillVerdict } from "./still-people";
 import { removePackedEntries, trimVideoFolder } from "./trim";
 
 const JOB_FILE = "job.json";
@@ -901,6 +910,7 @@ async function createJob(
     ),
     useEnvironment: hasPlace(series, ws.assets),
     models: ownOrSeriesModels(series?.models, ownModels),
+    speechReadOnly: isSpeakerUnseen(series?.format),
     now: nowIso(),
   });
   if (ownModels) job.ownModels = ownModels;
@@ -969,7 +979,12 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
   assertStagedToMake(current, script);
   if (current?.status !== "running" && current?.status !== "waiting") await assertRoomFor(1);
   const available = current ? await availabilityIn(current.seriesId) : (j: VideoJob) => j;
-  const voiced = current ? await voiceChoicesOf(current, await assets()) : [];
+  const all = await assets();
+  const voiced = current ? await voiceChoicesOf(current, all) : [];
+  if (current) {
+    const unread = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
+    if (unread) throw new Error(unread);
+  }
   await update(key, (job) =>
     videoUntouched(job) && !(script && readyToMake(job, script))
       ? job
@@ -979,6 +994,11 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
         ),
   );
   return null;
+}
+
+function narrationUnreadText(job: VideoJob, all: readonly Asset[]): string | null {
+  const id = narratorWhoCannotRead(job);
+  return id ? voiceNotReadText(all.find((a) => a.id === id)?.name ?? "?") : null;
 }
 
 function spendingStarts(job: VideoJob, series: Series | undefined, now: string): VideoJob {
@@ -1415,11 +1435,17 @@ export async function runAll(sessionId: string): Promise<null> {
     toMake(scriptId, jobs.get(keyOf(sessionId, scriptId))),
   );
   if (starting.length) await assertRoomFor(starting.length);
+  const unread = new Set<string>();
   for (const scriptId of starting) {
     const key = keyOf(sessionId, scriptId);
     const current = jobs.get(key);
     if (!current || !toMake(scriptId, current)) continue;
     const voiced = await voiceChoicesOf(current, all);
+    const refused = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
+    if (refused) {
+      unread.add(refused);
+      continue;
+    }
     await update(key, (job) =>
       toMake(scriptId, job)
         ? runThrough(
@@ -1429,6 +1455,7 @@ export async function runAll(sessionId: string): Promise<null> {
         : job,
     );
   }
+  if (unread.size) throw new Error([...unread].join(". "));
   return null;
 }
 
@@ -2523,11 +2550,20 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
   try {
     await download(url, path, { framePath: await fixtureStill(job, frame) });
     await online(key);
-    problem = job.plan
+    const check = job.plan
       ? await checkStill(frame, path, job.plan, job.sessionId, await productsShownIn(job, frame))
-      : null;
-    if (problem && !frame.redone && jobs.get(key)?.status === "running") {
-      const rejected = problem;
+      : NO_PROBLEM;
+    problem = check.problem;
+    const verdict = stillVerdict(check, frame, Boolean(job.speechReadOnly));
+    if (verdict === "refuse") {
+      await update(key, (j) => ({
+        ...j,
+        frames: j.frames.map((f) => (f.id === frameId ? stillRefused(f, FACE_STILL_SHOWN) : f)),
+      }));
+      return;
+    }
+    if (verdict === "draw-again" && jobs.get(key)?.status === "running") {
+      const rejected = check.problem ?? "";
       await update(key, (j) => ({
         ...j,
         frames: j.frames.map((f) =>

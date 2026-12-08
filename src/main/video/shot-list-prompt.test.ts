@@ -140,6 +140,11 @@ describe("a format whose speaker is never on screen", () => {
     expect(seen).not.toMatch(/narrat/i);
   });
 
+  it("never tells the director a sound in square brackets is heard, since the voice reads none", () => {
+    expect(forSpeaker(DIRECTOR_PROMPT, true)).not.toMatch(/square brackets/);
+    expect(forSpeaker(DIRECTOR_PROMPT, false)).toMatch(/square brackets[\s\S]*it is heard/);
+  });
+
   it("asks for pictures without people and shots that never speak", () => {
     const unseen = shotListPrompt(BASE, { ...VIDEO, speakerUnseen: true });
     tidy(unseen);

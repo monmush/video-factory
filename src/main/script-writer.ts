@@ -95,6 +95,7 @@ export function rulesFor(ctx: WriterContext, targetSec: number | null, hasProduc
     closingStated: ctx.closingStated,
     accents: castAccents(ctx.characters),
     formatRules: ctx.format?.writing ?? [],
+    soundCues: !ctx.format?.speakerUnseen,
   });
 }
 
