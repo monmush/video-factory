@@ -10,6 +10,7 @@ import { directionAt } from "../../shared/direction";
 import { failedUnpaid } from "../../shared/edit-in-place";
 import type { Asset, ChatPart, Script } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
+import { scenesText, waitingDrafts } from "../../shared/line-words";
 import { MAX_NOTES, NOTE_AREAS, type Note } from "../../shared/notes";
 import {
   fasterThanBrisk,
@@ -39,7 +40,7 @@ import {
   type StagingStatus,
   stageable,
 } from "../../shared/staging-status";
-import { canFix, type FixChange } from "../../shared/video-fix";
+import { canFix, type FixChange, wordsChangeable } from "../../shared/video-fix";
 import {
   doneShots,
   followSeriesModels,
@@ -285,6 +286,13 @@ function describeVideo(
       ? 'Có bản trước lần sửa gần nhất (người dùng tự bấm "Bản trước" để quay lại).'
       : "",
     `Lời thoại:\n${job.lines.map((l, i) => `${i + 1}. ${l.speaker}: ${l.text}`).join("\n")}`,
+    waitingDrafts(job).length
+      ? `Lời mới đang chờ làm lại (video chưa đổi; người dùng giữ nút ở cảnh trong bước Video, hoặc change_words):\n${waitingDrafts(
+          job,
+        )
+          .map((d) => `câu ${d.line + 1}: ${d.text}`)
+          .join("\n")}`
+      : "",
     stills.length ? `Khung hình:\n${stills.join("\n")}` : "",
     shots.length ? `Cảnh (thứ tự trong video):\n${shots.join("\n")}` : "",
   ]
@@ -343,6 +351,16 @@ const changeShape = z.discriminatedUnion("op", [
     line: z.number().int().min(1),
     shots: z.array(shotShape).min(1).max(6),
   }),
+  z.object({
+    op: z.literal("change_words"),
+    line: z.number().int().min(1).describe("Số câu thoại như read_video"),
+    text: z
+      .string()
+      .min(1)
+      .max(600)
+      .describe("Nguyên văn cả câu mới: cùng người nói, cùng vị trí, chỉ đổi chữ"),
+    note: z.string().optional().describe("Tiếng Anh, chỉ khi cần: điều cần sửa thêm ở cách nói"),
+  }),
 ]);
 
 function toChanges(
@@ -368,6 +386,15 @@ function toChanges(
       const character = named(cast, change.still);
       if (!character) throw new Error(`Không có nhân vật "${change.still}" trong video này`);
       return { op: "redo_still", frame: `character:${character.id}`, note: change.note };
+    }
+    if (change.op === "change_words") {
+      const note = change.note?.trim();
+      return {
+        op: "change_words",
+        line: change.line - 1,
+        text: change.text.replace(/\s+/g, " ").trim(),
+        ...(note ? { note } : {}),
+      };
     }
     const line = change.line - 1;
     const shots = change.shots.map((s): PlannedShot => {
@@ -702,6 +729,19 @@ const fixParts = (price: { stills: number; shots: number }) =>
     .filter(Boolean)
     .join(", ") || "phần ghép";
 
+const wordsTitle = (fixes: readonly FixChange[]) => {
+  const lines = fixes.flatMap((c) => (c.op === "change_words" ? [c.line + 1] : []));
+  return lines.length ? `Đổi lời câu ${lines.join(", ")}` : null;
+};
+
+const remadeParts = (
+  fixes: readonly FixChange[],
+  price: { stills: number; shots: number; scenes: number[] },
+) => (wordsTitle(fixes) && price.scenes.length ? scenesText(price.scenes) : fixParts(price));
+
+const FIX_CHANGES_TEXT =
+  "redo_shot (quay lại một cảnh; cảnh speaker thì tạo lại đoạn lời nói của nó; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại), change_words (đổi chữ của một hay nhiều câu thoại của video đã xong, cùng người nói, cùng vị trí: chỉ đoạn lời có chữ đổi được tạo lại, kịch bản và dàn dựng theo lời mới, cùng kịch bản, không có bản mới).";
+
 export const TOOLS = [
   define({
     name: "list_scripts",
@@ -835,7 +875,7 @@ export const TOOLS = [
   define({
     name: "edit_lines",
     description:
-      "Sửa, thêm hoặc xóa vài câu thoại của một kịch bản; mọi câu khác giữ nguyên từng chữ. line và after là số câu như khi đọc kịch bản trước lần gọi này (read_scripts), kể cả khi cùng lần gọi có thêm hay xóa câu khác. Kịch bản [đã có video] được sửa trên bản mới. Trả về các câu đã đổi và độ dài ước tính.",
+      "Sửa, thêm hoặc xóa vài câu thoại của một kịch bản; mọi câu khác giữ nguyên từng chữ. line và after là số câu như khi đọc kịch bản trước lần gọi này (read_scripts), kể cả khi cùng lần gọi có thêm hay xóa câu khác. Kịch bản [đã có video] được sửa trên bản mới. Chỉ đổi chữ vài câu của một video đã xong (sửa câu này trong video, không cần bản mới): dùng change_words của propose_video_fix hoặc fix_video, hay draft_line_words. Trả về các câu đã đổi và độ dài ước tính.",
     shape: {
       number: z.number().int().min(1),
       changes: z.array(lineChangeShape).min(1).max(30),
@@ -1339,8 +1379,7 @@ export const TOOLS = [
 
   define({
     name: "propose_video_fix",
-    description:
-      "Đề xuất sửa một video mà không đổi lời thoại. Công cụ tính giá và hiện đề xuất kèm nút cho người dùng; KHÔNG tự chạy. Chỉ phần bị đổi được tạo lại. Các thay đổi: redo_shot (quay lại một cảnh; cảnh speaker thì tạo lại đoạn lời nói của nó; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại).",
+    description: `Đề xuất sửa một video. Công cụ tính giá và hiện đề xuất kèm nút cho người dùng; KHÔNG tự chạy. Chỉ phần bị đổi được tạo lại. Các thay đổi: ${FIX_CHANGES_TEXT}`,
     shape: {
       number: z.number().int().min(1),
       summary: z
@@ -1361,6 +1400,8 @@ export const TOOLS = [
       if (job.packedAt) return `${PACKED_NO_FIX}.`;
       if (!canFix(job)) return `Video #${number} ${STATUS[job.status]}.`;
       const fixes = toChanges(changes, job, (await getWorkspace()).assets, script);
+      const title = wordsTitle(fixes);
+      if (title) host.label(`${title}, video #${number}`);
       const price = await video.priceFix(host.sessionId, script.id, fixes);
       host.proposeFix({
         scriptId: script.id,
@@ -1369,21 +1410,63 @@ export const TOOLS = [
         priceUsd: price.priceUsd,
         shots: price.shots,
         stills: price.stills,
+        ...(title ? { scenes: price.scenes } : {}),
         rev: price.rev,
       });
       await rememberFix(host, script, job, { summary, changes, priceUsd: price.priceUsd });
-      const parts = [
-        price.stills ? `${price.stills} khung hình` : "",
-        price.shots ? `${price.shots} cảnh` : "",
-      ].filter(Boolean);
       const earlier = await recentFeedback(job.seriesId, true);
-      return `Đã hiện đề xuất kèm nút cho người dùng: tạo lại ${parts.join(", ") || "phần ghép"}, giá ${
+      return `Đã hiện đề xuất kèm nút cho người dùng: ${title ? `${title}, ` : ""}tạo lại ${remadeParts(fixes, price)}, giá ${
         price.priceUsd > 0 ? `khoảng ${formatCost(price.priceUsd)}` : "miễn phí"
       }. Chưa có gì được tạo lại; người dùng tự giữ nút để đồng ý. Trả lời một câu ngắn, không nhắc lại giá, rồi hỏi ghi nhớ bằng offer_choices.${
         earlier
           ? `\n\nGóp ý trước đây trong series (nếu giống góp ý này, nói một câu là đã gặp trước đây):\n${earlier}`
           : ""
       }`;
+    },
+  }),
+
+  define({
+    name: "draft_line_words",
+    description:
+      "Lưu lời mới cho một câu của video đã xong mà chưa làm lại gì, đúng như người dùng gõ vào ô Lời thoại của cảnh ở bước Video. Miễn phí, không đổi video, kịch bản hay dàn dựng. Trả về các cảnh sẽ làm lại và giá ước tính cho mọi câu đang chờ; người dùng giữ nút ở cảnh đó để làm. line là số câu như read_video. text là nguyên văn cả câu mới; text trống thì bỏ lời đang chờ của câu đó.",
+    shape: {
+      number: z.number().int().min(1),
+      line: z.number().int().min(1),
+      text: z.string().max(600),
+    },
+    pending: "Lưu lời mới",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
+    async run({ number, line, text }, host) {
+      const { scripts } = await pick(host.sessionId, [number]);
+      const script = scripts[0] as Script;
+      host.label(`Lưu lời câu ${line}, video #${number}`);
+      const job = await video.jobFor(host.sessionId, script.id);
+      if (!job) return `#${number} chưa có video.`;
+      if (job.packedAt) return `${PACKED_NO_FIX}.`;
+      if (!wordsChangeable(job)) {
+        return `Chỉ đổi lời được trên video đã xong; video #${number} ${STATUS[job.status]}.`;
+      }
+      if (!job.lines[line - 1]) return `Video #${number} có ${job.lines.length} câu.`;
+      const saved = await video.draftWords(host.sessionId, script.id, line - 1, text);
+      const drafts = waitingDrafts(saved);
+      if (!drafts.length) return `#${number} không còn lời nào chờ làm lại.`;
+      const waiting = drafts.map((d) => `câu ${d.line + 1}: ${d.text}`).join("\n");
+      const changes: FixChange[] = drafts.map((d) => ({
+        op: "change_words",
+        line: d.line,
+        text: d.text,
+      }));
+      const next = host.outside
+        ? "Muốn làm ngay: báo giá cho người dùng, họ đồng ý thì gọi fix_video với change_words."
+        : "Muốn làm ngay: propose_video_fix với change_words.";
+      try {
+        const price = await video.priceFix(host.sessionId, script.id, changes);
+        return `Đã lưu. Lời chờ làm lại của #${number}:\n${waiting}\nNgười dùng mở một cảnh của câu đó ở bước Video rồi giữ nút: làm lại ${scenesText(price.scenes)}, khoảng ${formatCost(price.priceUsd)}. Chưa có gì được làm lại. ${next}`;
+      } catch (error) {
+        return `Đã lưu lời chờ của #${number}:\n${waiting}\nNhưng chưa làm lại được: ${outsideError(error instanceof Error ? error.message : String(error))}.`;
+      }
     },
   }),
 
@@ -1505,8 +1588,7 @@ export const TOOLS = [
 
   define({
     name: "fix_video",
-    description:
-      "Sửa một video đã xong hoặc đang dừng chờ duyệt các cảnh chính, không đổi lời thoại. Chỉ phần bị đổi được tạo lại; bản trước được giữ để người dùng quay lại. TỐN TIỀN. Lần gọi đầu (không có quote) chỉ báo việc sẽ làm và giá: báo người dùng, chỉ khi họ đồng ý mới gọi lại với quote. Luôn read_video trước. Các thay đổi: redo_shot (quay lại một cảnh; cảnh speaker thì tạo lại đoạn lời nói của nó; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại).",
+    description: `Sửa một video đã xong hoặc đang dừng chờ duyệt các cảnh chính. Chỉ phần bị đổi được tạo lại; bản trước được giữ để người dùng quay lại (cả lời cũ). TỐN TIỀN. Lần gọi đầu (không có quote) chỉ báo việc sẽ làm và giá: báo người dùng, chỉ khi họ đồng ý mới gọi lại với quote. Luôn read_video trước. Các thay đổi: ${FIX_CHANGES_TEXT}`,
     shape: fixChangeShape,
     pending: "Sửa video",
     cost: "spends",
@@ -1514,19 +1596,21 @@ export const TOOLS = [
     destructive: true,
     async price({ number, summary, changes }, host) {
       const fix = await fixToMake(host.sessionId, { number, changes });
+      const title = wordsTitle(fix.fixes);
       return {
-        what: `Sửa video #${number}: ${summary.trim()}. Tạo lại ${fixParts(fix.price)}.`,
+        what: `${title ? `${title}, video #${number}` : `Sửa video #${number}`}: ${summary.trim()}. Tạo lại ${remadeParts(fix.fixes, fix.price)}.`,
         ...fixPlanOf(fix),
       };
     },
     async run({ number, summary, changes }, host) {
       const fix = await fixToMake(host.sessionId, { number, changes });
       assertPlanHolds(host.quoted, fixPlanOf(fix));
-      host.label(`Sửa video #${number}`);
       const { script, job, fixes, price } = fix;
+      const title = wordsTitle(fixes);
+      host.label(title ? `${title}, video #${number}` : `Sửa video #${number}`);
       await video.fix(host.sessionId, script.id, fixes, price.rev);
       await rememberFix(host, script, job, { summary, changes, priceUsd: price.priceUsd });
-      return `Đã bắt đầu sửa #${number}: tạo lại ${fixParts(price)}, khoảng ${formatCost(price.priceUsd)}. Người dùng thấy ở bước Video và quay lại bản trước được ở đó. Xem tiến độ bằng list_videos.`;
+      return `Đã bắt đầu sửa #${number}: ${title ? `${title}, ` : ""}tạo lại ${remadeParts(fixes, price)}, khoảng ${formatCost(price.priceUsd)}. ${title ? "Kịch bản và dàn dựng đã theo lời mới. " : ""}Người dùng thấy ở bước Video và quay lại bản trước được ở đó. Xem tiến độ bằng list_videos.`;
     },
   }),
 

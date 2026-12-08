@@ -127,6 +127,7 @@ export type ChatPart =
       priceUsd: number;
       shots: number;
       stills: number;
+      scenes?: number[];
       rev: number;
       applied?: boolean;
     };

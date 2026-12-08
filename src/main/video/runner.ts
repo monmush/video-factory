@@ -174,6 +174,7 @@ import {
   applyFix,
   type FixChange,
   fixPriceUsd,
+  fixScenes,
   fixScope,
   MADE_THE_OLD_WAY,
   restorePrevious,
@@ -1443,6 +1444,7 @@ export async function priceFix(sessionId: string, scriptId: string, changes: Fix
   return {
     priceUsd: fixPriceUsd(job, changes, nowIso()),
     ...fixScope(job, changes, nowIso()),
+    scenes: fixScenes(job, changes, nowIso()),
     rev: job.rev ?? 0,
   };
 }
