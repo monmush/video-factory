@@ -29,8 +29,9 @@ export function clearMarks(board: Board) {
 }
 
 export const DEFAULT_TARGET_SEC = 45;
-const MIN_TARGET_SEC = 10;
-const MAX_TARGET_SEC = 180;
+export const MIN_TARGET_SEC = 10;
+export const MAX_TARGET_SEC = 210;
+export const MAX_SCRIPT_LINES = 80;
 
 export function clampTarget(value: unknown): number | null {
   const n = Number(value);

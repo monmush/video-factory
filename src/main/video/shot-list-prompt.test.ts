@@ -85,7 +85,7 @@ describe("the staging prompt and the series' material", () => {
       material: { offer: withClip, names: NAMES },
     });
     expect(prompt).toContain(
-      "list a new picture for it.\n\nThe master already has its moving clip of 4.2 s: a `motion` shot of at most 4.2 seconds that starts from `master` replays it. Write that shot's `motion` as null.",
+      "list a new picture for it.\n\nThe master already has its moving clip of 4.2 s: a `motion` shot that starts from `master` and is about as long as the clip (up to one second shorter, never longer) replays it. Write that shot's `motion` as null. A shot of another length gets its own `motion`.",
     );
   });
 

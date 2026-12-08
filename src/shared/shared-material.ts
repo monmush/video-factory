@@ -1,5 +1,5 @@
-import { plannedMotion } from "./material";
-import { shotModelId } from "./model-requests";
+import { notLongerThanNewClip, plannedMotion } from "./material";
+import { shotAskedSec, shotModelId } from "./model-requests";
 import {
   frameFor,
   frameModelId,
@@ -79,7 +79,11 @@ export function sharedClip(
   const motion = plannedMotion(job, shot);
   if (!mayReplayClip(job, shot, frame) || wanted === null || !motion) return "no";
   const lengthNotKnownYet = (s: JobShot) => plannedSec(s) === null;
-  const longEnough = (s: JobShot) => lengthNotKnownYet(s) || (plannedSec(s) as number) >= wanted;
+  const newClipSec = shotAskedSec(job, shot);
+  const fits = (other: VideoJob, s: JobShot) =>
+    lengthNotKnownYet(s) ||
+    ((plannedSec(s) as number) >= wanted &&
+      notLongerThanNewClip(shotAskedSec(other, s) ?? (plannedSec(s) as number), newClipSec));
   const sameClip = otherRunningInSeries(job, all).flatMap((other) => {
     const maker = other.frames.find(
       (f) =>
@@ -95,7 +99,7 @@ export function sharedClip(
             frameFor(other, s)?.id === maker.id &&
             plannedMotion(other, s) === motion &&
             shotModelId(other, s) === shotModelId(job, shot) &&
-            longEnough(s),
+            fits(other, s),
         )
       : [];
   });

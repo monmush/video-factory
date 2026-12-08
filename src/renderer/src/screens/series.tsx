@@ -1,5 +1,5 @@
 import { daysUntilPacked } from "@shared/archive";
-import { boardOrder } from "@shared/board";
+import { boardOrder, formatSeconds } from "@shared/board";
 import type { Asset, Series, Session } from "@shared/ipc";
 import type { SeriesModels } from "@shared/models";
 import {
@@ -547,7 +547,7 @@ function EditSeriesForm({ series, onDone }: { series: Series; onDone: () => void
                   value={targetSec}
                   choices={lengthChoices(targetSec).map((sec) => ({
                     value: sec,
-                    label: `${sec} giây`,
+                    label: formatSeconds(sec),
                   }))}
                   onChange={setTargetSec}
                 />

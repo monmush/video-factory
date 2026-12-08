@@ -1,3 +1,4 @@
+import { formatSeconds } from "@shared/board";
 import type { Series } from "@shared/ipc";
 import {
   directionText,
@@ -282,7 +283,7 @@ function GuideCard({
           </GuideRow>
         )}
         <GuideRow label="Độ dài">
-          <RowText text={`${guide.targetSec} giây`} guessed={guide.targetSecGuessed} />
+          <RowText text={formatSeconds(guide.targetSec)} guessed={guide.targetSecGuessed} />
         </GuideRow>
       </dl>
       <div className="flex flex-wrap items-center justify-end gap-2">

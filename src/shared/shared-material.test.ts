@@ -159,6 +159,12 @@ describe("a moving clip shared with a video made at the same time", () => {
     expect(clipWaits(taker({ end: 6 }), maker())).toBe(false);
   });
 
+  it("makes its own clip when the maker's will be longer than the one its own shot would ask for", () => {
+    expect(clipWaits(taker({ end: 3 }), maker({ end: 7 }))).toBe(false);
+    const turbo = { model: "kling-2-5-turbo" };
+    expect(clipWaits(taker({ ...turbo, end: 3.5 }), maker({ ...turbo, end: 4.5 }))).toBe(true);
+  });
+
   it("makes its own clip when the maker's shot speaks or failed", () => {
     expect(clipWaits(taker(), maker({ speech: "seg" }))).toBe(false);
     expect(clipWaits(taker(), maker({ state: "failed" }))).toBe(false);

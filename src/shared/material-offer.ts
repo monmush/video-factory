@@ -9,6 +9,7 @@ import {
   shortestClipFrom,
   usablePicture,
 } from "./material";
+import { shotAskedSec } from "./model-requests";
 import { OUTPUT_RESOLUTION } from "./output-size";
 import type { Picture, ShotList } from "./shot-list";
 import type { PlanSeat } from "./shot-plan";
@@ -335,7 +336,8 @@ function shotAvailability(
   const clip = picture
     ? shortestClipFrom(store.items, store.assets, {
         pictureId: picture.id,
-        seconds: liveSeconds(job, shot),
+        shotSec: liveSeconds(job, shot),
+        newClipSec: shotAskedSec(job, shot),
         motion: plannedMotion(job, shot),
         resolution: OUTPUT_RESOLUTION,
       })
