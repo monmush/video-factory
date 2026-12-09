@@ -12,6 +12,8 @@ const DEADLINES: Record<RequestKind, number> = {
   voice: VOICE_DEADLINE_MS,
 };
 
+export const deadlineMs = (kind: RequestKind) => DEADLINES[kind];
+
 export function requestOverdue(
   kind: RequestKind,
   submittedAt: string | undefined,

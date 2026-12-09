@@ -31,6 +31,11 @@ export async function recordFailed(entry: { provider: string; requestId: string 
   await recordSubmitted({ ...entry, failed: true });
 }
 
+export async function falRequestRecords(): Promise<RequestRecord[]> {
+  const text = await readFile(dataFile(REQUESTS), "utf8").catch(() => "");
+  return parseLines<RequestRecord>(text).filter((r) => r.provider === "fal");
+}
+
 export async function openFalRequests(): Promise<RequestRecord[]> {
   const read = (name: string) => readFile(dataFile(name), "utf8").catch(() => "");
   const requests = parseLines<RequestRecord>(await read(REQUESTS)).filter(

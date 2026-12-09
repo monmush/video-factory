@@ -129,7 +129,7 @@ import {
   timedOutMessage,
   unreadableResultMessage,
 } from "../../shared/request-deadline";
-import { reconcileJob, withSending } from "../../shared/request-reconcile";
+import { attachRecord, reconcileJob, sendingOf, withSending } from "../../shared/request-reconcile";
 import {
   basisFits,
   basisInPlace,
@@ -299,7 +299,7 @@ import { record, recordDerived } from "../activity";
 import { asOutsideWork, asOwnerWork, isOutsideWork } from "../agent/outside-work";
 import { followVideoWords, getBoard, onBoardChanged } from "../board";
 import { assertRoomFor } from "../disk-space";
-import { type Canceller, falCancel, falCancelUnlessStarted } from "../fal";
+import { type Canceller, falCancel, falCancelUnlessStarted, UncertainSubmission } from "../fal";
 import { type CancelOutcome, finishedBeforeTheCancel, mayStillBeBilled } from "../fal-queue";
 import {
   dropUnkeptMaterial,
@@ -316,7 +316,7 @@ import { providerMode } from "../providers";
 import { saveFolderForBatch } from "../save-folder";
 import { shareFile } from "../share-file";
 import { afterPendingChanges, getWorkspace } from "../store";
-import { removeOldAttempts } from "../submit-attempts";
+import { attemptVerdict, openAttemptIds, removeOldAttempts } from "../submit-attempts";
 import { recordTurnChange } from "../turn-record";
 import { batchSettled, dockBadge, stayAwakeWhile, watchSleep } from "../unattended";
 import { logUsage, openFalRequests } from "../usage";
@@ -682,6 +682,7 @@ interface LoadedJob {
 
 async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
   const open = await openFalRequests();
+  const uncertain = await openAttemptIds();
   const seriesOf = (seriesId: string) => ws.series.find((s) => s.id === seriesId);
   const read: LoadedJob[] = [];
   for (const session of ws.sessions) {
@@ -706,7 +707,7 @@ async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
         delete job.planning;
         delete job.planningSteps;
         const pinned = withPlaceOfOldVideo(job, seriesPlaceId(series, ws.assets));
-        const found = reconcileJob(pinned, open);
+        const found = reconcileJob(pinned, open, uncertain);
         if (found.attached.length) {
           console.log(`[video] ${name}: attached ${found.attached.join(", ")}`);
         }
@@ -2183,7 +2184,7 @@ function pump() {
   const due = planned.filter(({ action, busyKey }) =>
     isPoll(action)
       ? now - (lastPoll.get(busyKey) ?? 0) >= pollEvery
-      : (heldForMaterial.get(busyKey) ?? 0) <= now,
+      : (actionsHeldUntil.get(busyKey) ?? 0) <= now,
   );
   const limit = requestsAtOnce();
   const pass = withinBudget(due, placesTaken(all), limit);
@@ -2420,9 +2421,47 @@ async function keptModels(key: string): Promise<VideoJob | null> {
   return update(key, (j) => keepModels(j, picked));
 }
 
+const UNCERTAIN_RECHECK_MS = 20_000;
+
+function holdStep(key: string, step: JobStep) {
+  actionsHeldUntil.set(`${key}|${stepKey(step)}`, Date.now() + UNCERTAIN_RECHECK_MS);
+}
+
+async function stillUncertain(key: string, step: JobStep, mark: string): Promise<boolean> {
+  let verdict: Awaited<ReturnType<typeof attemptVerdict>>;
+  try {
+    verdict = await attemptVerdict(mark);
+  } catch (error) {
+    if (!(await offline(key, error))) holdStep(key, step);
+    return true;
+  }
+  if (verdict.state === "accepted") {
+    console.log(`[video] ${stepKey(step)}: found its request ${verdict.record.requestId} at fal`);
+    await update(key, (j) => attachRecord(j, step, verdict.record));
+    return true;
+  }
+  if (verdict.state === "wait") {
+    holdStep(key, step);
+    return true;
+  }
+  return false;
+}
+
 async function markSending(key: string, step: JobStep): Promise<VideoJob | null> {
+  const current = jobs.get(key);
+  const mark = current && sendingOf(current, step);
+  if (mark && (await openAttemptIds()).has(mark) && (await stillUncertain(key, step, mark))) {
+    return null;
+  }
   const picked = await seriesModelsOf(key);
   return update(key, (j) => withSending(keepModels(j, picked), step, randomUUID()));
+}
+
+async function uncertainSubmission(key: string, step: JobStep, error: unknown): Promise<boolean> {
+  if (!(error instanceof UncertainSubmission)) return false;
+  console.warn(`[video] ${stepKey(step)}: not known whether fal got it (${error.message})`);
+  if (!(await offline(key, error.cause))) holdStep(key, step);
+  return true;
 }
 
 async function sendMarked(key: string, frameId: string, inputs: FrameInputs) {
@@ -2477,6 +2516,7 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
     await sendMarked(key, frameId, inputs);
     await online(key);
   } catch (error) {
+    if (await uncertainSubmission(key, { frame: frameId }, error)) return;
     if (providerBusy(error)) {
       await update(key, (j) => stepThrew(j, { frame: frameId }, error, Date.now()));
       return;
@@ -2492,15 +2532,15 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
 const planned = plannedFrame;
 
 const MATERIAL_RECHECK_MS = 2000;
-const heldForMaterial = new Map<string, number>();
+const actionsHeldUntil = new Map<string, number>();
 
 function heldForAnotherVideo(busyKey: string, waits: boolean, what: string): boolean {
   if (!waits) {
-    heldForMaterial.delete(busyKey);
+    actionsHeldUntil.delete(busyKey);
     return false;
   }
-  if (!heldForMaterial.has(busyKey)) console.log(`[video] ${what} waits for another video`);
-  heldForMaterial.set(busyKey, Date.now() + MATERIAL_RECHECK_MS);
+  if (!actionsHeldUntil.has(busyKey)) console.log(`[video] ${what} waits for another video`);
+  actionsHeldUntil.set(busyKey, Date.now() + MATERIAL_RECHECK_MS);
   return true;
 }
 
@@ -2512,11 +2552,11 @@ async function pictureFromAnotherVideo(
   const busyKey = `${key}|${actionKey({ kind: "frame", frame: frame.id })}`;
   const from = () => sharedPicture(job, frame, [...jobs.values()]);
   if (!mayTakeFromMaterial(job, frame) || !(await reusing(job.seriesId))) {
-    heldForMaterial.delete(busyKey);
+    actionsHeldUntil.delete(busyKey);
     return false;
   }
   if (from() === "being-filed" && (await takenFromMaterial(key, job, frame))) {
-    heldForMaterial.delete(busyKey);
+    actionsHeldUntil.delete(busyKey);
     return true;
   }
   return heldForAnotherVideo(
@@ -2535,11 +2575,11 @@ async function clipFromAnotherVideo(
   const busyKey = `${key}|${actionKey({ kind: "submit-shot", index: shot.index })}`;
   const from = () => sharedClip(job, shot, frame, [...jobs.values()]);
   if (!mayReplayClip(job, shot, frame) || !(await reusing(job.seriesId))) {
-    heldForMaterial.delete(busyKey);
+    actionsHeldUntil.delete(busyKey);
     return false;
   }
   if (from() === "being-filed" && (await replayedFromMaterial(key, job, shot, frame))) {
-    heldForMaterial.delete(busyKey);
+    actionsHeldUntil.delete(busyKey);
     return true;
   }
   return heldForAnotherVideo(
@@ -2875,6 +2915,7 @@ async function runSubmitShot(key: string, job: VideoJob, index: number) {
     }));
     await online(key);
   } catch (error) {
+    if (await uncertainSubmission(key, { shot: index }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
     else await update(key, (j) => stepThrew(j, { shot: index }, error, Date.now()));
   }
@@ -3116,6 +3157,7 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
     });
     await online(key);
   } catch (error) {
+    if (await uncertainSubmission(key, { segment: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
     else await update(key, (j) => stepThrew(j, { segment: id }, error, Date.now()));
   }
@@ -3152,6 +3194,7 @@ async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment)
     });
     await online(key);
   } catch (error) {
+    if (await uncertainSubmission(key, { segment: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
     else await update(key, (j) => stepThrew(j, { segment: id }, error, Date.now()));
   }
@@ -3339,6 +3382,7 @@ async function runSubmitSwap(key: string, job: VideoJob, id: string) {
     });
     await online(key);
   } catch (error) {
+    if (await uncertainSubmission(key, { swap: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
     else await update(key, (j) => stepThrew(j, { swap: id }, error, Date.now()));
   }
@@ -3500,7 +3544,7 @@ async function runSubmitVoice(key: string, job: VideoJob, id: string) {
   if (!voice || !voiceToSend(voice) || jobs.get(key)?.status !== "running") return;
   try {
     if (await sampleExists(voice.file)) {
-      heldForMaterial.delete(voiceBusyKey(key, id));
+      actionsHeldUntil.delete(voiceBusyKey(key, id));
       await patchVoiceOf(key, id, voiceMade);
       return;
     }
@@ -3518,6 +3562,7 @@ async function runSubmitVoice(key: string, job: VideoJob, id: string) {
     }));
     await online(key);
   } catch (error) {
+    if (await uncertainSubmission(key, { voice: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
     else await update(key, (j) => stepThrew(j, { voice: id }, error, Date.now()));
   }
@@ -3606,6 +3651,7 @@ async function runSubmitSound(key: string, job: VideoJob, id: string) {
     const { requestId, model } = await soundMaker(job).submit(job, marked);
     await patchSoundOf(key, id)({ requestId, model, submittedAt: nowIso(), sending: undefined });
   } catch (error) {
+    if (await uncertainSubmission(key, { sound: id }, error)) return;
     await soundFailed(key, id, (error as Error).message || String(error));
   }
 }
