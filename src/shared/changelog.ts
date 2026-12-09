@@ -10,7 +10,7 @@ export const nextBuildChanges: string[] = [
   "Đặt ngân sách cho mỗi video trong cài đặt series: ứng dụng chọn mô hình và độ dài vừa tiền, và video không tự chi quá mức đó.",
   "Đặt ngân sách ngay khi tạo series mới ở trang chủ.",
   "Thêm độ dài video 20 giây.",
-  "Trang series hiện cài đặt rộng rãi, ô nhập yêu cầu luôn nằm ở cuối trang.",
+  "Trang series gọn hơn: video gần đây ở trên cùng, cài đặt, ghi nhớ và tư liệu chia thành ba thẻ.",
 ];
 
 const RELEASES: Release[] = [

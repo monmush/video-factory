@@ -165,7 +165,7 @@ function SeriesSections({
   const notes = series.notes ?? [];
   return (
     <Tabs value={tab} onValueChange={(value: SeriesTab) => onTab(value)}>
-      <TabsList className="mb-6">
+      <TabsList activateOnFocus className="mb-6">
         <TabsTab value="settings">Cài đặt</TabsTab>
         <TabsTab value="notes" className="gap-1.5">
           Ghi nhớ
