@@ -88,8 +88,8 @@ function SeriesView({ seriesId }: { seriesId: string }) {
   };
 
   return (
-    <Page className="@container max-w-6xl">
-      <div className="mb-5 flex items-center gap-2">
+    <Page className="@container flex min-h-full max-w-6xl flex-col pb-0">
+      <div className="mb-6 flex items-center gap-2">
         <SeriesNameField series={series} save={saver.save} />
         {format && <span className="shrink-0 text-xs text-muted-foreground">{format.title}</span>}
         <Menu>
@@ -107,64 +107,61 @@ function SeriesView({ seriesId }: { seriesId: string }) {
         </Menu>
       </div>
 
-      <div className="grid grid-cols-1 gap-y-8 @4xl:grid-cols-[minmax(0,1fr)_24rem] @4xl:grid-rows-[auto_1fr] @4xl:gap-x-10">
-        <div className="min-w-0 @4xl:col-start-1 @4xl:row-start-1">
-          <div className="relative">
-            <Composer
-              textareaRef={input}
-              onCaret={setCaret}
-              onTextKeyDown={mention.keys}
-              value={request}
-              onChange={setRequest}
-              onSubmit={start}
-              busy={busy}
-              rows={2}
-              autoFocus
-              placeholder="Hôm nay làm video gì? Ví dụ: 5 video về sự kiên nhẫn"
-              submitLabel="Tạo video"
+      <SeriesSettings series={series} saver={saver} />
+
+      <div className="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 empty:hidden @4xl:grid-cols-2">
+        {series.notes?.length ? (
+          <section className="min-w-0">
+            <h2 className="mb-1 px-3 font-semibold">Ghi nhớ</h2>
+            <NotesList notes={series.notes} />
+          </section>
+        ) : null}
+
+        {hasMaterial && (
+          <section className="min-w-0">
+            <SeriesTabs seriesId={series.id} tab={tab} onTab={setTab} />
+            <div
+              role="tabpanel"
+              id={`${seriesId}-${tab}`}
+              aria-labelledby={`${seriesId}-${tab}-tab`}
             >
-              <ProductChoiceChip series={series} onError={setError} />
-            </Composer>
-            {mention.popup("inset-x-0", true)}
-          </div>
+              {tab === "recent" ? (
+                <RecentSessions seriesId={series.id} sessions={sessions} />
+              ) : (
+                <SeriesMaterial series={series} items={material} />
+              )}
+            </div>
+          </section>
+        )}
+
+        {!hasMaterial && sessions.length > 0 && (
+          <section className="min-w-0">
+            <h2 className="mb-1 px-3 font-semibold">Gần đây</h2>
+            <RecentSessions seriesId={series.id} sessions={sessions} />
+          </section>
+        )}
+      </div>
+
+      <div className="pointer-events-none sticky bottom-0 z-10 mt-auto bg-linear-to-t from-background from-60% to-transparent pt-8 pb-4">
+        <div className="pointer-events-auto relative mx-auto w-full max-w-3xl">
+          <Composer
+            textareaRef={input}
+            onCaret={setCaret}
+            onTextKeyDown={mention.keys}
+            value={request}
+            onChange={setRequest}
+            onSubmit={start}
+            busy={busy}
+            rows={1}
+            autoFocus
+            placeholder="Hôm nay làm video gì? Ví dụ: 5 video về sự kiên nhẫn"
+            submitLabel="Tạo video"
+            className="shadow-lg/5"
+          >
+            <ProductChoiceChip series={series} onError={setError} />
+          </Composer>
+          {mention.popup("inset-x-0")}
           {error && <p className="mt-2 px-1 text-destructive-foreground">{error}</p>}
-        </div>
-
-        <div className="min-w-0 @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
-          <SeriesSettings series={series} saver={saver} />
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-8 empty:hidden @4xl:col-start-1 @4xl:row-start-2">
-          {hasMaterial && (
-            <section>
-              <SeriesTabs seriesId={series.id} tab={tab} onTab={setTab} />
-              <div
-                role="tabpanel"
-                id={`${seriesId}-${tab}`}
-                aria-labelledby={`${seriesId}-${tab}-tab`}
-              >
-                {tab === "recent" ? (
-                  <RecentSessions seriesId={series.id} sessions={sessions} />
-                ) : (
-                  <SeriesMaterial series={series} items={material} />
-                )}
-              </div>
-            </section>
-          )}
-
-          {!hasMaterial && sessions.length > 0 && (
-            <section>
-              <h2 className="mb-1 px-3 font-semibold">Gần đây</h2>
-              <RecentSessions seriesId={series.id} sessions={sessions} />
-            </section>
-          )}
-
-          {tab === "recent" && series.notes?.length ? (
-            <section>
-              <h2 className="mb-1 px-3 font-semibold">Ghi nhớ</h2>
-              <NotesList notes={series.notes} />
-            </section>
-          ) : null}
         </div>
       </div>
 

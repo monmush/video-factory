@@ -168,7 +168,10 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
   };
 
   return (
-    <section aria-label="Thiết lập series" className="flex min-w-0 flex-col gap-7">
+    <section
+      aria-label="Thiết lập series"
+      className="grid min-w-0 grid-cols-1 items-start gap-x-12 gap-y-8 @3xl:grid-cols-2"
+    >
       <SettingsGroup title="Thành phần">
         <SeriesAssetFields
           value={{
@@ -244,7 +247,7 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
         saveGuide={saveGuide}
       />
 
-      {saver.error && <p className="text-destructive-foreground">{saver.error}</p>}
+      {saver.error && <p className="col-span-full text-destructive-foreground">{saver.error}</p>}
     </section>
   );
 }
@@ -327,7 +330,7 @@ function DirectionGroup({
   return (
     <section
       aria-labelledby={headingId}
-      className={cn("flex flex-col gap-3", unconfirmed && "rounded-lg border p-3")}
+      className={cn("col-span-full flex flex-col gap-3", unconfirmed && "rounded-lg border p-3")}
     >
       <h2 id={headingId} className="text-xs font-medium">
         Định hướng
@@ -347,21 +350,25 @@ function DirectionGroup({
               <p className="text-destructive-foreground">{draft.error}</p>
             </div>
           )}
-          {shown.map((slot) => (
-            <GuideLineField
-              key={slot}
-              slot={slot}
-              line={guide.lines[slot]}
-              guessed={unconfirmed && Boolean(guide.lines[slot]?.guessed)}
-              questions={questionsOn(slot)}
-              busy={busy}
-              autoFocus={focusSlot === slot}
-              onSave={(text) => void saveGuide({ lines: { [slot]: text } })}
-              onAnswer={answer}
-              onFocused={() => setFocusSlot(null)}
-              onLeftEmpty={() => setOpened((slots) => slots.filter((s) => s !== slot))}
-            />
-          ))}
+          {shown.length > 0 && (
+            <div className="grid grid-cols-1 gap-x-6 gap-y-4 @3xl:grid-cols-2">
+              {shown.map((slot) => (
+                <GuideLineField
+                  key={slot}
+                  slot={slot}
+                  line={guide.lines[slot]}
+                  guessed={unconfirmed && Boolean(guide.lines[slot]?.guessed)}
+                  questions={questionsOn(slot)}
+                  busy={busy}
+                  autoFocus={focusSlot === slot}
+                  onSave={(text) => void saveGuide({ lines: { [slot]: text } })}
+                  onAnswer={answer}
+                  onFocused={() => setFocusSlot(null)}
+                  onLeftEmpty={() => setOpened((slots) => slots.filter((s) => s !== slot))}
+                />
+              ))}
+            </div>
+          )}
           {(empty.length > 0 || unconfirmed) && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               {empty.length > 0 ? (
@@ -430,7 +437,7 @@ function GuideLineField({
     if (autoFocus) requestAnimationFrame(() => input.current?.focus());
   }, [autoFocus]);
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className="flex items-center gap-2 text-xs text-muted-foreground">
         {GUIDE_SLOT_LABEL[slot]}
         {guessed && <GuessedTag />}
@@ -439,8 +446,8 @@ function GuideLineField({
         ref={input}
         id={id}
         value={field.draft}
-        rows={1}
-        className="field-sizing-content max-h-40 min-h-0"
+        rows={3}
+        className="field-sizing-content min-h-20 flex-1"
         onChange={(e) => field.setDraft(e.target.value)}
         onFocus={() => {
           field.onFocus();
