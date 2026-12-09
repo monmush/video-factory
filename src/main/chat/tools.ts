@@ -2,7 +2,7 @@ import { appendFile, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PACKED_NO_FIX } from "../../shared/archive";
 import { clampTarget, MAX_SCRIPT_LINES, MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
-import { seriesPickedModels } from "../../shared/cost/budget";
+import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
 import { spentUsd } from "../../shared/cost/charges";
 import { holdPriceUsd, inFlightUsd, unknownPriceSteps } from "../../shared/cost/estimate";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
@@ -75,6 +75,7 @@ import {
 import { quotedReservation } from "../agent/outside-work";
 import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
+import { pricesText, setBudget } from "../budget";
 import { commitToVideos } from "../commit-videos";
 import {
   assertNoOpenOrder,
@@ -607,6 +608,9 @@ const STAGING_SHORT: Partial<Record<StagingStatus, string>> = {
   outdated: "dàn dựng cũ (stage_scripts)",
 };
 
+const AT_CEILING_TEXT = (neededUsd: number) =>
+  `đang chờ ở trần ngân sách, cần thêm ${formatCost(neededUsd)} để xong`;
+
 function startRefusal(
   job: VideoJob | null,
   script: Script,
@@ -616,6 +620,7 @@ function startRefusal(
   assets: readonly Asset[],
 ): string | null {
   if (job?.dubbed) return "video làm theo cách cũ; người dùng tạo lại trong M5 Studio";
+  if (job?.atCeiling) return `${AT_CEILING_TEXT(job.atCeiling.neededUsd)}; dùng continue_video`;
   if (blockers.length) return blockers.join("; ");
   if (!job || job.status === "idle") {
     return readyToMake(job, script, placeId)
@@ -749,6 +754,7 @@ function videoStateLine(
     case "review":
       return `dừng chờ duyệt các cảnh chính và giọng; quay tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
     case "stopped":
+      if (job.atCeiling) return `${AT_CEILING_TEXT(job.atCeiling.neededUsd)} (continue_video)`;
       return `đã dừng; tạo tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
     case "failed":
       return failedUnpaid(job)
@@ -846,6 +852,14 @@ async function fixToMake(
   const fixes = toChanges(changes, job, (await getWorkspace()).assets, script);
   const price = await video.priceFix(sessionId, script.id, fixes);
   return { script, job, fixes, price };
+}
+
+async function heldAtCeilingOf(sessionId: string, number: number) {
+  const { scripts } = await pick(sessionId, [number]);
+  const script = scripts[0] as Script;
+  const held = (await video.jobFor(sessionId, script.id))?.atCeiling;
+  if (!held) throw new Error(`Video #${number} không chờ ở trần ngân sách.`);
+  return { scriptId: script.id, usd: held.neededUsd, state: `${script.id}:${held.at}` };
 }
 
 const fixPlanOf = ({ script, job, fixes, price }: Awaited<ReturnType<typeof fixToMake>>) => ({
@@ -1151,6 +1165,41 @@ export const TOOLS = [
           return `${where}: ${done}. ${lengthLine(r.script, fallbackSec)}`;
         })
         .join("\n");
+    },
+  }),
+
+  define({
+    name: "read_prices",
+    description:
+      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, và giá một video theo mô hình và độ dài. amount: số tiền một video để biết mỗi mô hình làm được dài nhất bao nhiêu giây. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
+    shape: { amount: z.number().positive().max(100).optional() },
+    pending: "Xem giá",
+    cost: "free",
+    reach: "chat-and-outside",
+    readOnly: true,
+    async run({ amount }, host) {
+      host.label("Xem giá");
+      return pricesText(host.sessionId, amount);
+    },
+  }),
+
+  define({
+    name: "set_budget",
+    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series. Miễn phí. usd null là bỏ ngân sách. seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. Tự động chọn mô hình tốt nhất vừa ngân sách; mô hình người dùng chọn tay được giữ. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình Tự động chọn và giá một video.`,
+    shape: {
+      usd: z.number().positive().max(100).nullable(),
+      seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
+    },
+    pending: "Đặt ngân sách",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
+    async run({ usd, seconds }, host) {
+      const { series } = await seriesOf(host.sessionId);
+      host.label(usd === null ? "Bỏ ngân sách" : `Ngân sách ${formatCost(usd)}`);
+      const saved = await setBudget(series.id, usd, seconds);
+      if (!saved.budget) return "Đã bỏ ngân sách. Video không còn trần theo ngân sách.";
+      return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Tự động dùng ${saved.modelName}, khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
     },
   }),
 
@@ -1661,7 +1710,7 @@ export const TOOLS = [
   define({
     name: "make_videos",
     description:
-      "Tạo video cho các kịch bản đã dàn dựng đúng với lời hiện tại, như nút Tạo video trong M5 Studio; cũng là nút quay tiếp sau khi người dùng duyệt các cảnh chính, và tạo tiếp video đã dừng hoặc lỗi giữa chừng. TỐN TIỀN. Lần gọi đầu (không có quote) chỉ báo việc sẽ làm và giá, chưa làm gì: báo người dùng, và chỉ khi họ đồng ý mới gọi lại với quote. Video đầu tiên của series dừng sau các cảnh chính và giọng để duyệt (xem bằng view_scene_picture).",
+      "Tạo video cho các kịch bản đã dàn dựng đúng với lời hiện tại, như nút Tạo video trong M5 Studio; cũng là nút quay tiếp sau khi người dùng duyệt các cảnh chính, và tạo tiếp video đã dừng hoặc lỗi giữa chừng. TỐN TIỀN. Lần gọi đầu (không có quote) chỉ báo việc sẽ làm và giá, chưa làm gì: báo người dùng, và chỉ khi họ đồng ý mới gọi lại với quote. Video đầu tiên của series dừng sau các cảnh chính và giọng để duyệt (xem bằng view_scene_picture). Series có ngân sách thì mỗi video không tự chi quá trần; hết trần thì video chờ (continue_video).",
     shape: { numbers: z.array(z.number().int().min(1)).min(1).max(30) },
     pending: "Tạo video",
     cost: "spends",
@@ -1813,6 +1862,30 @@ export const TOOLS = [
       await video.fix(host.sessionId, script.id, fixes, price.rev);
       await rememberFix(host, script, job, { summary, changes, priceUsd: price.priceUsd });
       return `Đã bắt đầu sửa #${number}: ${title ? `${title}, ` : ""}tạo lại ${remadeParts(fixes, price)}, khoảng ${formatCost(price.priceUsd)}. ${title ? "Kịch bản và dàn dựng đã theo lời mới. " : ""}Người dùng thấy ở bước Video và quay lại bản trước được ở đó. Xem tiến độ bằng list_videos.`;
+    },
+  }),
+
+  define({
+    name: "continue_video",
+    description:
+      "Cho một video đang chờ ở trần ngân sách chi thêm đúng phần còn thiếu để xong, như nút Tiếp tục ở thẻ video. TỐN TIỀN. Lần gọi đầu (không có quote) chỉ báo giá: báo người dùng, chỉ khi họ đồng ý mới gọi lại với quote. list_videos cho biết video nào đang chờ ở trần.",
+    shape: { number: z.number().int().min(1) },
+    pending: "Tạo tiếp video",
+    cost: "spends",
+    reach: "outside",
+    async price({ number }, host) {
+      const held = await heldAtCeilingOf(host.sessionId, number);
+      return {
+        what: `Video #${number} chi thêm ${formatCost(held.usd)} để xong.`,
+        ...held,
+      };
+    },
+    async run({ number }, host) {
+      const held = await heldAtCeilingOf(host.sessionId, number);
+      assertPlanHolds(host.quoted, held);
+      host.label(`Tạo tiếp video #${number}`);
+      await video.continueAtCeiling(host.sessionId, held.scriptId, held.usd);
+      return `Video #${number} tạo tiếp, thêm khoảng ${formatCost(held.usd)}. Xem tiến độ bằng list_videos.`;
     },
   }),
 

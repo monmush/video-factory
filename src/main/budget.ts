@@ -2,10 +2,14 @@ import { randomUUID } from "node:crypto";
 import { usdPerSec } from "../shared/cost/before-staging";
 import {
   autoModel,
+  BUDGET_LENGTH_CHOICES,
+  BUDGET_MODEL_ORDER,
   type BudgetModelId,
   type BudgetSaved,
   budgetTooSmall,
+  ceilingOfBudget,
   lengthForBudget,
+  longestSecWithin,
   type PerSecByModel,
   perSecByModel,
   priceAtUsd,
@@ -13,7 +17,8 @@ import {
   seriesPickedModels,
   shortestVideoUsd,
 } from "../shared/cost/budget";
-import { type BatchBudget, batchLines } from "../shared/cost/budget-batch";
+import { type BatchBudget, type BatchLine, batchLines } from "../shared/cost/budget-batch";
+import { spentUsd } from "../shared/cost/charges";
 import { formatCost } from "../shared/credits";
 import type { Series } from "../shared/ipc";
 import { modelName, resolvedModels } from "../shared/models";
@@ -113,10 +118,10 @@ export async function budgetOf(seriesId: string): Promise<BudgetSaved> {
   return savedAnswer(await seriesOf(seriesId), await budgetPrices(seriesId));
 }
 
-export async function batchBudget(sessionId: string): Promise<BatchBudget | null> {
+async function priceLines(sessionId: string) {
   const { ws, session } = await board.findSession(sessionId);
   const series = ws.series.find((s) => s.id === session.seriesId);
-  if (!series?.budget) return null;
+  if (!series) throw new Error("Không tìm thấy series");
   const picked = seriesPickedModels(series);
   const follow = (job: VideoJob) => followSeriesModels(job, picked);
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
@@ -125,17 +130,69 @@ export async function batchBudget(sessionId: string): Promise<BatchBudget | null
     allJobs: await video.allJobs(),
   };
   const scripts = finishedScripts((await board.getBoard(sessionId)).scripts).filter(stageable);
-  return {
-    budgetUsd: series.budget.usd,
-    lines: batchLines({
-      scripts,
-      jobOf: (id) => jobs.get(id),
-      usdPerSec: usdPerSec(resolvedModels(picked), made),
-      seriesTargetSec: seriesTargetSec(series),
-      seriesPlaceId: seriesPlaceId(series, ws.assets),
-      budgetUsd: series.budget.usd,
-    }),
-  };
+  const budgetUsd = series.budget?.usd ?? Number.POSITIVE_INFINITY;
+  const lines = batchLines({
+    scripts,
+    jobOf: (id) => jobs.get(id),
+    usdPerSec: usdPerSec(resolvedModels(picked), made),
+    seriesTargetSec: seriesTargetSec(series),
+    seriesPlaceId: seriesPlaceId(series, ws.assets),
+    budgetUsd,
+  });
+  return { series, jobs, lines };
+}
+
+export async function batchBudget(sessionId: string): Promise<BatchBudget | null> {
+  const { series, lines } = await priceLines(sessionId);
+  return series.budget ? { budgetUsd: series.budget.usd, lines } : null;
+}
+
+const lengthPrices = (model: BudgetModelId, table: PerSecByModel) =>
+  BUDGET_LENGTH_CHOICES.map(
+    (sec) => `${sec} giây ${formatCost(priceAtUsd(sec, model, table))}`,
+  ).join(", ");
+
+const longestFor = (usd: number, model: BudgetModelId, table: PerSecByModel) => {
+  const sec = longestSecWithin(usd, model, table);
+  return sec >= SHORTEST_BUDGET_SEC ? `dài nhất ${sec} giây` : "không đủ";
+};
+
+function lineText(number: number, line: BatchLine, job: VideoJob | undefined): string {
+  const price = `${line.exact ? "" : "khoảng "}${formatCost(line.usd)}`;
+  const tags = [
+    line.exact ? "giá sau dàn dựng" : "ước tính theo độ dài",
+    line.over && !line.kept ? "vượt ngân sách" : null,
+    line.kept ? "giữ nguyên dù vượt" : null,
+    job && job.status !== "idle" ? `đã chi ${formatCost(spentUsd(job))}` : null,
+    job?.ceilingUsd !== undefined ? `trần ${formatCost(job.ceilingUsd)}` : null,
+    job?.atCeiling ? `đang chờ ở trần, cần thêm ${formatCost(job.atCeiling.neededUsd)}` : null,
+  ].filter(Boolean);
+  return `#${number}: ${price} (${tags.join("; ")})`;
+}
+
+export async function pricesText(sessionId: string, amountUsd?: number): Promise<string> {
+  const { series, jobs, lines } = await priceLines(sessionId);
+  const table = await budgetPrices(series.id);
+  const targetSec = seriesTargetSec(series);
+  const ordered = await board.orderedScripts(sessionId);
+  const numberOf = (id: string) => ordered.findIndex((s) => s.id === id) + 1;
+  const budget = series.budget;
+  const total = lines.reduce((n, l) => n + l.usd, 0);
+  const head = budget
+    ? `Ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây, Tự động đang dùng ${modelName("speech", seriesPickedModels(series)?.speech ?? budget.model)}.`
+    : `Series chưa đặt ngân sách. Độ dài series ${targetSec} giây.`;
+  const batch = lines.length
+    ? `${lines.map((l) => lineText(numberOf(l.scriptId), l, jobs.get(l.scriptId))).join("\n")}\nTổng ${lines.length} video: ${formatCost(total)}${
+        budget ? ` trên ${formatCost(lines.length * budget.usd)}` : ""
+      }.`
+    : "Chưa có kịch bản nào để tính giá.";
+  const models = BUDGET_MODEL_ORDER.map(
+    (m) =>
+      `${modelName("speech", m)}: ${lengthPrices(m, table)}${
+        amountUsd ? `; với ${formatCost(amountUsd)} ${longestFor(amountUsd, m, table)}` : ""
+      }`,
+  ).join("\n");
+  return `${head}\n\n${batch}\n\nGiá một video theo mô hình và độ dài (học từ video đã làm):\n${models}`;
 }
 
 export async function shortenScripts(sessionId: string, scriptIds: readonly string[]) {
