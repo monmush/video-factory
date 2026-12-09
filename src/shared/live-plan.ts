@@ -759,7 +759,7 @@ export interface CostTable {
 export const ROUTE_LABEL: Record<Route, string> = {
   "lip-sync": "Nói",
   motion: "Chuyển động",
-  "still-move": "Ảnh trượt",
+  "still-move": "Ảnh tĩnh",
   product: "Sản phẩm",
 };
 

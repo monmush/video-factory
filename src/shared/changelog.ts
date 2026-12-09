@@ -6,6 +6,7 @@ export interface Release {
 
 export const nextBuildChanges: string[] = [
   "Khi một câu thoại bị từ chối, video báo đúng câu đó, không gửi lại lời cũ và gợi ý lời khác để tạo tiếp.",
+  'Trong bảng chi phí, "Ảnh trượt" nay gọi là "Ảnh tĩnh".',
 ];
 
 const RELEASES: Release[] = [
