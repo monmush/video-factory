@@ -9,6 +9,7 @@ import { orderPrice, ROOM_ABOVE_ESTIMATE, typicalUsdPerSec } from "./before-stag
 import { costToFinishUsd, unknownPriceSteps } from "./estimate";
 
 const TARGET_SEC = 45;
+const PLACE = "room";
 
 const script = (id: string, productIds: string[] = []): Script => ({
   id,
@@ -37,6 +38,25 @@ const madeBefore = (usd: number, models = AUTO_MODELS): VideoJob => ({
 });
 
 describe("the price of an order before staging", () => {
+  it("prices a staged script again by its seconds once the series place has changed", () => {
+    const price = orderPrice({
+      scripts: [script("a", stagedFor("a").productIds)],
+      jobOf: () => stagedFor("a"),
+      models: AUTO_MODELS,
+      seriesTargetSec: TARGET_SEC,
+      seriesJobs: [],
+      seriesPlaceId: "garage",
+    });
+    expect(price.exact).toBe(false);
+    expect(price.lines).toEqual([
+      {
+        scriptId: "a",
+        usd: scriptSeconds(script("a"), TARGET_SEC) * typicalUsdPerSec(AUTO_MODELS),
+        staged: false,
+      },
+    ]);
+  });
+
   it("is exact when every chosen script is already staged", () => {
     const jobs = new Map([
       ["a", stagedFor("a")],
@@ -48,6 +68,7 @@ describe("the price of an order before staging", () => {
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
       seriesJobs: [],
+      seriesPlaceId: PLACE,
     });
     expect(price.exact).toBe(true);
     expect(price.maxUsd).toBeCloseTo(
@@ -63,6 +84,7 @@ describe("the price of an order before staging", () => {
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
       seriesJobs: [],
+      seriesPlaceId: PLACE,
     });
     const unstaged = scriptSeconds(script("b"), TARGET_SEC) * typicalUsdPerSec(AUTO_MODELS);
     expect(price.exact).toBe(false);
@@ -83,6 +105,7 @@ describe("the price of an order before staging", () => {
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
       seriesJobs: [],
+      seriesPlaceId: PLACE,
     });
     expect(price.unpriced).toEqual(["a"]);
     expect(price.lines.map((l) => l.scriptId)).toEqual(["b"]);
@@ -97,6 +120,7 @@ describe("the price of an order before staging", () => {
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
       seriesJobs: [same, other],
+      seriesPlaceId: PLACE,
     });
     const perSec = 30 / (promisedSec(same) as number);
     expect(price.estimateUsd).toBeCloseTo(scriptSeconds(script("b"), TARGET_SEC) * perSec);

@@ -66,6 +66,7 @@ export interface OrderPriceInput {
   models: JobModels;
   seriesTargetSec: number;
   seriesJobs: readonly VideoJob[];
+  seriesPlaceId: string | null;
 }
 
 export function orderPrice({
@@ -74,17 +75,18 @@ export function orderPrice({
   models,
   seriesTargetSec,
   seriesJobs,
+  seriesPlaceId,
 }: OrderPriceInput): OrderPrice {
   const perSec = seriesUsdPerSec(models, seriesJobs) ?? typicalUsdPerSec(models);
   const unpricedNow = (script: Script) => {
     const job = jobOf(script.id);
-    return readyToMake(job, script) && unknownPriceSteps(job) > 0;
+    return readyToMake(job, script, seriesPlaceId) && unknownPriceSteps(job) > 0;
   };
   const lines = scripts
     .filter((s) => !unpricedNow(s))
     .map((script): OrderLine => {
       const job = jobOf(script.id);
-      return readyToMake(job, script)
+      return readyToMake(job, script, seriesPlaceId)
         ? { scriptId: script.id, usd: costToFinishUsd(job) ?? 0, staged: true }
         : {
             scriptId: script.id,

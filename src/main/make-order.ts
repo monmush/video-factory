@@ -2,7 +2,7 @@ import { boardOrder } from "../shared/board";
 import { type OrderPrice, orderPrice } from "../shared/cost/before-staging";
 import { costToFinishUsd, unknownPriceSteps } from "../shared/cost/estimate";
 import { videoUntouched } from "../shared/edit-in-place";
-import type { OrderQuote, Script, Session } from "../shared/ipc";
+import type { Asset, OrderQuote, Script, Session } from "../shared/ipc";
 import {
   type LeftOut,
   nextInOrder,
@@ -23,6 +23,7 @@ import { resolvedModels } from "../shared/models";
 import { makingVideo } from "../shared/paid-work";
 import { committedIds, finishedScripts, readyCheck, type ScriptCheck } from "../shared/ready-check";
 import { seriesTargetSec } from "../shared/series-guide";
+import { placeNeededButGone, seriesPlaceId } from "../shared/series-place";
 import { stageable, stagingStatus } from "../shared/staging-status";
 import { followSeriesModels, type VideoJob } from "../shared/video-job";
 import { spendGuard } from "./agent/agent-spending";
@@ -75,6 +76,7 @@ export async function planOrder(
     models: resolvedModels(series?.models),
     seriesTargetSec: targetSec,
     seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
+    seriesPlaceId: seriesPlaceId(series, ws.assets),
   });
   return {
     session,
@@ -184,19 +186,26 @@ export function orderVideos(
   });
 }
 
+interface OrderSurroundings {
+  scripts: readonly Script[];
+  jobs: ReadonlyMap<string, VideoJob>;
+  placeId: string | null;
+  assets: readonly Asset[];
+}
+
 function stateOf(
   sessionId: string,
-  scripts: readonly Script[],
-  jobs: ReadonlyMap<string, VideoJob>,
+  { scripts, jobs, placeId, assets }: OrderSurroundings,
 ): (scriptId: string) => OrderScript {
   return (scriptId) => {
     const script = scripts.find((s) => s.id === scriptId && !s.deletedAt);
     if (!script) return { kind: "gone" };
     const job = jobs.get(scriptId);
     if (job && !videoUntouched(job)) return { kind: "started", usd: job.firstPass?.usd ?? 0 };
-    const status = stagingStatus(job, script);
+    const status = stagingStatus(job, script, placeId);
     if (status === "failed") return { kind: "failed" };
     if (status === "ready" && job) {
+      if (placeNeededButGone(job, assets)) return { kind: "placeGone" };
       return unknownPriceSteps(job) > 0
         ? { kind: "unpriced" }
         : { kind: "staged", usd: costToFinishUsd(job) ?? 0 };
@@ -209,12 +218,20 @@ function stateOf(
 
 async function statesNow(sessionId: string) {
   const { ws, session } = await board.findSession(sessionId);
-  const models = ws.series.find((s) => s.id === session.seriesId)?.models;
+  const series = ws.series.find((s) => s.id === session.seriesId);
   const { scripts } = await board.getBoard(sessionId);
   const jobs = new Map(
-    (await video.jobsFor(sessionId)).map((j) => [j.scriptId, followSeriesModels(j, models)]),
+    (await video.jobsFor(sessionId)).map((j) => [
+      j.scriptId,
+      followSeriesModels(j, series?.models),
+    ]),
   );
-  return stateOf(sessionId, scripts, jobs);
+  return stateOf(sessionId, {
+    scripts,
+    jobs,
+    placeId: seriesPlaceId(series, ws.assets),
+    assets: ws.assets,
+  });
 }
 
 async function startInOrder(sessionId: string, scriptIds: string[]): Promise<Map<string, number>> {

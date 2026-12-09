@@ -745,6 +745,7 @@ function videoStateLine(
 const LEFT_OUT_TEXT: Record<LeftOutWhy, string> = {
   "staging-failed": "dàn dựng bị lỗi",
   "unknown-price": "có bước chưa biết giá, chờ người dùng giữ nút ở bước Video",
+  "place-gone": "bối cảnh của video không còn trong Thư viện",
   "over-maximum": "giá thật vượt mức tối đa, chờ người dùng giữ nút ở bước Video",
   refused: "chưa tạo được",
   gone: "kịch bản đã xóa",
