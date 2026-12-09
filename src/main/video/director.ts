@@ -2,9 +2,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAX_HOLDS_SEC } from "../../shared/board";
 import { type BuildProduct, buildDirection } from "../../shared/build-direction";
+import { limitsFromBudget } from "../../shared/cost/director-limits";
 import { directionSlot } from "../../shared/direction";
 import { isSpeakerUnseen } from "../../shared/formats";
-import type { Asset } from "../../shared/ipc";
+import type { Asset, Series } from "../../shared/ipc";
 import {
   type LiveContext,
   type LiveDirection,
@@ -13,6 +14,7 @@ import {
 } from "../../shared/live-plan";
 import { type MaterialOffer, withMaterialKeys } from "../../shared/material-offer";
 import { DIRECTOR_AREAS, notesBlock } from "../../shared/notes";
+import { promisedSec } from "../../shared/pace";
 import { productPhotos } from "../../shared/product-photos";
 import { builtinRecipe } from "../../shared/recipe";
 import { restagePlan } from "../../shared/restage";
@@ -31,7 +33,7 @@ import {
   type ShotPlan,
   seatsFor,
 } from "../../shared/shot-plan";
-import { jobPace, modelsOf, type VideoJob } from "../../shared/video-job";
+import { type DirectorLimits, jobPace, modelsOf, type VideoJob } from "../../shared/video-job";
 import { getBoard } from "../board";
 import { providerMode } from "../providers";
 import { getWorkspace } from "../store";
@@ -151,6 +153,14 @@ async function productsToDraw(
   return drawn;
 }
 
+function limitsOf(job: VideoJob, series: Series | undefined): DirectorLimits | null {
+  if (job.budgetLimits) return job.budgetLimits;
+  const promised = promisedSec(job);
+  return series?.budget && promised
+    ? limitsFromBudget(modelsOf(job), promised, series.budget.usd)
+    : null;
+}
+
 export interface DirectMaterial {
   offer: MaterialOffer | null;
   newKey: () => string;
@@ -239,6 +249,7 @@ export async function directJob(
   );
 
   const prompt = shotListPrompt(base, {
+    limits: limitsOf(job, series),
     direction: directionSlot(job.direction),
     reuse: Boolean(material),
     material: { offer, names },

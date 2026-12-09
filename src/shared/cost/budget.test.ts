@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plannedJob, running, withVoices } from "../job.fixture";
+import { plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
 import { nextActions, type VideoJob } from "../video-job";
 import { sendsRequest } from "../video-queue";
 import {
@@ -11,8 +11,10 @@ import {
   shortestVideoUsd,
   startingCeilingUsd,
 } from "./budget";
+import { batchTotal } from "./budget-batch";
 import { continuedPastCeiling, heldAtCeiling, sendPriceUsd, withinCeiling } from "./ceiling";
-import { costToFinishUsd } from "./estimate";
+import { tighterLimits } from "./director-limits";
+import { costToFinishUsd, takenFromMaterial } from "./estimate";
 
 const TABLE: PerSecByModel = {
   "happy-wan": 0.22,
@@ -89,5 +91,45 @@ describe("the ceiling while making", () => {
     expect(going.status).toBe("waiting");
     expect(going.atCeiling).toBeUndefined();
     expect(going.ceilingUsd).toBeCloseTo(costToFinishUsd(job) ?? 0);
+  });
+});
+
+describe("a staged video over budget", () => {
+  const job = plannedJob();
+  const exact = costToFinishUsd(job) ?? 0;
+  const moving = job.shots.filter((s) => s.route === "motion");
+
+  it("gives up moving seconds before pictures", () => {
+    const slightly = tighterLimits(job, WAN_3_MODELS, exact - 0.01);
+    const pictures = job.frames.filter((f) => !takenFromMaterial(f)).length;
+    expect(moving.length).toBeGreaterThan(0);
+    expect(slightly.pictures).toBe(pictures);
+    expect(slightly.movingSec).toBeLessThan(tighterLimits(job, WAN_3_MODELS, exact).movingSec);
+  });
+
+  it("keeps one picture however small the budget", () => {
+    expect(tighterLimits(job, WAN_3_MODELS, 0)).toEqual({ pictures: 1, movingSec: 0 });
+  });
+});
+
+describe("the batch against its budget", () => {
+  const line = (scriptId: string, usd: number, over: boolean, kept = false) => ({
+    scriptId,
+    usd,
+    exact: true,
+    over,
+    kept,
+  });
+  const budget = {
+    budgetUsd: 2,
+    lines: [line("a", 1.8, false), line("b", 2.6, true), line("c", 2.4, true, true)],
+  };
+
+  it("adds only the scripts shown and leaves out the ones kept over budget", () => {
+    const total = batchTotal(budget, ["a", "b", "c"]);
+    expect(total.usd).toBeCloseTo(6.8);
+    expect(total.capUsd).toBe(6);
+    expect(total.over).toEqual(["b"]);
+    expect(batchTotal(budget, ["a"]).over).toEqual([]);
   });
 });

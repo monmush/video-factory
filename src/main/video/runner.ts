@@ -26,7 +26,15 @@ import {
 import { BOOKEND_SLOTS, type BookendSlot } from "../../shared/bookends";
 import { rejectClip, rejectSegmentClip, swapHeard } from "../../shared/clip-check";
 import { copyCarries } from "../../shared/copy-job";
-import { seriesPickedModels } from "../../shared/cost/budget";
+import { overBudget, seriesPickedModels, startingCeilingUsd } from "../../shared/cost/budget";
+import {
+  continuedPastCeiling,
+  heldAtCeiling,
+  raisedForWorkByHand,
+  redoFitsCeiling,
+  stoppedAtCeiling,
+  withinCeiling,
+} from "../../shared/cost/ceiling";
 import {
   type ChargeKind,
   STEP,
@@ -34,9 +42,12 @@ import {
   withCharge,
   withRecordedCharges,
 } from "../../shared/cost/charges";
+import { tighterLimits } from "../../shared/cost/director-limits";
 import {
+  costToFinishUsd,
   frameUsd,
   shotEstimateUsd,
+  shotToMakeUsd,
   soundAskUsd,
   stagedToMake,
   withFirstPass,
@@ -99,6 +110,7 @@ import {
   paidWork,
   type SentRequest,
   sentRequestOf,
+  sentRequests,
   stepKey,
   stepsOut,
   videosBeingMade,
@@ -221,6 +233,7 @@ import {
   lineWordsDraftable,
   MADE_THE_OLD_WAY,
   restorePrevious,
+  retryPriceUsd,
   rewordsRefusedLines,
 } from "../../shared/video-fix";
 import {
@@ -228,6 +241,7 @@ import {
   applyLivePlan,
   applyPlan,
   backOnline,
+  type DirectorLimits,
   followSeriesModels,
   frameFor,
   frameModelId,
@@ -1023,7 +1037,7 @@ async function createJob(
   status?: "idle",
   direction?: DirectionEntry[],
   replaces: (current: VideoJob | undefined) => boolean = (current) => !current,
-  carried: Pick<VideoJob, "restageFrom" | "rewordedFrom" | "ownModels"> = {},
+  carried: Pick<VideoJob, "restageFrom" | "rewordedFrom" | "ownModels" | "budgetLimits"> = {},
 ): Promise<VideoJob> {
   const ws = await getWorkspace();
   const session = ws.sessions.find((s) => s.id === sessionId);
@@ -1064,6 +1078,7 @@ async function createJob(
   const restageFrom = basisInPlace(carried.restageFrom, placeId);
   if (restageFrom) job.restageFrom = restageFrom;
   if (carried.rewordedFrom) job.rewordedFrom = carried.rewordedFrom;
+  if (carried.budgetLimits) job.budgetLimits = carried.budgetLimits;
   if (test && !(await readLook(job.seriesId))) job.pause = true;
   await mkdir(jobDir(job), { recursive: true });
   const key = jobKey(job);
@@ -1145,7 +1160,9 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
         return job;
       }
       return resumeJob(
-        spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
+        stoppedAtCeiling(
+          spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
+        ),
         nowIso(),
       );
     });
@@ -1176,7 +1193,12 @@ function narrationUnreadText(job: VideoJob, all: readonly Asset[]): string | nul
 
 function spendingStarts(job: VideoJob, series: Series | undefined, now: string): VideoJob {
   const ready = followSeriesModels(job, series ? seriesPickedModels(series) : undefined);
-  return ready.status === "idle" ? withFirstPass(ready, now) : ready;
+  if (ready.status !== "idle") return ready;
+  const first = withFirstPass(ready, now);
+  if (!series?.budget) return first;
+  const exact = costToFinishUsd(first) ?? 0;
+  const kept = Boolean(first.keptOverBudget);
+  return { ...first, ceilingUsd: startingCeilingUsd(series.budget.usd, exact, kept) };
 }
 
 function charged(
@@ -1346,6 +1368,7 @@ async function finishStaging(key: string, planning: VideoJob | null, staging: Ab
   }
   if (planning) await syncScripts(planning.sessionId, (await getBoard(planning.sessionId)).scripts);
   await followVoicesOf(key, await assets());
+  if (planning) await noteOverBudget(key);
 }
 
 export async function stage(sessionId: string, scriptIds: string[], again = false): Promise<null> {
@@ -1398,8 +1421,13 @@ async function jobForStaging(
 ) {
   const direction = anchoredDirection(job?.direction, script.lines);
   const replaces = unchangedSince(job, freeToReplace);
+  const key = keyOf(sessionId, script.id);
+  const budgetLimits = limitsAsked.get(key);
+  limitsAsked.delete(key);
   if (!job || fromScratch || stagedWithoutPlace(job)) {
-    await createJob(sessionId, script.id, true, "idle", direction, replaces);
+    await createJob(sessionId, script.id, true, "idle", direction, replaces, {
+      ...(budgetLimits ? { budgetLimits } : {}),
+    });
     return;
   }
   const restageFrom = wishesChanged(job, direction)
@@ -1414,6 +1442,77 @@ async function jobForStaging(
   await createJob(sessionId, script.id, true, "idle", direction, replaces, {
     restageFrom,
     rewordedFrom: rewordedBasis,
+    ...(budgetLimits ? { budgetLimits } : {}),
+  });
+}
+
+const limitsAsked = new Map<string, DirectorLimits>();
+
+async function seriesBudgetOf(sessionId: string) {
+  const ws = await getWorkspace();
+  const seriesId = ws.sessions.find((s) => s.id === sessionId)?.seriesId;
+  return ws.series.find((s) => s.id === seriesId)?.budget ?? null;
+}
+
+export async function fitBudget(sessionId: string, scriptIds: readonly string[]): Promise<null> {
+  await ensureLoaded();
+  const budget = await seriesBudgetOf(sessionId);
+  if (!budget) throw new Error("Series chưa có ngân sách");
+  const toFit = scriptIds.filter((scriptId) => {
+    const job = jobs.get(keyOf(sessionId, scriptId));
+    if (!stagedToMake(job) || !videoUntouched(job)) return false;
+    limitsAsked.set(jobKey(job), tighterLimits(job, modelsOf(job), budget.usd));
+    return true;
+  });
+  return stage(sessionId, toFit, true);
+}
+
+export async function keepOverBudget(sessionId: string, scriptId: string): Promise<null> {
+  await ensureLoaded();
+  await update(keyOf(sessionId, scriptId), (job) =>
+    stagedToMake(job) && videoUntouched(job) ? { ...job, keptOverBudget: true } : job,
+  );
+  return null;
+}
+
+const SHOWN_PRICE_ROUNDING_USD = 0.005;
+
+export async function continueAtCeiling(
+  sessionId: string,
+  scriptId: string,
+  shownUsd: number,
+): Promise<null> {
+  await ensureLoaded();
+  const held = jobs.get(keyOf(sessionId, scriptId))?.atCeiling;
+  if (!held) throw new Error("Video này không chờ thêm tiền");
+  if (held.neededUsd > shownUsd + SHOWN_PRICE_ROUNDING_USD) {
+    throw new Error("Giá đã đổi, xem giá mới rồi giữ lại");
+  }
+  await assertRoomFor(1);
+  await update(keyOf(sessionId, scriptId), (job) => continuedPastCeiling(job, nowIso()));
+  return null;
+}
+
+export async function stopAtCeiling(sessionId: string, scriptId: string): Promise<null> {
+  await ensureLoaded();
+  await update(keyOf(sessionId, scriptId), stoppedAtCeiling);
+  return null;
+}
+
+async function noteOverBudget(key: string) {
+  const job = jobs.get(key);
+  if (!stagedToMake(job)) return;
+  const budget = await seriesBudgetOf(job.sessionId);
+  const usd = costToFinishUsd(job) ?? 0;
+  if (!budget || !overBudget(usd, budget.usd)) return;
+  record({
+    name: "video-over-budget",
+    sessionId: job.sessionId,
+    scriptId: job.scriptId,
+    seriesId: job.seriesId,
+    rev: job.rev ?? 0,
+    usd,
+    budgetUsd: budget.usd,
   });
 }
 
@@ -1722,7 +1821,8 @@ export async function fix(
   if (rev !== undefined && rev !== (job.rev ?? 0)) {
     throw new Error("Video đã thay đổi sau đề xuất này");
   }
-  const run = (j: VideoJob) => applyFix(j, changes, nowIso());
+  const run = (j: VideoJob) =>
+    raisedForWorkByHand(applyFix(j, changes, nowIso()), fixPriceUsd(j, changes, nowIso()));
   await assertPlaceForFix(job, changes);
   const reworded = rewordsRefusedLines(job, changes);
   if (reworded) await assertRoomFor(1);
@@ -1952,7 +2052,10 @@ export async function retryShot(
   if (current) retryShotState(current, shot, nowIso(), note, model);
   if (!current || !makingVideo(current)) await assertRoomFor(1);
   await update(keyOf(sessionId, scriptId), (job) =>
-    retryShotState(job, shot, nowIso(), note, model),
+    raisedForWorkByHand(
+      retryShotState(job, shot, nowIso(), note, model),
+      retryPriceUsd(job, shot, note, model) ?? 0,
+    ),
   );
   return null;
 }
@@ -2249,7 +2352,7 @@ function pump() {
     .filter((job) => !waitingForNetwork(job, now))
     .flatMap((job) => {
       const key = jobKey(job);
-      return nextActions(job, busyFor(key)).map((action) => ({
+      return actionsUnderCeiling(job, key).map((action) => ({
         job,
         key,
         action,
@@ -2282,6 +2385,25 @@ function pump() {
       job.status === "waiting" ? { ...job, status: "running", phaseStartedAt: nowIso() } : job,
     );
   }
+}
+
+function actionsUnderCeiling(job: VideoJob, key: string): JobAction[] {
+  const busyNow = busyFor(key);
+  const { allowed, held } = withinCeiling(job, nextActions(job, busyNow));
+  const stuck =
+    held.length > 0 &&
+    allowed.length === 0 &&
+    busyNow.size === 0 &&
+    job.status === "running" &&
+    sentRequests(job).length === 0;
+  if (stuck) {
+    void update(key, (j) => heldAtCeiling(j, nowIso())).then((saved) =>
+      console.log(
+        `[video] ${key}: at its ceiling $${saved?.ceilingUsd?.toFixed(2)}, needs $${saved?.atCeiling?.neededUsd.toFixed(2)} more`,
+      ),
+    );
+  }
+  return allowed;
 }
 
 function occupy<T>(busyKey: string, work: () => Promise<T>): Promise<T> {
@@ -3160,6 +3282,8 @@ async function clipRejected(
 ): Promise<boolean> {
   const frame = frameFor(job, shot);
   if (!frame?.file) return false;
+  const current = jobs.get(key) ?? job;
+  if (!redoFitsCeiling(current, shotToMakeUsd(current, shot))) return false;
   const dir = jobDir(job);
   const added = await clipAddedLettering({
     clipPath: join(dir, clip),
@@ -3498,12 +3622,15 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     await keptResultFailed(key, { segment: id }, segment.requestId, error);
     return;
   }
-  const added = await clipAddedLettering({
-    clipPath: join(dir, clip),
-    stillPath: join(dir, frame.file),
-    shot: { index: segmentAnchor(segment), rejectedClips: segment.rejectedClips },
-    sessionId: job.sessionId,
-  });
+  const current = jobs.get(key) ?? job;
+  const added = redoFitsCeiling(current, segmentEstimateUsd(current, segment) ?? 0)
+    ? await clipAddedLettering({
+        clipPath: join(dir, clip),
+        stillPath: join(dir, frame.file),
+        shot: { index: segmentAnchor(segment), rejectedClips: segment.rejectedClips },
+        sessionId: job.sessionId,
+      })
+    : null;
   if (added) {
     const setAside = revFile(job, `speech-${id}-rejected-${attempt}`, "mp4");
     await rename(join(dir, clip), join(dir, setAside));

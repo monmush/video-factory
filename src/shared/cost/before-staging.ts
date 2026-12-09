@@ -12,7 +12,7 @@ import { costToFinishUsd, stagedToMake, unknownPriceSteps } from "./estimate";
 
 export const ROOM_ABOVE_ESTIMATE = 0.3;
 
-const TYPICAL_SHAPE_PER_PLANNED_SEC = {
+export const TYPICAL_SHAPE_PER_PLANNED_SEC = {
   pictures: 0.42,
   speakingClipSec: 1.3,
   movingClipSec: 0.55,

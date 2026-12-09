@@ -36,7 +36,7 @@ import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./ass
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
 import { pickBookend, saveSeriesBookends } from "./bookends";
-import { budgetPrices, setBudget } from "./budget";
+import { batchBudget, budgetPrices, setBudget, shortenScripts } from "./budget";
 import { CHAT_FILE_EXTENSIONS, stageChatFiles } from "./chat/files";
 import { chatInfo, rememberChoice } from "./chat/models";
 import * as chat from "./chat/runtime";
@@ -156,6 +156,9 @@ function progressSender(action: DataCopyProgress["action"]): CopyProgress {
     }
   };
 }
+
+const idsOf = (given: unknown): string[] =>
+  Array.isArray(given) ? given.filter((id): id is string => typeof id === "string") : [];
 
 export function registerIpc() {
   handle("app:info", () => ({
@@ -557,6 +560,25 @@ export function registerIpc() {
     await stopOrder(sessionId);
     return video.stopAll(sessionId);
   });
+  handle("budget:batch", (sessionId) => batchBudget(sessionId));
+  handle("budget:shorten", ({ sessionId, scriptIds }) =>
+    shortenScripts(sessionId, idsOf(scriptIds)),
+  );
+  handle("video:fit-budget", ({ sessionId, scriptIds }) =>
+    video.fitBudget(sessionId, idsOf(scriptIds)),
+  );
+  handle("video:keep-over-budget", ({ sessionId, scriptId }) =>
+    video.keepOverBudget(sessionId, scriptId),
+  );
+  handle("video:continue-at-ceiling", ({ sessionId, scriptId, shownUsd }) => {
+    if (typeof shownUsd !== "number" || !Number.isFinite(shownUsd)) {
+      throw new Error("Giá không hợp lệ");
+    }
+    return video.continueAtCeiling(sessionId, scriptId, shownUsd);
+  });
+  handle("video:stop-at-ceiling", ({ sessionId, scriptId }) =>
+    video.stopAtCeiling(sessionId, scriptId),
+  );
   handle("video:retry-shot", ({ sessionId, scriptId, shot, note, model }) =>
     video.retryShot(
       sessionId,

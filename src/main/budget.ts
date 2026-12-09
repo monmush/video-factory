@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { usdPerSec } from "../shared/cost/before-staging";
 import {
   autoModel,
@@ -12,12 +13,17 @@ import {
   seriesPickedModels,
   shortestVideoUsd,
 } from "../shared/cost/budget";
+import { type BatchBudget, batchLines } from "../shared/cost/budget-batch";
 import { formatCost } from "../shared/credits";
 import type { Series } from "../shared/ipc";
-import { modelName } from "../shared/models";
+import { modelName, resolvedModels } from "../shared/models";
+import { finishedScripts } from "../shared/ready-check";
 import { guideFromText, seriesTargetSec } from "../shared/series-guide";
-import { followSeriesModels } from "../shared/video-job";
+import { seriesPlaceId } from "../shared/series-place";
+import { stageable } from "../shared/staging-status";
+import { followSeriesModels, type VideoJob } from "../shared/video-job";
 import { record } from "./activity";
+import * as board from "./board";
 import { changeSeries, getWorkspace } from "./store";
 import * as video from "./video/runner";
 
@@ -105,4 +111,45 @@ export async function repickBudgetModel(seriesId: string): Promise<void> {
 
 export async function budgetOf(seriesId: string): Promise<BudgetSaved> {
   return savedAnswer(await seriesOf(seriesId), await budgetPrices(seriesId));
+}
+
+export async function batchBudget(sessionId: string): Promise<BatchBudget | null> {
+  const { ws, session } = await board.findSession(sessionId);
+  const series = ws.series.find((s) => s.id === session.seriesId);
+  if (!series?.budget) return null;
+  const picked = seriesPickedModels(series);
+  const follow = (job: VideoJob) => followSeriesModels(job, picked);
+  const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
+  const made = {
+    seriesJobs: (await video.jobsInSeries(series.id)).map(follow),
+    allJobs: await video.allJobs(),
+  };
+  const scripts = finishedScripts((await board.getBoard(sessionId)).scripts).filter(stageable);
+  return {
+    budgetUsd: series.budget.usd,
+    lines: batchLines({
+      scripts,
+      jobOf: (id) => jobs.get(id),
+      usdPerSec: usdPerSec(resolvedModels(picked), made),
+      seriesTargetSec: seriesTargetSec(series),
+      seriesPlaceId: seriesPlaceId(series, ws.assets),
+      budgetUsd: series.budget.usd,
+    }),
+  };
+}
+
+export async function shortenScripts(sessionId: string, scriptIds: readonly string[]) {
+  const { ws, session } = await board.findSession(sessionId);
+  const series = ws.series.find((s) => s.id === session.seriesId);
+  const targetSec = seriesTargetSec(series ?? {});
+  const scripts = (await board.orderedScripts(sessionId)).filter((s) => scriptIds.includes(s.id));
+  if (!scripts.length) return null;
+  await board.agentRewrite(
+    sessionId,
+    scripts,
+    `Rút gọn kịch bản cho vừa ${targetSec} giây, giữ ý chính và câu chốt.`,
+    targetSec,
+    { messageId: randomUUID(), touched: new Set() },
+  );
+  return null;
 }

@@ -1,5 +1,6 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
 import type { BudgetSaved, PerSecByModel, SeriesBudget } from "./cost/budget";
+import type { BatchBudget } from "./cost/budget-batch";
 import type { AvailableFormatKind } from "./formats";
 import type { VideoOrder } from "./make-order";
 import type { MaterialItem } from "./material";
@@ -785,6 +786,21 @@ export interface IpcContract {
     result: null;
   };
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
+  "budget:batch": { args: [sessionId: string]; result: BatchBudget | null };
+  "budget:shorten": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
+  "video:fit-budget": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
+  "video:keep-over-budget": {
+    args: [input: { sessionId: string; scriptId: string }];
+    result: null;
+  };
+  "video:continue-at-ceiling": {
+    args: [input: { sessionId: string; scriptId: string; shownUsd: number }];
+    result: null;
+  };
+  "video:stop-at-ceiling": {
+    args: [input: { sessionId: string; scriptId: string }];
+    result: null;
+  };
   "video:stop-all": { args: [input: { sessionId: string }]; result: null };
   "video:retry-shot": {
     args: [
@@ -951,6 +967,12 @@ export const IPC_CHANNELS = [
   "video:order-price",
   "video:order",
   "video:stop",
+  "budget:batch",
+  "budget:shorten",
+  "video:fit-budget",
+  "video:keep-over-budget",
+  "video:continue-at-ceiling",
+  "video:stop-at-ceiling",
   "video:stop-all",
   "video:retry-shot",
   "video:fix",
