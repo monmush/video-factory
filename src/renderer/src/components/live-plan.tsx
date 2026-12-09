@@ -16,7 +16,7 @@ function headline(job: VideoJob, costs: CostPanel): string {
     return `Chi phí dự kiến ${estimateText(costs.estimateUsd)}${unknownMark(costs)}`;
   const paid = moneyText(costs.paid ?? { usd: 0, billed: true });
   if (job.status === "done") return `Chi phí ${paid}`;
-  return `Chi phí ${paid} · còn ${estimateText(costs.leftUsd ?? 0)}`;
+  return `Chi phí ${paid}, còn ${estimateText(costs.leftUsd ?? 0)}`;
 }
 
 function EstimateCell({ usd }: { usd?: number | null }) {
@@ -88,7 +88,7 @@ function LivePlanTable({ job, costs }: { job: VideoJob; costs: CostPanel }) {
     costs.unknownSteps > 0 ? `${costs.unknownSteps} bước chưa rõ giá` : "",
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(". ");
   const heads = (
     <thead>
       <tr className="text-muted-foreground">

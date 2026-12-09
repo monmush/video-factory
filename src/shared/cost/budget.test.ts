@@ -8,6 +8,7 @@ import {
   type BudgetModelId,
   type BudgetPrices,
   budgetTooSmall,
+  choiceAfterBudget,
   choiceThatFits,
   lengthForBudget,
   seriesPickedModels,
@@ -39,6 +40,42 @@ describe("Tự động under a budget", () => {
 
   it("takes the cheapest when none fits", () => {
     expect(autoModel(0.5, 30, TABLE)).toBe("gemini-omni-flash");
+  });
+});
+
+describe("the speaking model after the amount changes", () => {
+  it("is Tự động when no model is given, whatever the series had before", () => {
+    expect(choiceAfterBudget(undefined, undefined, 4, 20, TABLE)).toEqual({
+      choice: null,
+      droppedPick: null,
+    });
+    expect(
+      choiceAfterBudget(undefined, { model: "happy-wan", auto: true }, 10, 20, TABLE).choice,
+    ).toBeNull();
+  });
+
+  it("keeps a model picked by hand while it still fits", () => {
+    const picked = { model: "veo-3-1-lite" as const, auto: false };
+    expect(choiceAfterBudget(undefined, picked, 3, 20, TABLE)).toEqual({
+      choice: "veo-3-1-lite",
+      droppedPick: null,
+    });
+  });
+
+  it("falls back to Tự động and names the dropped pick when it no longer fits", () => {
+    const picked = { model: "happy-wan" as const, auto: false };
+    expect(choiceAfterBudget(undefined, picked, 2, 20, TABLE)).toEqual({
+      choice: null,
+      droppedPick: "happy-wan",
+    });
+  });
+
+  it("takes an explicit model or Tự động as given", () => {
+    const picked = { model: "happy-wan" as const, auto: false };
+    expect(choiceAfterBudget(null, picked, 10, 20, TABLE).choice).toBeNull();
+    expect(choiceAfterBudget("gemini-omni-flash", undefined, 10, 20, TABLE).choice).toBe(
+      "gemini-omni-flash",
+    );
   });
 });
 

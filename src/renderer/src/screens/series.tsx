@@ -269,7 +269,7 @@ function SessionRow({ session, showDate }: { session: Session; showDate: boolean
         Đang viết
       </>
     );
-  else if (session.approvedAt) state = `Đã duyệt ${ready} kịch bản`;
+  else if (session.approvedAt && ready > 0) state = `Đã duyệt ${ready} kịch bản`;
   else if (ready > 0)
     state = (
       <>
@@ -288,7 +288,7 @@ function SessionRow({ session, showDate }: { session: Session; showDate: boolean
         {showDate && dayLabel(session.createdAt)}
       </span>
       <span className={cn("truncate", needsYou && "font-medium")}>
-        {titles.length > 0 ? titles.join(" · ") : session.request || session.name}
+        {titles.length > 0 ? titles.join(", ") : session.request || session.name}
       </span>
       <span
         className={cn(
@@ -297,7 +297,7 @@ function SessionRow({ session, showDate }: { session: Session; showDate: boolean
         )}
       >
         {state}
-        {failed > 0 && <span className="text-destructive-foreground">· {failed} lỗi</span>}
+        {failed > 0 && <span className="text-destructive-foreground">{failed} lỗi</span>}
       </span>
     </Link>
   );

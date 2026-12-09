@@ -8,7 +8,6 @@ import {
   budgetTooSmall,
   choiceOf,
   choiceThatFits,
-  isBudgetModelId,
   lengthFitsBudget,
   lengthForBudget,
   modelOfChoice,
@@ -39,11 +38,8 @@ const draftOf = (usd: number | undefined) => (usd === undefined ? "" : String(us
 
 const NO_BUDGET = "Không";
 
-const handPicked = (models: SeriesModels | undefined): BudgetChoice =>
-  isBudgetModelId(models?.speech) ? models.speech : null;
-
-export const seriesBudgetChoice = (series: Pick<Series, "budget" | "models">): BudgetChoice =>
-  series.budget ? choiceOf(series.budget) : handPicked(series.models);
+export const seriesBudgetChoice = (series: Pick<Series, "budget">): BudgetChoice =>
+  series.budget ? choiceOf(series.budget) : null;
 
 export interface Openable {
   open: boolean;
@@ -171,7 +167,7 @@ function NewSeriesBudgetPanel({
     <BudgetPanel
       usd={value?.usd}
       targetSec={value?.seconds ?? targetSec}
-      choice={value ? (value.auto ? null : value.model) : handPicked(models)}
+      choice={value && !value.auto ? value.model : null}
       table={table}
       tableError={tableError}
       onSave={save}

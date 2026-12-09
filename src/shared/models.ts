@@ -140,7 +140,7 @@ export function pickedLabel(chosen?: SeriesModels): string {
 export function modelsLabel(models: JobModels): string {
   const speech = modelName("speech", models.speech);
   const motion = models.motion === models.speech ? [] : [modelName("motion", models.motion)];
-  return [speech, ...motion, modelName("image", models.image)].join(" · ");
+  return [speech, ...motion, modelName("image", models.image)].join(", ");
 }
 
 export function withModel(chosen: SeriesModels | undefined, kind: ModelKind, id: string | null) {

@@ -1278,7 +1278,9 @@ function RefMark() {
 
 function VersionTag({ script }: { script: Script }) {
   if (!script.version) return null;
-  return <span className="whitespace-nowrap">· bản {script.version}</span>;
+  return (
+    <span className="text-xs whitespace-nowrap text-muted-foreground">bản {script.version}</span>
+  );
 }
 
 function useStageable(sessionId: string, ids: string[]): string[] {
@@ -1386,7 +1388,11 @@ function CardMeta({
 
 function ChangeMark({ mark }: { mark: Script["mark"] }) {
   if (!mark) return null;
-  return <span className="whitespace-nowrap">· {mark === "new" ? "Mới" : "Vừa sửa"}</span>;
+  return (
+    <span className="text-xs whitespace-nowrap text-muted-foreground">
+      {mark === "new" ? "Mới" : "Vừa sửa"}
+    </span>
+  );
 }
 
 function IconAction({

@@ -156,6 +156,7 @@ Before 9 December evening the toolbar showed only what was spent ("Đã chi"), w
 
   With `amount`, it also gives the longest length each model reaches for that amount.
 - **`set_budget`** (free, chat and outside): `usd` (null clears the budget), an optional `seconds` and an optional `series`; no session is needed. A length no model can make for that amount is refused with the longest one that fits. It waits for a series direction still being drafted. `update_series_direction` saves a new length through the same path as the app, so Tự động picks its model again. It answers with Tự động's model, the price per video and the ceiling.
+  - Without `model`, a series that had no budget gets Tự động; a series speaking model chosen before the budget is not a pick (`choiceAfterBudget`). A budget whose model was picked keeps the pick when it still fits the new amount and length; otherwise it goes back to Tự động and the answer says so. The same rule holds for the app's panel (which opens on Tự động for a series without a budget) and for every caller of `setBudget`.
 - **`fit_to_budget`** (own AI, chat and outside): "Đưa về ngân sách" for the numbers given. It answers what was shortened, what could not be, and what is being staged again; the new price is read with `read_prices`.
 - **`keep_over_budget`** (free, chat and outside): "Giữ nguyên" for one video, only when the operator says so. It also works for a video started before the budget that is over it.
 - **`shorten_scripts`** (own AI, chat and outside): the Kịch bản toolbar's "Rút gọn" for unstaged scripts whose estimate is over the budget (all of them when no numbers are given).
@@ -203,6 +204,16 @@ Measured on the series of the tries above with Gemini Omni Flash (data of 9 Dece
 
 The series' Omni videos had no moving shots, so the learned moving part is $0.
 - While "Rút gọn" runs, the scripts show as being written and leave the toolbar count and total until they come back.
+
+## Clicked in the built app (9 December, late)
+
+Fixture providers, the operator's own Claude, a clone of the 13:22 data, budget $1.50 at 20 s. Each action below updated the meter number, the count badge and the open popover without a reload; acting in the Video popover updated the Dàn dựng popover and the cards (both read the same board and jobs).
+
+- Mouse opens the popover with focus on the meter; Enter on the meter puts focus on the first action.
+- Kịch bản: "Rút gọn" took a 63 s copy from 16 to 8 lines, within the budget.
+- Dàn dựng: "Giữ nguyên" removed the row; "Đưa về ngân sách" on a 29 s script shortened it to 20 s and restaged it within the budget; "Đưa cả 2 về ngân sách" brought one in ($1.46) and left one at "Vẫn vượt, $1.54".
+- Video: a running video whose ceiling was lowered while the app was stopped waited at it after relaunch ("Cần thêm $2.58"). "Dừng" cleared the wait; starting it alone held it again; "Tiếp tục" raised the ceiling to $2.93 and it finished.
+- "Hoàn tác" in the folded assistant log answered "Đã hoàn tác."
 
 ## Not done
 

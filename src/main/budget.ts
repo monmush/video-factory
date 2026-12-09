@@ -11,6 +11,7 @@ import {
   budgetPricesOf,
   budgetTooSmall,
   ceilingOfBudget,
+  choiceAfterBudget,
   choiceFits,
   choiceOf,
   choiceThatFits,
@@ -109,25 +110,19 @@ function assertBudgetFits({ usd, seconds, model }: BudgetAsked, table: BudgetPri
   }
 }
 
-const choiceBefore = (series: Pick<Series, "budget" | "models">): BudgetChoice => {
-  if (series.budget) return choiceOf(series.budget);
-  const speech = series.models?.speech;
-  return isBudgetModelId(speech) ? speech : null;
-};
-
 function budgetAt(
   { usd, seconds, model }: BudgetAsked,
-  current: Pick<Series, "budget" | "models">,
+  current: Pick<Series, "budget">,
   currentSec: number,
   table: BudgetPrices,
-): { budget: SeriesBudget; targetSec: number } {
+): { budget: SeriesBudget; targetSec: number; droppedPick: BudgetModelId | null } {
   const targetSec = seconds ?? lengthForBudget(usd, currentSec, table, model ?? null);
   if (targetSec === null) throw new Error(lengthTooLongText(usd, table, model ?? null));
-  const choice =
-    model === undefined ? choiceThatFits(choiceBefore(current), usd, targetSec, table) : model;
+  const { choice, droppedPick } = choiceAfterBudget(model, current.budget, usd, targetSec, table);
   return {
     budget: { usd, model: modelOfChoice(choice, usd, targetSec, table), auto: choice === null },
     targetSec,
+    droppedPick,
   };
 }
 
@@ -138,7 +133,7 @@ export async function newSeriesBudget(
 ): Promise<SeriesBudget> {
   const table = await newSeriesBudgetPrices(models);
   assertBudgetFits(asked, table);
-  return budgetAt(asked, models ? { models } : {}, startingSec, table).budget;
+  return budgetAt(asked, {}, startingSec, table).budget;
 }
 
 function savedAnswer(series: Series, table: BudgetPrices): BudgetSaved {
@@ -198,11 +193,14 @@ export async function setBudget(
           ...(model === undefined ? {} : { model }),
         };
   if (asked) assertBudgetFits(asked, table);
+  let droppedPick: BudgetModelId | null = null;
   const series = await changeSeries(seriesId, (current) => {
     if (asked === null) {
       return current.budget ? { budget: null, models: keptAfterBudget(current) ?? {} } : {};
     }
-    const { budget, targetSec } = budgetAt(asked, current, seriesTargetSec(current), table);
+    const at = budgetAt(asked, current, seriesTargetSec(current), table);
+    droppedPick = at.droppedPick;
+    const { budget, targetSec } = at;
     const guide = current.guide
       ? { targetSec }
       : { targetSec, confirm: true, seen: guideFromText(current.guidance) };
@@ -212,7 +210,7 @@ export async function setBudget(
   const saved = savedAnswer(series, table);
   recordBudget(series, saved);
   await video.noteOverBudgetInSeries(seriesId);
-  return saved;
+  return droppedPick ? { ...saved, droppedPick } : saved;
 }
 
 export async function repickBudgetModel(seriesId: string): Promise<void> {

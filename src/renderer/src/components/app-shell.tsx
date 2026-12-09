@@ -170,7 +170,7 @@ function Shell() {
       </aside>
 
       <div className="mr-2 mb-2 flex min-h-0 min-w-0 overflow-hidden rounded-xl border bg-background text-foreground">
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] has-[>[data-own-scroll]]:[scrollbar-gutter:auto]">
           <Outlet />
         </main>
         {panel && panelOpen && (
