@@ -455,6 +455,20 @@ function Scene({
     { label: "Vừa sửa", on: reworded, yours: true },
   ].filter((mark) => mark.on);
   const cell = "my-2 ml-2.5";
+  const shotMark = (
+    <>
+      {(directed || reworded) && (
+        <PenLine
+          className="size-3 text-muted-foreground"
+          aria-label={marks
+            .filter((mark) => mark.yours)
+            .map((mark) => mark.label)
+            .join(", ")}
+        />
+      )}
+      <Badge>{framing}</Badge>
+    </>
+  );
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
@@ -488,7 +502,7 @@ function Scene({
         <p
           className={cn(
             cell,
-            "col-start-2 text-sm leading-snug @max-[22rem]/brief:col-end-[-1] @max-[22rem]/brief:row-start-2 @max-[22rem]/brief:-mt-1",
+            "col-start-2 text-sm leading-snug @max-[22rem]/brief:col-end-5 @max-[22rem]/brief:row-start-2 @max-[22rem]/brief:-mt-1",
             open ? "@2xl/brief:col-end-4" : spoken ? "line-clamp-2" : "truncate",
           )}
           data-selectable
@@ -502,11 +516,18 @@ function Scene({
             <span className="text-muted-foreground">{summary ?? seen}</span>
           )}
         </p>
-        {spoken && (
-          <span className={cn(cell, "col-start-2 hidden min-w-0 @max-[22rem]/brief:flex")}>
-            <SpeakerMark speaker={speaker} />
+        <span
+          className={cn(
+            cell,
+            "col-start-2 col-end-[-1] hidden min-w-0 items-center gap-2 @max-[22rem]/brief:flex",
+          )}
+        >
+          {spoken && <SpeakerMark speaker={speaker} className="min-w-0" />}
+          <span className="ml-auto flex shrink-0 items-center gap-1">{shotMark}</span>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {seconds} giây
           </span>
-        )}
+        </span>
         <p
           className={cn(
             cell,
@@ -517,27 +538,23 @@ function Scene({
         >
           {summary}
         </p>
-        <span className={cn(cell, "col-start-3 flex items-center gap-1 @2xl/brief:col-start-4")}>
-          {(directed || reworded) && (
-            <PenLine
-              className="size-3 text-muted-foreground"
-              aria-label={marks
-                .filter((mark) => mark.yours)
-                .map((mark) => mark.label)
-                .join(", ")}
-            />
+        <span
+          className={cn(
+            cell,
+            "col-start-3 flex items-center gap-1 @max-[22rem]/brief:hidden @2xl/brief:col-start-4",
           )}
-          <Badge>{framing}</Badge>
+        >
+          {shotMark}
         </span>
         <span
           className={cn(
             cell,
-            "col-start-4 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums @2xl/brief:col-start-5",
+            "col-start-4 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums @max-[22rem]/brief:hidden @2xl/brief:col-start-5",
           )}
         >
           {seconds} giây
         </span>
-        <span className="col-start-5 ml-2.5 self-center @2xl/brief:col-start-6">
+        <span className="col-start-5 ml-2.5 self-center @max-[22rem]/brief:row-start-2 @2xl/brief:col-start-6">
           {picture && (
             <img
               src={picture}

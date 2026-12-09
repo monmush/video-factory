@@ -413,7 +413,7 @@ function StagingCard({
         >
           {statusLine(scriptSeconds(script, seriesTargetSec), job, staging)}
         </span>
-        {open && ready && job.live && <LivePlanFold job={job} className="open:basis-full" />}
+        {ready && job.live && <LivePlanFold job={job} className="open:basis-full" />}
         {error && <span className="text-destructive-foreground">{error}</span>}
         {ready && (
           <OverBudgetActions
