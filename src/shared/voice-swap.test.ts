@@ -326,6 +326,16 @@ describe("a paid replacement whose result could not be used on this machine", ()
     const resumed = resumeJob(failed, LATER);
     expect(segmentOf(resumed).swap).toMatchObject({ state: "rendering", resultUrl: SWAP_URL });
   });
+
+  it("is given up when the free retry fails again, so the next press is priced", () => {
+    const failed = { ...failedTwice(), status: "failed" as const };
+    const again = retryShot(failed, segmentOf(failed).speakerShot as number, LATER);
+    const lost = localWorkFailed(again, { swap: FIRST }, SWAP_REQUEST, "disk full");
+    expect(segmentOf(lost).swap).toMatchObject({ state: "failed", requestId: undefined });
+    const refused = stepReportedFailure(again, { swap: FIRST }, "refused");
+    expect(segmentOf(refused).swap).toMatchObject({ state: "failed", requestId: undefined });
+    expect(swapCost.toMakeUsd(refused)).toBeGreaterThan(swapCost.toMakeUsd(failed));
+  });
 });
 
 describe("a replacement past its deadline", () => {

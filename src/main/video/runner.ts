@@ -2794,8 +2794,8 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
     try {
       result = await (frame.endpoint ? pollLiveFrame(job, frame) : pollFrame(job, frame));
     } catch (error) {
-      await pollThrew(key, { frame: frameId }, frame.requestId, error);
-      return;
+      if (await pollFailedInTime(key, { frame: frameId }, "still", frame, error)) return;
+      result = { state: "pending" };
     }
     await online(key);
     const outcome = await afterTheDeadline(
@@ -2885,6 +2885,28 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
     };
     return jobPhase(done) === "shots" ? { ...done, phaseStartedAt: nowIso() } : done;
   });
+}
+
+const overdue = (
+  kind: RequestKind,
+  item: { requestId?: string; submittedAt?: string; cancelAsked?: CancelAsked },
+) => pastDeadline(kind, item.submittedAt, cancelAskedFor(item)?.at, Date.now(), "pending") !== null;
+
+async function pollFailedInTime(
+  key: string,
+  step: JobStep,
+  kind: RequestKind,
+  item: { requestId?: string; submittedAt?: string; cancelAsked?: CancelAsked },
+  error: unknown,
+): Promise<boolean> {
+  if (!item.requestId) return true;
+  if (isNetworkError(error) || !overdue(kind, item)) {
+    if ("sound" in step) await soundPollThrew(key, step.sound, item.requestId, error);
+    else await pollThrew(key, step, item.requestId, error);
+    return true;
+  }
+  console.warn(`[video] ${stepKey(step)}: poll failed past its deadline:`, error);
+  return false;
 }
 
 async function pollThrew(key: string, step: JobStep, requestId: string, error: unknown) {
@@ -3003,8 +3025,8 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
     try {
       result = await pollMotion(job, shot);
     } catch (error) {
-      await pollThrew(key, { shot: index }, shot.requestId, error);
-      return;
+      if (await pollFailedInTime(key, { shot: index }, "clip", shot, error)) return;
+      result = { state: "pending" };
     }
     await online(key);
     const outcome = await afterTheDeadline(key, { shot: index }, "clip", shot, result.state, () =>
@@ -3319,8 +3341,8 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     try {
       result = await pollSegment(job, segment);
     } catch (error) {
-      await pollThrew(key, { segment: id }, segment.requestId, error);
-      return;
+      if (await pollFailedInTime(key, { segment: id }, "clip", segment, error)) return;
+      result = { state: "pending" };
     }
     await online(key);
     const outcome = await afterTheDeadline(
@@ -3496,8 +3518,8 @@ async function runPollSwap(key: string, job: VideoJob, id: string) {
     try {
       result = await pollSwap(job, segment);
     } catch (error) {
-      await pollThrew(key, { swap: id }, requestId, error);
-      return;
+      if (await pollFailedInTime(key, { swap: id }, "clip", swap, error)) return;
+      result = { state: "pending" };
     }
     await online(key);
     const outcome = await afterTheDeadline(key, { swap: id }, "clip", swap, result.state, () =>
@@ -3677,8 +3699,8 @@ async function runPollVoice(key: string, job: VideoJob, id: string) {
     try {
       result = await pollVoice(job, voice);
     } catch (error) {
-      await pollThrew(key, { voice: id }, voice.requestId, error);
-      return;
+      if (await pollFailedInTime(key, { voice: id }, "voice", voice, error)) return;
+      result = { state: "pending" };
     }
     await online(key);
     const outcome = await afterTheDeadline(key, { voice: id }, "voice", voice, result.state, () =>
@@ -3770,8 +3792,8 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
       result = await maker.poll(job, sound);
     } catch (error) {
       if (isNetworkError(error)) return;
-      await soundPollThrew(key, id, sound.requestId, error);
-      return;
+      if (await pollFailedInTime(key, { sound: id }, "sound", sound, error)) return;
+      result = { state: "pending" };
     }
     const outcome = await afterTheDeadline(key, { sound: id }, "sound", sound, result.state, () =>
       maker.cancel(job, sound),

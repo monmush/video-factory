@@ -7,6 +7,7 @@ import {
   type SegmentState,
   type SpeechBounds,
   speechCutOff,
+  triedOnceMore,
 } from "./speech";
 import { SWAP_CLIP_MIN_SEC, swapsVoice, videoModel } from "./video-models";
 
@@ -32,6 +33,7 @@ export interface VoiceSwap {
   state: SegmentState;
   own: SpokenTake;
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
   cancelAsked?: CancelAsked;
@@ -125,7 +127,7 @@ export const swapFailed = (seg: JobSegment): seg is SwappingSegment =>
 
 const swapAgain = (swap: VoiceSwap): VoiceSwap =>
   requestKept(swap)
-    ? { ...swap, state: "rendering", retried: false, error: undefined }
+    ? { ...triedOnceMore(swap), state: "rendering" }
     : { ...clearedSwapRequest(swap), state: "queued", retried: false, error: undefined };
 
 export const swapRetried = (seg: SwappingSegment): JobSegment => ({

@@ -22,6 +22,7 @@ import {
   settle,
   shotFailed,
   stepGaveUp,
+  stepReportedFailure,
   stopJob,
   type VideoJob,
 } from "./video-job";
@@ -522,6 +523,60 @@ describe("a paid result the app could not save", () => {
       expect(requestsInFlight(failed)).toEqual([]);
       expect(keepsRunnerBusy(stopJob(failed, NOW))).toBe(false);
     }
+  });
+
+  const requestOf = (job: VideoJob, step: JobStep) =>
+    "frame" in step
+      ? job.frames.find((f) => f.id === step.frame)?.requestId
+      : "shot" in step
+        ? job.shots[step.shot]?.requestId
+        : "segment" in step
+          ? job.segments?.find((g) => g.id === step.segment)?.requestId
+          : "voice" in step
+            ? job.voices?.find((v) => v.characterId === step.voice)?.requestId
+            : undefined;
+
+  const freelyRetried = (): [VideoJob, JobStep, string][] =>
+    answeredSteps()
+      .filter(([, step]) => !("sound" in step))
+      .map(([job, step, id]) => [
+        running(resumeJob({ ...twice(job, step, id), status: "failed" }, NOW)),
+        step,
+        id,
+      ]);
+
+  it("tries a kept request once more for free, polling it, never sending", () => {
+    for (const [resumed, step] of freelyRetried()) {
+      const offered = touches(resumed, step);
+      expect(offered.length).toBeGreaterThan(0);
+      expect(offered.every((a) => a.kind.startsWith("poll-"))).toBe(true);
+    }
+  });
+
+  it("gives the step up when the free try fails on this machine again", () => {
+    for (const [resumed, step, id] of freelyRetried()) {
+      const lost = localWorkFailed(resumed, step, id, "disk full");
+      expect(requestOf(lost, step)).toBeUndefined();
+      expect(sentRequests(lost)).toEqual([]);
+      expect(touches(lost, step)).toEqual([]);
+    }
+  });
+
+  it("never buys by itself when the provider fails the free try", () => {
+    for (const [resumed, step] of freelyRetried()) {
+      const refused = stepReportedFailure(resumed, step, "Runner crashed");
+      expect(requestOf(refused, step)).toBeUndefined();
+      expect(sentRequests(refused)).toEqual([]);
+      expect(touches(refused, step)).toEqual([]);
+    }
+  });
+
+  it("prices the clip once its free try has failed", () => {
+    const resumed = running(
+      resumeJob({ ...twice(clipAnswered(), { shot: MOVING }, "c1"), status: "failed" }, NOW),
+    );
+    const refused = stepReportedFailure(resumed, { shot: MOVING }, "Runner crashed");
+    expect(costToFinishUsd(refused)).toBeGreaterThan(costToFinishUsd(resumed) ?? 0);
   });
 
   it("never touches a step that has moved on to another request", () => {

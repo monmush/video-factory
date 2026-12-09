@@ -1,4 +1,5 @@
 import type { CancelAsked } from "./request-deadline";
+import { requestKept, triedOnceMore } from "./speech";
 import type { VoiceTraits } from "./voices";
 
 export interface JobVoice {
@@ -12,6 +13,7 @@ export interface JobVoice {
   preset?: string;
   toMake?: true;
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
   cancelAsked?: CancelAsked;
@@ -118,8 +120,10 @@ export function voiceLocalWorkFailed(v: JobVoice, message: string): JobVoice {
   return v.retried ? { ...v, error: message } : { ...v, retried: true };
 }
 
-export const voiceRetried = (v: JobVoice): JobVoice =>
-  voiceFailed(v) ? { ...v, retried: false, error: undefined } : v;
+export const voiceRetried = (v: JobVoice): JobVoice => {
+  if (!voiceFailed(v)) return v;
+  return requestKept(v) ? triedOnceMore(v) : { ...v, retried: false, error: undefined };
+};
 
 export const voiceMade = (v: JobVoice): JobVoice => ({
   ...v,

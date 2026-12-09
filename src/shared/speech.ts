@@ -36,6 +36,7 @@ export interface JobSegment extends SpeechSegment {
   seconds?: number;
   atLeastSec?: number;
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
   cancelAsked?: CancelAsked;
@@ -191,6 +192,16 @@ export const segmentGaveUp = (seg: JobSegment, message: string): JobSegment => (
 
 export const requestKept = (item: { requestId?: string }) => Boolean(item.requestId);
 
+export const triedOnceMore = <T extends { requestId?: string }>(item: T) => ({
+  ...item,
+  retried: true,
+  error: undefined,
+  lastTryOf: item.requestId,
+});
+
+export const onLastTry = (item: { requestId?: string; lastTryOf?: string }) =>
+  Boolean(item.requestId) && item.lastTryOf === item.requestId;
+
 export const asksForANewResult = (
   kept: { requestId?: string; model?: string },
   note: string | undefined,
@@ -205,9 +216,7 @@ export function segmentLocalWorkFailed(seg: JobSegment, message: string): JobSeg
 }
 
 export const segmentRetried = (seg: JobSegment): JobSegment =>
-  requestKept(seg)
-    ? { ...seg, state: "rendering", retried: false, error: undefined }
-    : segmentTriedAfresh(seg);
+  requestKept(seg) ? { ...triedOnceMore(seg), state: "rendering" } : segmentTriedAfresh(seg);
 
 export const segmentWithdrawn = (seg: JobSegment, state: "queued" | "stopped"): JobSegment => ({
   ...clearedRequest(seg),

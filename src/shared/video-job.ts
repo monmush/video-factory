@@ -63,6 +63,7 @@ import {
   type DialogueSource,
   isRead,
   type JobSegment,
+  onLastTry,
   requestKept,
   type SpeechBounds,
   type SpeechTimeline,
@@ -76,6 +77,7 @@ import {
   segmentTriedAfresh,
   segmentWithdrawn,
   speechSegments,
+  triedOnceMore,
   withSegments,
 } from "./speech";
 import { canBeRead } from "./speech-reading";
@@ -155,6 +157,7 @@ export interface JobShot {
   model?: string;
   rejectedModels?: string[];
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
   cancelAsked?: CancelAsked;
@@ -203,6 +206,7 @@ export interface JobFrame {
   pick?: string;
   model?: string;
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
   cancelAsked?: CancelAsked;
@@ -926,7 +930,11 @@ export function resumeJob(job: VideoJob, now: string): VideoJob {
     offline: undefined,
     updatedAt: now,
     frames: job.frames.map((f) =>
-      f.file || (f.requestId && !f.error) ? f : { ...f, retried: false, error: undefined },
+      f.file || (f.requestId && !f.error)
+        ? f
+        : requestKept(f)
+          ? triedOnceMore(f)
+          : { ...f, retried: false, error: undefined },
     ),
     shots: job.shots.map((s) =>
       s.state === "failed" && requestKept(s)
@@ -1040,10 +1048,8 @@ export function retryShot(
 }
 
 const shotResultTriedAgain = (shot: JobShot): JobShot => ({
-  ...shot,
+  ...triedOnceMore(shot),
   state: "rendering",
-  retried: false,
-  error: undefined,
 });
 
 export function shotFailed(shot: JobShot, message: string): JobShot {
@@ -1447,12 +1453,50 @@ const withVoice = (job: VideoJob, id: string, change: (v: JobVoice) => JobVoice)
   voices: job.voices?.map((v) => (v.characterId === id ? change(v) : v)),
 });
 
+type KeptItem = { requestId?: string; lastTryOf?: string };
+
+function stepItem(job: VideoJob, step: JobStep): KeptItem | undefined {
+  if ("voice" in step) return job.voices?.find((v) => v.characterId === step.voice);
+  if ("swap" in step) return job.segments?.find((s) => s.id === step.swap)?.swap;
+  if ("segment" in step) return job.segments?.find((s) => s.id === step.segment);
+  if ("sound" in step) return job.sounds?.find((s) => s.id === step.sound);
+  if ("frame" in step) return job.frames.find((f) => f.id === step.frame);
+  return job.shots.find((s) => s.index === step.shot);
+}
+
+export const lastTryOfKept = (job: VideoJob, step: JobStep, requestId?: string) => {
+  const item = stepItem(job, step);
+  return Boolean(item && onLastTry(item) && (!requestId || item.requestId === requestId));
+};
+
+function gaveUpOnLastTry(
+  job: VideoJob,
+  failed: VideoJob,
+  step: JobStep,
+  message: string,
+  requestId?: string,
+): VideoJob {
+  const touched = stepItem(failed, step) !== stepItem(job, step);
+  return touched && lastTryOfKept(job, step, requestId) ? stepGaveUp(job, step, message) : failed;
+}
+
 export function stepReportedFailure(
   job: VideoJob,
   step: JobStep,
   message: string,
   kind: MishapKind = mishapOfMessage(message),
   at = new Date().toISOString(),
+): VideoJob {
+  const failed = attemptOfStepFailed(job, step, message, kind, at);
+  return gaveUpOnLastTry(job, failed, step, message);
+}
+
+function attemptOfStepFailed(
+  job: VideoJob,
+  step: JobStep,
+  message: string,
+  kind: MishapKind,
+  at: string,
 ): VideoJob {
   if ("voice" in step) return withVoice(job, step.voice, (v) => voiceAttemptFailed(v, message));
   if ("swap" in step) {
@@ -1564,6 +1608,16 @@ function shotLocalWorkFailed(shot: JobShot, message: string): JobShot {
 }
 
 export function localWorkFailed(
+  job: VideoJob,
+  step: JobStep,
+  requestId: string,
+  message: string,
+): VideoJob {
+  const failed = localWorkOfStepFailed(job, step, requestId, message);
+  return gaveUpOnLastTry(job, failed, step, message, requestId);
+}
+
+function localWorkOfStepFailed(
   job: VideoJob,
   step: JobStep,
   requestId: string,
