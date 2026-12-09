@@ -25,7 +25,10 @@ const NO_CONNECTION_CODES = new Set([
 
 const MAX_CAUSE_DEPTH = 6;
 
-const refusedByTheServer = (status: number) => status >= 400 && status < 500;
+const SERVER_TIMED_OUT = 408;
+
+const refusedByTheServer = (status: number) =>
+  status >= 400 && status < 500 && status !== SERVER_TIMED_OUT;
 
 export function submitOutcome(error: unknown): SubmitOutcome {
   let current: unknown = error;

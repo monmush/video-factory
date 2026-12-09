@@ -25,7 +25,7 @@ import {
 } from "./fal-queue";
 import { type PaidQueue, submitPaid } from "./paid-submit";
 import { type falClient, getKey } from "./providers";
-import { closeAttempt, openAttempt } from "./submit-attempts";
+import { closeSettledAttempt, openAttempt } from "./submit-attempts";
 import { logRequestUsageOnce, recordFailed, recordSubmitted } from "./usage";
 
 export type Fal = Awaited<ReturnType<typeof falClient>>;
@@ -215,7 +215,7 @@ export async function submitRecorded(unsent: Omit<SubmitAttempt, "at">): Promise
           return { request_id: await postOnce(endpoint, input, key) };
         } catch (error) {
           if (submitOutcome(error) === "not-sent") {
-            await closeAttempt(unsent.attempt);
+            await closeSettledAttempt(unsent.attempt);
             throw error;
           }
           throw new UncertainSubmission(unsent.attempt, { cause: error });
@@ -234,7 +234,7 @@ export async function submitRecorded(unsent: Omit<SubmitAttempt, "at">): Promise
   } catch (error) {
     throw new UncertainSubmission(unsent.attempt, { cause: error });
   }
-  await closeAttempt(unsent.attempt);
+  await closeSettledAttempt(unsent.attempt);
   return requestId;
 }
 

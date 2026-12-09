@@ -28,6 +28,14 @@ export async function closeAttempt(id: string): Promise<void> {
   await rm(attemptFile(id), { force: true });
 }
 
+export async function closeSettledAttempt(id: string): Promise<void> {
+  try {
+    await closeAttempt(id);
+  } catch (error) {
+    console.warn(`[fal] attempt ${id} is settled but its file stays:`, error);
+  }
+}
+
 const missing = (error: unknown) => (error as { code?: unknown }).code === "ENOENT";
 
 async function readAttempt(id: string): Promise<SubmitAttempt | null> {
@@ -77,6 +85,7 @@ const MAX_LIST_PAGES = 50;
 const PAGE_SIZE = "100";
 
 let listRefusalLogged = false;
+const CANNOT_LOOK = new Set([400, 401, 403, 404]);
 
 interface ListPage {
   items?: ListedRequest[];
@@ -102,8 +111,8 @@ async function listPage(
     headers: { Authorization: `Key ${key}`, Accept: "application/json" },
     signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
   });
-  if (res.status === 401 || res.status === 403) {
-    if (!listRefusalLogged) console.warn(`[fal] the key cannot list requests (${res.status})`);
+  if (CANNOT_LOOK.has(res.status)) {
+    if (!listRefusalLogged) console.warn(`[fal] requests cannot be listed here (${res.status})`);
     listRefusalLogged = true;
     return null;
   }
@@ -156,7 +165,7 @@ async function verdictNow(id: string): Promise<AttemptVerdict> {
   const records = await falRequestRecords();
   const written = recordOfAttempt(records, id);
   if (written) {
-    await closeAttempt(id);
+    await closeSettledAttempt(id);
     return { state: "accepted", record: written };
   }
   const attempt = await readAttempt(id).catch((error: unknown) => {
@@ -170,7 +179,7 @@ async function verdictNow(id: string): Promise<AttemptVerdict> {
   const verdict = verdictOf(attempt, listed, known, Date.now(), complete);
   if (verdict.state === "wait") return verdict;
   if (verdict.state === "not-sent") {
-    await closeAttempt(id);
+    await closeSettledAttempt(id);
     return verdict;
   }
   const record = {
@@ -182,7 +191,7 @@ async function verdictNow(id: string): Promise<AttemptVerdict> {
     recovered: true,
   };
   await recordSubmitted(record);
-  await closeAttempt(id);
+  await closeSettledAttempt(id);
   return { state: "accepted", record: record as RequestRecord };
 }
 
@@ -190,6 +199,6 @@ async function unreadableVerdict(id: string): Promise<AttemptVerdict> {
   const age = await attemptFileAgeMs(id, Date.now());
   if (age === null) return { state: "not-sent" };
   const verdict = unreadableAttemptVerdict(age);
-  if (verdict.state === "not-sent") await closeAttempt(id);
+  if (verdict.state === "not-sent") await closeSettledAttempt(id);
   return verdict as AttemptVerdict;
 }

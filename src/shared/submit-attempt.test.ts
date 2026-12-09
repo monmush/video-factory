@@ -32,6 +32,10 @@ describe("submitOutcome", () => {
     expect(submitOutcome(fetchFailed("ECONNRESET"))).toBe("uncertain");
   });
 
+  it("cannot tell whether fal got a submit answered with a request timeout", () => {
+    expect(submitOutcome(answered(408))).toBe("uncertain");
+  });
+
   it("cannot tell whether fal got a submit that timed out", () => {
     expect(submitOutcome(new DOMException("timed out", "TimeoutError"))).toBe("uncertain");
   });

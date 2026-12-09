@@ -694,7 +694,10 @@ interface LoadedJob {
 
 async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
   const open = await openFalRequests();
-  const uncertain = await openAttemptIds();
+  const uncertain = await openAttemptIds().catch((error: unknown) => {
+    console.warn("[video] could not read the attempt files; every mark is kept:", error);
+    return null;
+  });
   const seriesOf = (seriesId: string) => ws.series.find((s) => s.id === seriesId);
   const read: LoadedJob[] = [];
   for (const session of ws.sessions) {
@@ -719,7 +722,7 @@ async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
         delete job.planning;
         delete job.planningSteps;
         const pinned = withPlaceOfOldVideo(job, seriesPlaceId(series, ws.assets));
-        const found = reconcileJob(pinned, open, uncertain);
+        const found = reconcileJob(pinned, open, uncertain ?? new Set(sendingMarks(pinned)));
         if (found.attached.length) {
           console.log(`[video] ${name}: attached ${found.attached.join(", ")}`);
         }
@@ -2459,6 +2462,7 @@ async function stillUncertain(key: string, step: JobStep, mark: string): Promise
     if (!(await offline(key, error))) holdStep(key, step);
     return true;
   }
+  await online(key);
   if (verdict.state === "accepted") {
     console.log(`[video] ${stepKey(step)}: found its request ${verdict.record.requestId} at fal`);
     await update(key, (j) => attachRecord(j, step, verdict.record));
@@ -2471,12 +2475,14 @@ async function stillUncertain(key: string, step: JobStep, mark: string): Promise
   return false;
 }
 
-async function markSending(key: string, step: JobStep): Promise<VideoJob | null> {
+async function heldByAnEarlierSend(key: string, step: JobStep): Promise<boolean> {
   const current = jobs.get(key);
   const mark = current && sendingOf(current, step);
-  if (mark && (await openAttemptIds()).has(mark) && (await stillUncertain(key, step, mark))) {
-    return null;
-  }
+  return Boolean(mark) && (await stillUncertain(key, step, mark as string));
+}
+
+async function markSending(key: string, step: JobStep): Promise<VideoJob | null> {
+  if (await heldByAnEarlierSend(key, step)) return null;
   const picked = await seriesModelsOf(key);
   return update(key, (j) => withSending(keepModels(j, picked), step, randomUUID()));
 }
@@ -2515,6 +2521,7 @@ const frameFile = (job: VideoJob, frame: JobFrame) =>
 async function runFrame(key: string, job: VideoJob, frameId: string) {
   const frame = job.frames.find((f) => f.id === frameId);
   if (!frame) return;
+  if (await heldByAnEarlierSend(key, { frame: frameId })) return;
   const patchFrame = patchFrameOf(key, frameId);
   const dir = jobDir(job);
   try {
@@ -2949,6 +2956,7 @@ function stillQueuedToSend(key: string, index: number) {
 async function runSubmitShot(key: string, job: VideoJob, index: number) {
   const shot = job.shots[index];
   if (!shot || shot.end === undefined || shot.start === undefined) return;
+  if (await heldByAnEarlierSend(key, { shot: index })) return;
   const dir = jobDir(job);
   const frame = frameFor(job, shot);
   try {
@@ -3200,6 +3208,7 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
   const frame = job.frames.find((f) => f.id === segment?.frame);
   if (segment?.state !== "queued" || segment.requestId || !frame?.file) return;
   if (jobs.get(key)?.status !== "running") return;
+  if (await heldByAnEarlierSend(key, { segment: id })) return;
   try {
     await assertFfmpegBeforeAnyPaidStep();
     const voice = voiceOf(job, segment.characterId);
@@ -3264,6 +3273,7 @@ async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment)
   const id = segment.id;
   if (segment.state !== "queued" || segment.requestId) return;
   if (jobs.get(key)?.status !== "running") return;
+  if (await heldByAnEarlierSend(key, { segment: id })) return;
   try {
     await assertFfmpegBeforeAnyPaidStep();
     const reader = readerOf(voiceOf(job, segment.characterId));
@@ -3454,6 +3464,7 @@ async function runSubmitSwap(key: string, job: VideoJob, id: string) {
   const segment = job.segments?.find((s) => s.id === id);
   if (!segment || !swapping(segment) || segment.swap.state !== "queued") return;
   if (segment.swap.requestId || jobs.get(key)?.status !== "running") return;
+  if (await heldByAnEarlierSend(key, { swap: id })) return;
   try {
     await assertFfmpegBeforeAnyPaidStep();
     const voice = voiceOf(job, segment.characterId);
@@ -3662,6 +3673,7 @@ const voiceFromAnotherVideo = (key: string, job: VideoJob, voice: JobVoice) =>
 async function runSubmitVoice(key: string, job: VideoJob, id: string) {
   const voice = voiceOf(job, id);
   if (!voice || !voiceToSend(voice) || jobs.get(key)?.status !== "running") return;
+  if (await heldByAnEarlierSend(key, { voice: id })) return;
   try {
     if (await sampleExists(voice.file)) {
       actionsHeldUntil.delete(voiceBusyKey(key, id));

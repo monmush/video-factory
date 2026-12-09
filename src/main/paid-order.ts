@@ -175,6 +175,10 @@ async function findOut(identity: string, order: PaidOrder): Promise<PaidOrder | 
   }
 }
 
+const UNKNOWN_REQUEST = 404;
+
+const unknownToFal = (error: unknown) => (error as { status?: unknown }).status === UNKNOWN_REQUEST;
+
 async function collect<T>(fal: Fal, spec: OrderSpec<T>, order: PaidOrder): Promise<PaidOrder> {
   try {
     const { data, cost } = await collectResult(
@@ -187,7 +191,7 @@ async function collect<T>(fal: Fal, spec: OrderSpec<T>, order: PaidOrder): Promi
     await saveOrder(spec.identity, collected);
     return collected;
   } catch (error) {
-    if (error instanceof ResultRejected) await forgetOrder(spec.identity);
+    if (error instanceof ResultRejected || unknownToFal(error)) await forgetOrder(spec.identity);
     throw error;
   }
 }
