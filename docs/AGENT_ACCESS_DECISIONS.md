@@ -114,6 +114,7 @@ Accepted, not fixed:
 - A long outside call (writing scripts) holds its session's queue, so the operator's chat changes in that session wait for it.
 - A malformed MCP message gets the MCP library's own protocol error text.
 - The bridge sets no time limit on a call, and exits at once when its input closes.
+- A picture or voice an outside agent paid for is safe once it is in the item. If the app dies in the instant between receiving the file and saving the item, it is lost and asking again pays again.
 
 ## Left for later
 

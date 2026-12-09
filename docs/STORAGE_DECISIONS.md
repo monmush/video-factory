@@ -65,7 +65,7 @@ Cài đặt → Hệ thống → "Dung lượng": Video (everything in the batch
 
 ## Paid requests in flight (9 December 2026)
 
-`attempts/` holds one small file per paid submit whose answer is not known yet: what was about to be sent, written before the POST and removed once the request id is in `requests.jsonl` or the app knows fal never got it. Files older than a day are removed on start (nothing waits that long). `orders.json` holds the paid orders of blocking calls (library pictures, voice samples made in the dialog, cleaned place photos, paid text calls): the request id, then the result, until it is delivered; an order older than seven days is dropped. See [video generation](VIDEO_GENERATION_DECISIONS.md), "Never pay twice".
+`attempts/` holds one small file per paid submit whose answer is not known yet: what was about to be sent, written before the POST and removed once the request id is in `requests.jsonl` or the app knows fal never got it. On start a file is removed only when no step mark and no order refers to it and it is older than a day by its own modification time. `orders.json` holds the paid orders of blocking calls (library pictures, voice samples made in the dialog, cleaned place photos, paid text calls): the request id, then the result, until it is delivered; an order older than seven days is dropped. An `orders.json` that cannot be understood is kept beside it as `orders.unreadable-<time>.json` and the app starts an empty one. Orders that were open at that moment can then be bought again. A file the app cannot read at all (permissions, a disk error) is never overwritten. See [video generation](VIDEO_GENERATION_DECISIONS.md), "Never pay twice".
 
 ## A full copy of the data
 
