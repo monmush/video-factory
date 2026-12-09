@@ -12,11 +12,14 @@ import {
   startersForChosenFormat,
 } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
-import type { SeriesModels } from "@shared/models";
+import { seriesPickedModels } from "@shared/cost/budget";
+import { resolvedModels, type SeriesModels } from "@shared/models";
+import { seriesTargetSec } from "@shared/series-guide";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AssetDialog } from "@/components/asset-dialog";
+import { type NewSeriesBudget, NewSeriesBudgetChip } from "@/components/budget-chip";
 import { SeriesAssetFields } from "@/components/asset-picker";
 import { Composer } from "@/components/composer";
 import { FormatCard, FreeFormatRow } from "@/components/format-card";
@@ -49,6 +52,10 @@ export function HomePage() {
   const choices = useRef(latestChoiceOnly());
   const filling = useRef<Promise<void>>(Promise.resolve());
   const [models, setModels, clearModels] = useDraft<SeriesModels>("series-new:models", {});
+  const [budget, setBudget, clearBudget] = useDraft<NewSeriesBudget | null>(
+    "series-new:budget",
+    null,
+  );
   const [dropped, setDropped] = useState<StagedImage[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +133,9 @@ export function HomePage() {
         productIds,
         environmentIds: latestEnvironmentIds(),
         models,
+        ...(budget
+          ? { budget: { usd: budget.usd, ...(budget.seconds ? { seconds: budget.seconds } : {}) } }
+          : {}),
       });
       await refreshWorkspace();
       for (const clear of [
@@ -136,6 +146,7 @@ export function HomePage() {
         clearProducts,
         clearEnvironments,
         clearModels,
+        clearBudget,
         clearByHand,
       ])
         clear();
@@ -184,7 +195,21 @@ export function HomePage() {
                 setProductIds(next.productIds);
               }}
             />
-            <SeriesOutputFields models={models} onModels={setModels} />
+            <SeriesOutputFields
+              models={models}
+              onModels={setModels}
+              {...(budget
+                ? { followed: resolvedModels(seriesPickedModels({ budget })) }
+                : {})}
+              budget={
+                <NewSeriesBudgetChip
+                  value={budget}
+                  onChange={setBudget}
+                  models={models}
+                  targetSec={seriesTargetSec({ format: chosen?.kind })}
+                />
+              }
+            />
           </div>
         </Composer>
         <p className="mt-3 text-center text-xs text-muted-foreground">

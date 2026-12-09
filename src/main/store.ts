@@ -33,6 +33,7 @@ import {
   guideFromText,
   type SeriesGuide,
   savedGuide,
+  seriesTargetSec,
 } from "../shared/series-guide";
 import { automaticSessionName, sessionDayName } from "../shared/session-name";
 import { shouldRecordWork } from "../shared/sidebar-groups";
@@ -134,9 +135,15 @@ function directionGuide(
   return direction.castMentioned ? { ...guide, castMentioned: direction.castMentioned } : guide;
 }
 
+export const newSeriesTargetSec = (
+  format: AvailableFormat | null,
+  direction: NewSeriesDirection | undefined,
+) => (direction ? directionGuide(direction, format).targetSec : seriesTargetSec({ format: format?.kind }));
+
 export function createSeries(
   given: SeriesInput | ((ws: Readonly<Workspace>) => SeriesInput),
   direction?: NewSeriesDirection,
+  budget?: SeriesBudget,
 ): Promise<Series> {
   return mutate(async (ws) => {
     const input = typeof given === "function" ? given(ws) : given;
@@ -153,6 +160,7 @@ export function createSeries(
       environmentIds: assetIds(ws, input.environmentIds ?? [], "environment"),
       ...(seriesModels(input.models) ? { models: seriesModels(input.models) } : {}),
       ...(input.reuseMaterial === false ? { reuseMaterial: false } : {}),
+      ...(budget ? { budget } : {}),
       createdAt: now(),
       updatedAt: now(),
     };

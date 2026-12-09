@@ -16,6 +16,7 @@ import {
   perSecByModel,
   priceAtUsd,
   SHORTEST_BUDGET_SEC,
+  type SeriesBudget,
   seriesPickedModels,
   shortestVideoUsd,
 } from "../shared/cost/budget";
@@ -25,7 +26,7 @@ import { spentUsd } from "../shared/cost/charges";
 import { costToFinishUsd } from "../shared/cost/estimate";
 import { formatCost } from "../shared/credits";
 import type { FitReport, Script, Series, ShortenReport } from "../shared/ipc";
-import { modelName, resolvedModels } from "../shared/models";
+import { modelName, resolvedModels, type SeriesModels } from "../shared/models";
 import { lengthFit, scriptSeconds } from "../shared/pace";
 import { finishedScripts } from "../shared/ready-check";
 import { GUIDE_LENGTH_CHOICES, guideFromText, seriesTargetSec } from "../shared/series-guide";
@@ -53,11 +54,50 @@ export async function budgetPrices(seriesId: string): Promise<PerSecByModel> {
   const pickedNow = seriesPickedModels(series);
   const follow = (job: Parameters<typeof followSeriesModels>[0]) =>
     followSeriesModels(job, pickedNow);
-  const made = {
-    seriesJobs: (await video.jobsInSeries(seriesId)).map(follow),
-    allJobs: await video.allJobs(),
-  };
-  return perSecByModel(series.models, (models) => usdPerSec(models, made));
+  return pricesFrom(series.models, (await video.jobsInSeries(seriesId)).map(follow));
+}
+
+export const newSeriesBudgetPrices = (models: SeriesModels | undefined) => pricesFrom(models, []);
+
+async function pricesFrom(
+  models: SeriesModels | undefined,
+  seriesJobs: VideoJob[],
+): Promise<PerSecByModel> {
+  const made = { seriesJobs, allJobs: await video.allJobs() };
+  return perSecByModel(models, (picked) => usdPerSec(picked, made));
+}
+
+export interface BudgetAsked {
+  usd: number;
+  seconds?: number;
+}
+
+function assertBudgetFits({ usd, seconds }: BudgetAsked, table: PerSecByModel) {
+  if (!(usd > 0)) throw new Error("Nhập số tiền cho mỗi video");
+  if (budgetTooSmall(usd, table)) throw new Error(budgetTooSmallText(table));
+  if (seconds !== undefined && !lengthFitsBudget(usd, seconds, table)) {
+    throw new Error(lengthTooLongText(usd, table));
+  }
+}
+
+function budgetAt(
+  { usd, seconds }: BudgetAsked,
+  currentSec: number,
+  table: PerSecByModel,
+): { budget: SeriesBudget; targetSec: number } {
+  const targetSec = seconds ?? lengthForBudget(usd, currentSec, table);
+  if (targetSec === null) throw new Error(budgetTooSmallText(table));
+  return { budget: { usd, model: autoModel(usd, targetSec, table) }, targetSec };
+}
+
+export async function newSeriesBudget(
+  asked: BudgetAsked,
+  models: SeriesModels | undefined,
+  startingSec: number,
+): Promise<SeriesBudget> {
+  const table = await newSeriesBudgetPrices(models);
+  assertBudgetFits(asked, table);
+  return budgetAt(asked, startingSec, table).budget;
 }
 
 function savedAnswer(series: Series, table: PerSecByModel): BudgetSaved {
@@ -98,20 +138,15 @@ export async function setBudget(
 ): Promise<BudgetSaved> {
   await draftSettled(seriesId);
   const table = await budgetPrices(seriesId);
-  if (usd !== null && !(usd > 0)) throw new Error("Nhập số tiền cho mỗi video");
-  if (usd !== null && budgetTooSmall(usd, table)) throw new Error(budgetTooSmallText(table));
-  if (usd !== null && seconds !== undefined && !lengthFitsBudget(usd, seconds, table)) {
-    throw new Error(lengthTooLongText(usd, table));
-  }
+  const asked = usd === null ? null : { usd, ...(seconds === undefined ? {} : { seconds }) };
+  if (asked) assertBudgetFits(asked, table);
   const series = await changeSeries(seriesId, (current) => {
-    if (usd === null) return { budget: null };
-    const targetSec = seconds ?? lengthForBudget(usd, seriesTargetSec(current), table);
-    if (targetSec === null) throw new Error(budgetTooSmallText(table));
-    const model: BudgetModelId = autoModel(usd, targetSec, table);
+    if (asked === null) return { budget: null };
+    const { budget, targetSec } = budgetAt(asked, seriesTargetSec(current), table);
     const guide = current.guide
       ? { targetSec }
       : { targetSec, confirm: true, seen: guideFromText(current.guidance) };
-    return { budget: { usd, model }, guide };
+    return { budget, guide };
   });
   await video.followModels(seriesId);
   const saved = savedAnswer(series, table);
