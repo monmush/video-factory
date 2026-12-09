@@ -555,9 +555,10 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
       const touchesItems = Boolean(args.add?.length || args.remove?.length);
       if (!args.name && !edit && !touchesItems) throw new Error("Chưa có gì để sửa.");
-      const seen: { before?: Series } = {};
+      const seen: { before?: Series; assets?: Workspace["assets"] } = {};
       const saved = await saveSeriesChange(target.id, async (current, ws) => {
         seen.before = current;
+        seen.assets = ws.assets;
         const add = libraryItems(ws, args.add ?? []);
         const remove = libraryItems(ws, args.remove ?? []);
         const both = add.find((a) => remove.some((r) => r.id === a.id));
@@ -574,7 +575,8 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       if (!before || !changed.length) {
         return `Series ${saved.name} đã đúng như vậy, không có gì đổi.`;
       }
-      const placesChanged = before.environmentIds.join() !== saved.environmentIds.join();
+      const placesChanged =
+        seriesPlaceId(before, seen.assets ?? []) !== seriesPlaceId(saved, seen.assets ?? []);
       return `Đã sửa series ${saved.name}. Người dùng đổi lại được ở Sửa series.\n${afterChange(placesChanged)}\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
     },
   }),
