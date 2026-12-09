@@ -1,4 +1,5 @@
 import { formatSeconds } from "@shared/board";
+import type { BatchBudget } from "@shared/cost/budget-batch";
 import type { Script } from "@shared/ipc";
 import { scriptSeconds } from "@shared/pace";
 import { NO_PLACE } from "@shared/series-place";
@@ -32,6 +33,13 @@ import { refreshWorkspace, useSeriesTargetSec } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { AssetPicker } from "./asset-picker";
 import { BoardToast } from "./board-notice";
+import {
+  lineOf,
+  OverBudgetActions,
+  StagingBudget,
+  StagingOverBudget,
+  useBatchBudget,
+} from "./budget-bar";
 import { LayoutToggle } from "./layout-toggle";
 import { LivePlanFold } from "./live-plan";
 import { type Batch, useBatch } from "./make-all";
@@ -66,6 +74,7 @@ function useCommitToVideos(sessionId: string) {
 export function StagingList({ sessionId }: { sessionId: string }) {
   const batch = useBatch(sessionId);
   const placeReady = useHasPlace(sessionId);
+  const budget = useBatchBudget(sessionId);
   const preferredLayout = usePreferredLayout();
   const [toggled, setToggled] = useState<{ layout: BoardLayout; cards: Record<string, boolean> }>({
     layout: "gallery",
@@ -107,6 +116,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
   return (
     <section aria-label="Dàn dựng" className={cn("px-6 pt-2 pb-8", !grid && "mx-auto max-w-5xl")}>
       {!placeReady && <p className="mb-3 text-muted-foreground">{NO_PLACE}</p>}
+      <StagingOverBudget sessionId={sessionId} scriptIds={unstarted.map((s) => s.id)} />
       <ul
         className={cn(
           "grid items-start gap-4",
@@ -120,6 +130,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
             script={script}
             number={number(script)}
             batch={batch}
+            budget={budget}
             placeReady={placeReady}
             open={openCards[script.id] ?? grid}
             onToggle={() =>
@@ -276,6 +287,7 @@ function StagingCard({
   placeReady,
   open,
   onToggle,
+  budget,
 }: {
   sessionId: string;
   script: Script;
@@ -284,6 +296,7 @@ function StagingCard({
   placeReady: boolean;
   open: boolean;
   onToggle: () => void;
+  budget: BatchBudget | null;
 }) {
   const { error, run } = useAction();
   const navigate = useNavigate();
@@ -394,6 +407,13 @@ function StagingCard({
           {statusLine(scriptSeconds(script, seriesTargetSec), job, staging)}
         </span>
         {error && <span className="text-destructive-foreground">{error}</span>}
+        {ready && (
+          <OverBudgetActions
+            sessionId={sessionId}
+            scriptId={script.id}
+            line={lineOf(budget, script.id)}
+          />
+        )}
         <span className="ml-auto flex items-center gap-2.5 text-sm">{action}</span>
       </div>
       {open && (
@@ -438,6 +458,7 @@ export function StagingToolbar({ sessionId }: { sessionId: string }) {
       {staging > 0 && (
         <span className="text-xs text-muted-foreground tabular-nums">{staging} đang dàn dựng</span>
       )}
+      <StagingBudget sessionId={sessionId} scriptIds={unstarted.map((s) => s.id)} />
       {!placeReady && unstarted.length > 0 && (
         <Button onClick={() => setPickingPlace(true)}>Thêm bối cảnh</Button>
       )}

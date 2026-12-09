@@ -12,8 +12,6 @@ const SWAP_STEP = "swap:";
 
 export const swapStep = (id: string) => `${SWAP_STEP}${id}`;
 
-const VOICE_SAMPLE_SEC_BEFORE_IT_IS_SENT_UNMEASURED = 12;
-
 export function swapsTheVoice(job: VideoJob, s: JobSegment): boolean {
   if (swapping(s)) return true;
   if (isRead(s)) return false;
@@ -25,9 +23,7 @@ const clipSecOf = (job: VideoJob, s: JobSegment) =>
   s.swap?.own.clipSec ?? segmentAskedSec(job, s) ?? 0;
 
 export function swapEstimateUsd(job: VideoJob, s: JobSegment): number {
-  const clip = swapSentSec(clipSecOf(job, s));
-  const sample = s.swap?.sampleSec ?? VOICE_SAMPLE_SEC_BEFORE_IT_IS_SENT_UNMEASURED;
-  return voiceSwapUsd({ clip, sample, result: clip });
+  return voiceSwapUsd(swapSentSec(clipSecOf(job, s)));
 }
 
 const madeWithoutCharge = (s: JobSegment) =>

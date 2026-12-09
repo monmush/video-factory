@@ -3,6 +3,7 @@ export type LeftOutWhy =
   | "unknown-price"
   | "place-gone"
   | "over-maximum"
+  | "over-budget"
   | "refused"
   | "gone";
 
@@ -36,6 +37,7 @@ export type OrderScript =
   | { kind: "staging" }
   | { kind: "unstaged" }
   | { kind: "staged"; usd: number }
+  | { kind: "overBudget" }
   | { kind: "unpriced" }
   | { kind: "placeGone" }
   | { kind: "failed" }
@@ -79,6 +81,8 @@ export function nextInOrder(
       step.leftOut.push({ scriptId, why: "staging-failed" });
     } else if (state.kind === "unpriced") {
       step.leftOut.push({ scriptId, why: "unknown-price" });
+    } else if (state.kind === "overBudget") {
+      step.leftOut.push({ scriptId, why: "over-budget" });
     } else if (state.kind === "placeGone") {
       step.leftOut.push({ scriptId, why: "place-gone" });
     } else if (state.kind === "gone") {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { type ActivityEvent, jobEvents, scriptEvents } from "./activity";
+import { continuedPastCeiling, heldAtCeiling, stoppedAtCeiling } from "./cost/ceiling";
 import type { Script } from "./ipc";
 import { finished, NOW, plannedJob, running } from "./job.fixture";
-import type { VideoJob } from "./video-job";
+import { nextActions, type VideoJob } from "./video-job";
+import { sendsRequest } from "./video-queue";
 
 const named = <N extends ActivityEvent["name"]>(events: ActivityEvent[], name: N) =>
   events.filter((e): e is Extract<ActivityEvent, { name: N }> => e.name === name);
@@ -24,6 +26,20 @@ function madeWithCharges(): VideoJob {
 }
 
 describe("jobEvents", () => {
+  it("logs a video waiting at its ceiling once, then whether it went on", () => {
+    const going = { ...running(plannedJob()), ceilingUsd: 0.1 };
+    const sends = nextActions(going, new Set()).filter((a) => sendsRequest(going, a));
+    const held = heldAtCeiling(going, sends, LATER);
+    const [waiting] = named(jobEvents(going, held), "video-ceiling");
+    expect(waiting?.state).toBe("waiting");
+    expect(named(jobEvents(held, { ...held, updatedAt: LATER }), "video-ceiling")).toEqual([]);
+    const [on] = named(jobEvents(held, continuedPastCeiling(held, LATER)), "video-ceiling");
+    expect(on?.state).toBe("continued");
+    expect(named(jobEvents(held, stoppedAtCeiling(held)), "video-ceiling")[0]?.state).toBe(
+      "stopped",
+    );
+  });
+
   it("records nothing for a later save of an unchanged job", () => {
     const job = running(plannedJob());
     expect(jobEvents(job, { ...job, updatedAt: LATER })).toEqual([]);

@@ -170,10 +170,12 @@ export function ModelsChip({
   value,
   onChange,
   labelled = true,
+  followed = AUTO_MODELS,
 }: {
   value: SeriesModels | undefined;
   onChange: (next: SeriesModels) => void;
   labelled?: boolean;
+  followed?: JobModels;
 }) {
   return (
     <ModelsMenu
@@ -192,7 +194,7 @@ export function ModelsChip({
       onClear={() => onChange({})}
       followLabel={AUTO_LABEL}
       clearLabel="Dùng mặc định"
-      followed={AUTO_MODELS}
+      followed={followed}
     />
   );
 }

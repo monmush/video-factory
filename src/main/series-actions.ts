@@ -2,6 +2,7 @@ import type { ActivityEvent } from "../shared/activity";
 import type { Series, Session } from "../shared/ipc";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { record, recordDerived } from "./activity";
+import { repickBudgetModel } from "./budget";
 import * as chat from "./chat/runtime";
 import { draftGuide } from "./series-guide";
 import {
@@ -51,6 +52,9 @@ export async function saveSeriesChange(
   recordDerived(() => [seriesSaved(series, false)]);
   if (asked.models !== undefined) {
     void video.followModels(series.id).catch((e) => console.warn("[video] models:", e.message));
+  }
+  if (series.budget && (asked.models !== undefined || asked.guide?.targetSec !== undefined)) {
+    void repickBudgetModel(series.id).catch((e) => console.warn("[budget] repick:", e.message));
   }
   return series;
 }

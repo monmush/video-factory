@@ -3,6 +3,7 @@ import type { Series } from "../../shared/ipc";
 import type { MaterialOffer, OfferedPicture, OfferedScene } from "../../shared/material-offer";
 import { directionText } from "../../shared/series-guide";
 import { MAX_SOUND_WORDS } from "../../shared/sound";
+import type { DirectorLimits } from "../../shared/video-job";
 import ADDENDUM from "./shot-list-prompt.md?raw";
 
 const MOTION_ON_SEEN =
@@ -29,6 +30,14 @@ const SOUND_ON =
   ` Each of them is at most ${MAX_SOUND_WORDS} words.`;
 
 const MATERIAL_SLOT = /\n*\{\{material\}\}\n*/;
+
+export function limitsRule(limits: DirectorLimits): string {
+  const moving =
+    limits.movingSec > 0
+      ? `at most ${limits.movingSec} seconds of \`motion\` shots in all, and \`still-move\` for the other shots that do not speak`
+      : "no `motion` shot: use `still-move` for every shot that does not speak";
+  return `This video has a price limit, and it comes before the rule above: list at most ${limits.pictures} pictures in \`pictures\`, and use ${moving}. Reuse a picture across shots rather than listing a new one when the limit is reached.`;
+}
 
 type Names = ReadonlyMap<string, string>;
 
@@ -125,13 +134,17 @@ export function shotListPrompt(
     reuse?: boolean;
     material?: { offer: MaterialOffer | null; names: Names } | null;
     speakerUnseen?: boolean;
+    limits?: DirectorLimits | null;
   },
 ): string {
   const speakerUnseen = v.speakerUnseen ?? false;
   const offer = v.reuse && v.material?.offer?.scene ? v.material.offer : null;
   const rules = base.split(/\n## Output\b/)[0]?.trimEnd() ?? base;
   const slots: Record<string, string> = {
-    motion_rule: speakerUnseen ? MOTION_ON_UNSEEN : MOTION_ON_SEEN,
+    motion_rule: [
+      speakerUnseen ? MOTION_ON_UNSEEN : MOTION_ON_SEEN,
+      ...(v.limits ? [limitsRule(v.limits)] : []),
+    ].join("\n\n"),
     sound_rule: SOUND_ON,
     direction: v.direction,
     material_check: offer ? materialCheck(offer) : "",

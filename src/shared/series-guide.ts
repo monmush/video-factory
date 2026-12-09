@@ -65,6 +65,11 @@ export const PRODUCT_MENTION_LABEL: Record<ProductMention, string> = {
 
 export const GUIDE_LENGTH_CHOICES = [15, 30, 45, 60, 90, 120, 150, 180, 210] as const;
 
+export function lengthChoices(current: number): number[] {
+  const offered: number[] = [...GUIDE_LENGTH_CHOICES];
+  return offered.includes(current) ? offered : [...offered, current].sort((a, b) => a - b);
+}
+
 export const GUIDE_LINE_MAX = 4000;
 const MAX_QUESTIONS = 2;
 const MIN_OPTIONS = 2;

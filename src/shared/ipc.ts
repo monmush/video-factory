@@ -1,4 +1,6 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
+import type { BudgetSaved, PerSecByModel, SeriesBudget } from "./cost/budget";
+import type { BatchBudget } from "./cost/budget-batch";
 import type { AvailableFormatKind } from "./formats";
 import type { VideoOrder } from "./make-order";
 import type { MaterialItem } from "./material";
@@ -30,6 +32,7 @@ export interface Series {
   productIds: string[];
   environmentIds: string[];
   models?: SeriesModels;
+  budget?: SeriesBudget;
   reuseMaterial?: boolean;
   bookends?: SeriesBookends;
   productChoice?: ProductChoice;
@@ -61,10 +64,20 @@ export interface Session {
   updatedAt: string;
 }
 
+export interface ShortenReport {
+  shortened: string[];
+  notShortened: string[];
+}
+
+export interface FitReport extends ShortenReport {
+  restaged: string[];
+}
+
 export interface OrderQuote {
   scriptIds: string[];
   maxUsd: number;
   exact: boolean;
+  overBudget: number;
 }
 
 export interface ScriptLine {
@@ -601,6 +614,11 @@ export interface IpcContract {
   };
   "series:draft-guide": { args: [id: string]; result: Series };
   "series:delete": { args: [id: string]; result: null };
+  "series:budget-prices": { args: [seriesId: string]; result: PerSecByModel };
+  "series:set-budget": {
+    args: [input: { seriesId: string; usd: number | null; seconds?: number }];
+    result: BudgetSaved;
+  };
   "series:pick-bookend": { args: []; result: StagedBookend | null };
   "notes:update": { args: [input: { id: string; text: string }]; result: null };
   "notes:remove": { args: [id: string]; result: null };
@@ -778,6 +796,27 @@ export interface IpcContract {
     result: null;
   };
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
+  "budget:batch": { args: [sessionId: string]; result: BatchBudget | null };
+  "budget:shorten": {
+    args: [input: { sessionId: string; scriptIds: string[] }];
+    result: ShortenReport;
+  };
+  "video:fit-budget": {
+    args: [input: { sessionId: string; scriptIds: string[] }];
+    result: FitReport;
+  };
+  "video:keep-over-budget": {
+    args: [input: { sessionId: string; scriptId: string }];
+    result: null;
+  };
+  "video:continue-at-ceiling": {
+    args: [input: { sessionId: string; scriptId: string; shownUsd: number }];
+    result: null;
+  };
+  "video:stop-at-ceiling": {
+    args: [input: { sessionId: string; scriptId: string }];
+    result: null;
+  };
   "video:stop-all": { args: [input: { sessionId: string }]; result: null };
   "video:retry-shot": {
     args: [
@@ -867,6 +906,8 @@ export const IPC_CHANNELS = [
   "series:answer-guide",
   "series:draft-guide",
   "series:delete",
+  "series:budget-prices",
+  "series:set-budget",
   "series:pick-bookend",
   "notes:update",
   "notes:remove",
@@ -942,6 +983,12 @@ export const IPC_CHANNELS = [
   "video:order-price",
   "video:order",
   "video:stop",
+  "budget:batch",
+  "budget:shorten",
+  "video:fit-budget",
+  "video:keep-over-budget",
+  "video:continue-at-ceiling",
+  "video:stop-at-ceiling",
   "video:stop-all",
   "video:retry-shot",
   "video:fix",

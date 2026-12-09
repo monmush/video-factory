@@ -1,6 +1,8 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
+import { seriesPickedModels } from "@shared/cost/budget";
+import { waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { spentUsd } from "@shared/cost/charges";
-import { inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
+import { costToFinishUsd, inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
 import { swapsTheVoice } from "@shared/cost/swap-cost";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
@@ -115,6 +117,7 @@ import {
   useWorkspace,
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
+import { OverBudgetChoices, VideosBudget } from "./budget-bar";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
@@ -243,7 +246,11 @@ function SeriesModelsChip({ sessionId }: { sessionId: string }) {
     });
   return (
     <span className="flex items-center gap-2">
-      <ModelsChip value={current.models} onChange={save} />
+      <ModelsChip
+        value={current.models}
+        onChange={save}
+        followed={resolvedModels(seriesPickedModels({ budget: current.budget }))}
+      />
       {error && <span className="text-destructive-foreground">{error}</span>}
     </span>
   );
@@ -399,6 +406,10 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
           </Button>
         </span>
       )}
+      <VideosBudget
+        sessionId={sessionId}
+        jobs={batch.sent.flatMap((s) => batch.jobOf(s.id) ?? [])}
+      />
       <MakeAll sessionId={sessionId} batch={batch} />
     </div>
   );
@@ -473,6 +484,33 @@ function stagingLine({ status, reasons }: ScriptStaging): string | null {
   return null;
 }
 
+function AtCeilingActions({
+  ids,
+  neededUsd,
+  run,
+}: {
+  ids: { sessionId: string; scriptId: string };
+  neededUsd: number;
+  run: (work: () => Promise<unknown>) => void;
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <Button variant="outline" onClick={() => run(() => api.invoke("video:stop-at-ceiling", ids))}>
+        Dừng
+      </Button>
+      <HoldButton
+        tone="outline"
+        onHold={() =>
+          run(() => api.invoke("video:continue-at-ceiling", { ...ids, shownUsd: neededUsd }))
+        }
+      >
+        Tiếp tục
+        <ButtonPrice>{formatCost(neededUsd)}</ButtonPrice>
+      </HoldButton>
+    </span>
+  );
+}
+
 function statusLine(
   job: VideoJob | null,
   seconds: number,
@@ -498,6 +536,7 @@ function statusLine(
     case "review":
       return "Xem cảnh chính";
     case "stopped":
+      if (job.atCeiling) return `Cần thêm ${formatCost(job.atCeiling.neededUsd)} để xong`;
       return `Đã dừng · ${done}/${total} cảnh`;
     case "failed": {
       const failed =
@@ -747,10 +786,19 @@ function VideoCard({
     );
   } else if (!job || job.status === "idle") {
     action = waitingInOrder ? null : job && readyToMake(job, script, placeId) ? (
-      <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
-        {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
-        <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
-      </HoldButton>
+      make.budgetUsd !== undefined && waitsForBudgetChoice(job, make.budgetUsd) ? (
+        <OverBudgetChoices
+          sessionId={sessionId}
+          scriptId={script.id}
+          usd={costToFinishUsd(job) ?? 0}
+          fitted={Boolean(job.fitToBudget)}
+        />
+      ) : (
+        <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
+          {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
+          <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
+        </HoldButton>
+      )
     ) : staging.canStage ? (
       <Button variant="outline" onClick={stageThis}>
         {STAGE_LABEL[staging.status]}
@@ -789,6 +837,9 @@ function VideoCard({
         Tải xuống
       </Button>
     );
+  } else if (job.atCeiling) {
+    cost = shownCost;
+    action = <AtCeilingActions ids={ids} neededUsd={job.atCeiling.neededUsd} run={run} />;
   } else if (stagingFailedBeforeSpending) {
     action = staging.canStage ? (
       <Button variant="outline" onClick={stageThis}>

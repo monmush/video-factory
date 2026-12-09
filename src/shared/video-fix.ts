@@ -170,6 +170,7 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
     status: "waiting",
     queuedAt: now,
     updatedAt: now,
+    atCeiling: undefined,
     error: undefined,
     phaseStartedAt: undefined,
     assembleProgress: undefined,

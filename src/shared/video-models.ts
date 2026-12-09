@@ -1,4 +1,4 @@
-import { VIDEO_USD_PER_SEC, VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED } from "./cost/rates";
+import { VIDEO_USD_PER_SEC, VOICE_SWAP_USD_PER_CLIP_SEC } from "./cost/rates";
 
 export interface VideoRequest {
   prompt: string;
@@ -599,7 +599,7 @@ export const motionUsd = (model: VideoModel, shotSec: number) =>
 
 export const unitUsdPerSec = (model: VideoModel, role: VideoRole) =>
   role === "speech"
-    ? speechSide(model).usdPerSec + (swapsVoice(model) ? VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED : 0)
+    ? speechSide(model).usdPerSec + (swapsVoice(model) ? VOICE_SWAP_USD_PER_CLIP_SEC : 0)
     : motionSide(model).usdPerSec;
 
 export const endpointOf = (model: VideoModel, role: VideoRole) =>

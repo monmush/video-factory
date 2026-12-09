@@ -1,5 +1,6 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { clampTarget } from "../shared/board";
 import { anotherTakeModels } from "../shared/copy-job";
 import { DATA_COPY_EXTENSION } from "../shared/data-copy";
 import {
@@ -35,6 +36,7 @@ import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./ass
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
 import { pickBookend, saveSeriesBookends } from "./bookends";
+import { batchBudget, budgetPrices, fitToBudget, setBudget, shortenScripts } from "./budget";
 import { CHAT_FILE_EXTENSIONS, stageChatFiles } from "./chat/files";
 import { chatInfo, rememberChoice } from "./chat/models";
 import * as chat from "./chat/runtime";
@@ -155,6 +157,9 @@ function progressSender(action: DataCopyProgress["action"]): CopyProgress {
   };
 }
 
+const idsOf = (given: unknown): string[] =>
+  Array.isArray(given) ? given.filter((id): id is string => typeof id === "string") : [];
+
 export function registerIpc() {
   handle("app:info", () => ({
     version: app.getVersion(),
@@ -263,6 +268,10 @@ export function registerIpc() {
     if (bookends) await saveSeriesBookends(id, bookends);
     return saveSeriesChange(id, () => change);
   });
+  handle("series:budget-prices", (seriesId) => budgetPrices(seriesId));
+  handle("series:set-budget", ({ seriesId, usd, seconds }) =>
+    setBudget(seriesId, typeof usd === "number" ? usd : null, clampTarget(seconds) ?? undefined),
+  );
   handle("notes:update", ({ id, text }) => updateNote(id, text));
   handle("notes:remove", removeNote);
   handle("series:delete", async (id) => {
@@ -551,6 +560,26 @@ export function registerIpc() {
     await stopOrder(sessionId);
     return video.stopAll(sessionId);
   });
+  handle("budget:batch", (sessionId) => batchBudget(sessionId));
+  handle("budget:shorten", ({ sessionId, scriptIds }) =>
+    shortenScripts(sessionId, idsOf(scriptIds)),
+  );
+  handle("video:fit-budget", ({ sessionId, scriptIds }) =>
+    fitToBudget(sessionId, idsOf(scriptIds)),
+  );
+  handle("video:keep-over-budget", async ({ sessionId, scriptId }) => {
+    await video.keepOverBudget(sessionId, scriptId);
+    return null;
+  });
+  handle("video:continue-at-ceiling", ({ sessionId, scriptId, shownUsd }) => {
+    if (typeof shownUsd !== "number" || !Number.isFinite(shownUsd)) {
+      throw new Error("Giá không hợp lệ");
+    }
+    return video.continueAtCeiling(sessionId, scriptId, shownUsd);
+  });
+  handle("video:stop-at-ceiling", ({ sessionId, scriptId }) =>
+    video.stopAtCeiling(sessionId, scriptId),
+  );
   handle("video:retry-shot", ({ sessionId, scriptId, shot, note, model }) =>
     video.retryShot(
       sessionId,

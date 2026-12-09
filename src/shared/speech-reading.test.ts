@@ -246,7 +246,7 @@ describe("making a reading", () => {
 
   it("sent before a restart is attached by its mark from its own request, never sent again", () => {
     const job = running({ ...staged(elevenVoice), voicesKept: true });
-    const marked = withSending(job, { segment: OFF_SCREEN_SEGMENT }, "mark-3");
+    const marked = withSending(job, { segment: OFF_SCREEN_SEGMENT }, "mark-3", 0);
     const { job: back } = reconcileJob(marked, [
       {
         at: NOW,

@@ -219,6 +219,7 @@ export interface JobFrame {
   lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
+  paidNeeded?: true;
   cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
@@ -308,6 +309,23 @@ export interface VideoJob {
   pastCostUsd?: number;
   autoRedos?: number;
   wordDrafts?: WordDraft[];
+  ceilingUsd?: number;
+  keptOverBudget?: true;
+  atCeiling?: AtCeiling;
+  reservedUsd?: Record<string, number>;
+  overBudgetNotedUsd?: number;
+  budgetLimits?: DirectorLimits;
+  fitToBudget?: true;
+}
+
+export interface AtCeiling {
+  neededUsd: number;
+  at: string;
+}
+
+export interface DirectorLimits {
+  pictures: number;
+  movingSec: number;
 }
 
 export interface JobCut {
@@ -940,6 +958,7 @@ export function stopJob(job: VideoJob, now: string): VideoJob {
 
 export function resumeJob(job: VideoJob, now: string): VideoJob {
   if (job.status === "running" || job.status === "waiting" || job.status === "done") return job;
+  if (job.atCeiling) return job;
   const continuingFromPauseApprovesExpensiveStep = job.status === "review";
   return {
     ...job,
@@ -990,12 +1009,14 @@ export function segmentHeard(
   id: string,
   resultUrl: string,
   heard: { clip: string; clipSec: number; speech: SpeechBounds; cutOff: boolean },
+  mayAskAgain = true,
 ): VideoJob {
   const sent = job.segments?.find((s) => s.id === id);
   if (sent?.state !== "rendering" || sent.resultUrl !== resultUrl || sent.swap) return job;
-  const next = cutOffAskedAgainLonger(sent, heard.cutOff)
-    ? segmentCutOff(sent, speechChoice(job, sent))
-    : keptOrSwapped(sent, segmentKept(sent, heard));
+  const next =
+    mayAskAgain && cutOffAskedAgainLonger(sent, heard.cutOff)
+      ? segmentCutOff(sent, speechChoice(job, sent))
+      : keptOrSwapped(sent, segmentKept(sent, heard));
   return { ...job, segments: job.segments?.map((s) => (s.id === id ? next : s)) };
 }
 

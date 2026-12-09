@@ -61,7 +61,29 @@ const latest = (records: RequestRecord[]) =>
     undefined,
   );
 
-export function withSending(job: VideoJob, step: JobStep, attempt: string): VideoJob {
+export function withSending(
+  job: VideoJob,
+  step: JobStep,
+  attempt: string,
+  priceUsd: number,
+): VideoJob {
+  const marked = withMark(job, step, attempt);
+  const reserved = Object.fromEntries(
+    sendingMarks(marked).map((mark) => [
+      mark,
+      mark === attempt ? priceUsd : (job.reservedUsd?.[mark] ?? 0),
+    ]),
+  );
+  return { ...marked, reservedUsd: reserved };
+}
+
+export const withoutSending = (job: VideoJob, step: JobStep): VideoJob =>
+  withMark(job, step, undefined);
+
+export const reservedUsd = (job: VideoJob): number =>
+  sendingMarks(job).reduce((n, mark) => n + (job.reservedUsd?.[mark] ?? 0), 0);
+
+function withMark(job: VideoJob, step: JobStep, attempt: string | undefined): VideoJob {
   if ("voice" in step) {
     return {
       ...job,

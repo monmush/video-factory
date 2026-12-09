@@ -43,7 +43,7 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 | Veo 3.1 Lite | 4, 6 or 8 s | $0.08 |
 | Gemini Omni Flash 1.2 | 4–15 s | $0.06 |
 
-Since 7 December 2026 the last four speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and $0.0273 a second) plus $0.03 a second for the replacement, an estimate (`VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED`). They are never asked for less than 4 seconds, the shortest video the replacement takes. "Tự động" and the fallback models do not change.
+Since 7 December 2026 the last four speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and $0.0273 a second) plus $0.01 a second for the replacement (`VOICE_SWAP_USD_PER_CLIP_SEC`, measured on 15 billed replacements on 9 December 2026; it was estimated at $0.03 before). They are never asked for less than 4 seconds, the shortest video the replacement takes. "Tự động" and the fallback models do not change.
 
 **Video cảnh quay.** The nine above (MiniMax H3 Max Turbo costs $0.04 here), and:
 

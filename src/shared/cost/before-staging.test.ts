@@ -5,7 +5,14 @@ import { AUTO_MODELS } from "../models";
 import { promisedSec, scriptSeconds } from "../pace";
 import { LINES } from "../shot-list.fixture";
 import type { VideoJob } from "../video-job";
-import { orderPrice, ROOM_ABOVE_ESTIMATE, typicalUsdPerSec } from "./before-staging";
+import {
+  orderPrice,
+  ROOM_ABOVE_ESTIMATE,
+  typicalUsdPerSec,
+  typicalUsdPerSecOf,
+  usdPerSec,
+} from "./before-staging";
+import type { Charge } from "./charges";
 import { costToFinishUsd, unknownPriceSteps } from "./estimate";
 
 const TARGET_SEC = 45;
@@ -34,7 +41,7 @@ const madeBefore = (usd: number, models = AUTO_MODELS): VideoJob => ({
   scriptId: "old",
   status: "done",
   pace: 4,
-  firstPass: { at: NOW, usd, unknownSteps: 0, groups: {}, steps: {} },
+  charges: [{ at: NOW, kind: "speech", step: "segment:a", usd, billed: true }],
 });
 
 describe("the price of an order before staging", () => {
@@ -44,7 +51,7 @@ describe("the price of an order before staging", () => {
       jobOf: () => stagedFor("a"),
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
-      seriesJobs: [],
+      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: "garage",
     });
     expect(price.exact).toBe(false);
@@ -67,7 +74,7 @@ describe("the price of an order before staging", () => {
       jobOf: (id) => jobs.get(id),
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
-      seriesJobs: [],
+      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: PLACE,
     });
     expect(price.exact).toBe(true);
@@ -83,7 +90,7 @@ describe("the price of an order before staging", () => {
       jobOf: (id) => (id === "a" ? staged : undefined),
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
-      seriesJobs: [],
+      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: PLACE,
     });
     const unstaged = scriptSeconds(script("b"), TARGET_SEC) * typicalUsdPerSec(AUTO_MODELS);
@@ -104,7 +111,7 @@ describe("the price of an order before staging", () => {
       jobOf: (id) => (id === "a" ? unpriced : undefined),
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
-      seriesJobs: [],
+      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: PLACE,
     });
     expect(price.unpriced).toEqual(["a"]);
@@ -119,10 +126,124 @@ describe("the price of an order before staging", () => {
       jobOf: () => undefined,
       models: AUTO_MODELS,
       seriesTargetSec: TARGET_SEC,
-      seriesJobs: [same, other],
+      made: { seriesJobs: [same, other], allJobs: [] },
       seriesPlaceId: PLACE,
     });
-    const perSec = 30 / (promisedSec(same) as number);
-    expect(price.estimateUsd).toBeCloseTo(scriptSeconds(script("b"), TARGET_SEC) * perSec);
+    const learned = usdPerSec(AUTO_MODELS, { seriesJobs: [same], allJobs: [] });
+    expect(learned).toBeCloseTo(30 / (promisedSec(same) as number));
+    expect(price.estimateUsd).toBeCloseTo(scriptSeconds(script("b"), TARGET_SEC) * learned);
+  });
+});
+
+const OMNI_THEN: typeof AUTO_MODELS = {
+  ...AUTO_MODELS,
+  speech: "gemini-omni-flash",
+  motion: "wan-3",
+};
+const OMNI_NOW: typeof AUTO_MODELS = {
+  ...OMNI_THEN,
+  motion: "gemini-omni-flash",
+};
+const WAN: typeof AUTO_MODELS = { ...AUTO_MODELS, speech: "wan-3", motion: "wan-3" };
+
+const charge = (kind: Charge["kind"], step: string, usd: number): Charge => ({
+  at: NOW,
+  kind,
+  step,
+  usd,
+  billed: true,
+});
+
+interface PaidPerSec {
+  speech: number;
+  picture: number;
+  motion: number;
+  sound: number;
+}
+
+function finished(
+  perSec: PaidPerSec,
+  models: typeof AUTO_MODELS,
+  seriesId: string,
+  status: VideoJob["status"] = "done",
+): VideoJob {
+  const job: VideoJob = { ...plannedJob(models), seriesId, status, pace: 4 };
+  const sec = promisedSec(job) as number;
+  return {
+    ...job,
+    charges: [
+      charge("speech", "segment:a", perSec.speech * sec),
+      charge("still", "frame:b", perSec.picture * sec),
+      charge("motion", "shot:1", perSec.motion * sec),
+      charge("sound", "sound:c", perSec.sound * sec),
+      charge("speech", "segment:a", 9),
+    ],
+  };
+}
+
+const OMNI_PAID: PaidPerSec = { speech: 0.045, picture: 0.012, motion: 0.008, sound: 0.003 };
+
+const within = (estimate: number, paid: number) => Math.abs(estimate / paid - 1);
+
+describe("the price per second before staging, against videos really paid for", () => {
+  it("prices a 20 second Wan 3.0 video close to what one cost", () => {
+    const promised = 19.8;
+    const paidFirstPass = 4.62;
+    expect(within(promised * typicalUsdPerSec(WAN), paidFirstPass)).toBeLessThan(0.2);
+  });
+
+  it("learns the parts made by the same models when the motion model has changed since", () => {
+    const made = finished(OMNI_PAID, OMNI_THEN, "other-series");
+    const perSec = usdPerSec(OMNI_NOW, { seriesJobs: [], allJobs: [made] });
+    expect(perSec).toBeCloseTo(
+      OMNI_PAID.speech +
+        OMNI_PAID.picture +
+        OMNI_PAID.sound +
+        typicalUsdPerSecOf("motion", OMNI_NOW),
+    );
+    expect(perSec).toBeLessThan(typicalUsdPerSec(OMNI_NOW));
+  });
+
+  it("counts only the first charge of each step", () => {
+    const made = finished(OMNI_PAID, OMNI_THEN, "s");
+    const total = OMNI_PAID.speech + OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound;
+    expect(usdPerSec(OMNI_THEN, { seriesJobs: [made], allJobs: [] })).toBeCloseTo(total);
+  });
+
+  it("is not pulled by one odd video", () => {
+    const usual = (speech: number) => finished({ ...OMNI_PAID, speech }, OMNI_THEN, "s");
+    const jobs = [usual(0.04), usual(0.05), usual(0.9)];
+    const perSec = usdPerSec(OMNI_THEN, { seriesJobs: jobs, allJobs: [] });
+    const others = OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound;
+    expect(perSec).toBeCloseTo(0.05 + others);
+  });
+
+  it("leaves out videos that failed, were stopped or have no length", () => {
+    const failed = finished({ ...OMNI_PAID, speech: 5 }, OMNI_THEN, "s", "failed");
+    const stopped = finished({ ...OMNI_PAID, speech: 5 }, OMNI_THEN, "s", "stopped");
+    const noLength: VideoJob = { ...finished(OMNI_PAID, OMNI_THEN, "s"), lines: [] };
+    const perSec = usdPerSec(OMNI_THEN, {
+      seriesJobs: [failed, stopped, noLength],
+      allJobs: [],
+    });
+    expect(perSec).toBeCloseTo(typicalUsdPerSec(OMNI_THEN));
+  });
+
+  it("learns from a finished video elsewhere when the series' only video on the model failed", () => {
+    const failedHere = finished({ ...OMNI_PAID, speech: 5 }, OMNI_THEN, "this", "failed");
+    const doneElsewhere = finished(OMNI_PAID, OMNI_THEN, "other");
+    const perSec = usdPerSec(OMNI_THEN, {
+      seriesJobs: [failedHere],
+      allJobs: [failedHere, doneElsewhere],
+    });
+    const total = OMNI_PAID.speech + OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound;
+    expect(perSec).toBeCloseTo(total);
+  });
+
+  it("prefers the series' own videos over the rest of the data folder", () => {
+    const own = finished({ ...OMNI_PAID, speech: 0.02 }, OMNI_THEN, "this");
+    const elsewhere = finished({ ...OMNI_PAID, speech: 0.3 }, OMNI_THEN, "other");
+    const perSec = usdPerSec(OMNI_THEN, { seriesJobs: [own], allJobs: [own, elsewhere] });
+    expect(perSec).toBeCloseTo(0.02 + OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound);
   });
 });
