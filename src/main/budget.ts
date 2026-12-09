@@ -8,7 +8,9 @@ import {
   type BudgetSaved,
   budgetTooSmall,
   ceilingOfBudget,
+  lengthFitsBudget,
   lengthForBudget,
+  longestLengthWithin,
   longestSecWithin,
   type PerSecByModel,
   perSecByModel,
@@ -30,6 +32,7 @@ import { stageable } from "../shared/staging-status";
 import { followSeriesModels, type VideoJob } from "../shared/video-job";
 import { record } from "./activity";
 import * as board from "./board";
+import { draftSettled } from "./series-guide";
 import { changeSeries, getWorkspace } from "./store";
 import { textAiIsOwn } from "./text-ai";
 import * as video from "./video/runner";
@@ -79,14 +82,25 @@ function recordBudget(series: Series, saved: BudgetSaved) {
   });
 }
 
+function lengthTooLongText(usd: number, table: PerSecByModel): string {
+  const longest = longestLengthWithin(usd, table);
+  return longest === null
+    ? budgetTooSmallText(table)
+    : `Với ${formatCost(usd)} mỗi video, dài nhất ${formatSeconds(longest)}`;
+}
+
 export async function setBudget(
   seriesId: string,
   usd: number | null,
   seconds?: number,
 ): Promise<BudgetSaved> {
+  await draftSettled(seriesId);
   const table = await budgetPrices(seriesId);
   if (usd !== null && !(usd > 0)) throw new Error("Nhập số tiền cho mỗi video");
   if (usd !== null && budgetTooSmall(usd, table)) throw new Error(budgetTooSmallText(table));
+  if (usd !== null && seconds !== undefined && !lengthFitsBudget(usd, seconds, table)) {
+    throw new Error(lengthTooLongText(usd, table));
+  }
   const series = await changeSeries(seriesId, (current) => {
     if (usd === null) return { budget: null };
     const targetSec = seconds ?? lengthForBudget(usd, seriesTargetSec(current), table);

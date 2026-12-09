@@ -93,7 +93,8 @@ import {
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
 import * as writer from "../script-writer";
-import { getWorkspace, removeNote, saveNote, updateSeries, updateSession } from "../store";
+import { saveSeriesChange } from "../series-actions";
+import { getWorkspace, removeNote, saveNote, updateSession } from "../store";
 import * as video from "../video/runner";
 import { withUndo } from "../workspace-undo";
 import { oneAtATime } from "./one-at-a-time";
@@ -2081,7 +2082,7 @@ export const TOOLS = [
         ...(product ? { productMention: product } : {}),
         ...(target_seconds ? { targetSec: target_seconds } : {}),
       };
-      const saved = await updateSeries({ id: series.id, guide: edit });
+      const saved = await saveSeriesChange(series.id, () => ({ guide: edit }));
       host.label("Đã lưu vào series");
       return `Đã lưu vào định hướng series. Kịch bản và video tạo sau sẽ theo; cái đã có không đổi. Xác nhận bằng vài chữ.
 
