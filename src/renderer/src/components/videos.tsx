@@ -884,6 +884,19 @@ function VideoCard({
             </span>
           )}
         </h3>
+        <Button
+          variant="ghost-muted"
+          size="xs"
+          onClick={() =>
+            void navigate({
+              to: "/sessions/$sessionId/staging",
+              params: { sessionId },
+              search: { video: script.id },
+            })
+          }
+        >
+          Dàn dựng
+        </Button>
         {action}
         <Menu>
           <MenuTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label="Thêm" />}>
