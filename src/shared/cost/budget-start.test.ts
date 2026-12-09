@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { finished, plannedJob, running } from "../job.fixture";
 import type { VideoJob } from "../video-job";
 import { ceilingOfBudget } from "./budget";
-import { startUnderBudget } from "./budget-start";
+import { ceilingOnRelaunch, startUnderBudget } from "./budget-start";
 import { continuedPastCeiling, stoppedAtCeiling } from "./ceiling";
 import { withCharge } from "./charges";
 import { costToFinishUsd } from "./estimate";
@@ -56,6 +56,13 @@ describe("the ceiling a video gets when it starts or goes on", () => {
       kind: "go",
       job: { ceilingUsd: rest * 2 },
     });
+  });
+
+  it("gives a video the app goes on making after a relaunch a ceiling, so the runner holds it there", () => {
+    const making = running(stoppedBeforeBudget(1));
+    expect(ceilingOnRelaunch(making, rest)).toMatchObject({ ceilingUsd: ceilingOfBudget(rest) });
+    const capped: VideoJob = { ...making, ceilingUsd: 3 };
+    expect(ceilingOnRelaunch(capped, rest)).toBe(capped);
   });
 
   it("leaves videos alone without a budget, and running or finished ones", () => {

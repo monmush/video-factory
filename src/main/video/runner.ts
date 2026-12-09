@@ -33,7 +33,11 @@ import {
   priceWithSpentUsd,
   waitsForBudgetChoice,
 } from "../../shared/cost/budget-batch";
-import { type BudgetStart, startUnderBudget } from "../../shared/cost/budget-start";
+import {
+  type BudgetStart,
+  ceilingOnRelaunch,
+  startUnderBudget,
+} from "../../shared/cost/budget-start";
 import {
   ceilingWait,
   continuedPastCeiling,
@@ -857,6 +861,7 @@ export async function startRunner(): Promise<void> {
   void scriptsFollowTheirVideos();
   const resumed = [...jobs.values()].filter(resumesOnStart);
   if (resumed.length) console.log(`[video] resuming ${resumed.length} job(s)`);
+  await ceilingsOnRelaunch(resumed);
   timer ??= setInterval(pump, TICK_MS);
   unwatchBoard ??= onBoardChanged((sessionId, board) => {
     void syncScripts(sessionId, board.scripts);
@@ -866,6 +871,16 @@ export async function startRunner(): Promise<void> {
   });
   schedule();
   noticeMaking();
+}
+
+async function ceilingsOnRelaunch(resumed: readonly VideoJob[]) {
+  const ws = await getWorkspace();
+  for (const job of resumed) {
+    const budgetUsd = ws.series.find((s) => s.id === job.seriesId)?.budget?.usd;
+    if (budgetUsd !== undefined && job.ceilingUsd === undefined) {
+      await update(jobKey(job), (current) => ceilingOnRelaunch(current, budgetUsd));
+    }
+  }
 }
 
 async function wokeUp() {

@@ -8,14 +8,17 @@ export type BudgetStart =
   | { kind: "over-budget" }
   | { kind: "held"; job: VideoJob };
 
+const ceilingNow = (job: VideoJob, budgetUsd: number) =>
+  startingCeilingUsd(budgetUsd, priceWithSpentUsd(job), Boolean(job.keptOverBudget));
+
 export function withCeilingFromBudget(job: VideoJob, budgetUsd: number | undefined): VideoJob {
   if (budgetUsd === undefined || !beforeItsCeiling(job)) return job;
-  const ceilingUsd = startingCeilingUsd(
-    budgetUsd,
-    priceWithSpentUsd(job),
-    Boolean(job.keptOverBudget),
-  );
-  return { ...job, ceilingUsd };
+  return { ...job, ceilingUsd: ceilingNow(job, budgetUsd) };
+}
+
+export function ceilingOnRelaunch(job: VideoJob, budgetUsd: number | undefined): VideoJob {
+  if (budgetUsd === undefined || job.ceilingUsd !== undefined || job.status === "done") return job;
+  return { ...job, ceilingUsd: ceilingNow(job, budgetUsd) };
 }
 
 export function startUnderBudget(job: VideoJob, budgetUsd: number | undefined): BudgetStart {
