@@ -51,11 +51,6 @@ export function pictureState(frame: JobFrame): PictureState {
   return frame.materialFile && !frame.fresh ? "reused" : "new";
 }
 
-export function sharesEarlierPicture(use: FrameUse, scene: number): number | null {
-  const owner = use.scenes[0];
-  return owner !== undefined && owner !== scene ? owner : null;
-}
-
 export function scenesText(scenes: readonly number[]): string {
   const numbers = [...scenes].sort((a, b) => a - b).map((i) => i + 1);
   const first = numbers[0];

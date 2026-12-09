@@ -19,7 +19,6 @@ import {
   frameOfScene,
   pictureState,
   scenesText,
-  sharesEarlierPicture,
   TREATMENT_ROUTES,
   treatmentOf,
   treatmentRoute,
@@ -426,6 +425,10 @@ function Planned({
   }, [active, script.id]);
 
   const focusOutline = () => requestAnimationFrame(() => outlineRef.current?.focus());
+  const openedScript = script.id;
+  useEffect(() => {
+    if (openedScript) outlineRef.current?.focus({ preventScroll: true });
+  }, [openedScript]);
   const focusInspector = () => requestAnimationFrame(() => inspectorRef.current?.focus());
   const openInspector = () => {
     if (!wide) {
@@ -498,7 +501,7 @@ function Planned({
       <div
         className={cn(
           "flex min-h-0 flex-col",
-          wide ? "w-[300px] shrink-0 border-r" : "flex-1",
+          wide ? "w-[360px] shrink-0 border-r" : "flex-1",
           !wide && inspecting && "hidden",
         )}
       >
@@ -537,7 +540,7 @@ function Planned({
                 id={rowId(script.id, index)}
                 shot={shot}
                 tools={tools}
-                note={pictureNote(frameOfScene(inventory, index), index)}
+                reused={reusesPicture(frameOfScene(inventory, index))}
                 selected={selected.includes(index)}
                 active={index === active}
                 onPick={(extend) => {
@@ -646,18 +649,14 @@ function SceneFilter({
   );
 }
 
-function pictureNote(use: FrameUse | undefined, scene: number): string | null {
-  if (!use) return null;
-  const owner = sharesEarlierPicture(use, scene);
-  if (owner !== null) return `Ảnh cảnh ${owner + 1}`;
-  return pictureState(use.frame) === "reused" ? "Dùng lại" : null;
-}
+const reusesPicture = (use: FrameUse | undefined) =>
+  use !== undefined && pictureState(use.frame) === "reused";
 
 function OutlineRow({
   id,
   shot,
   tools,
-  note,
+  reused,
   selected,
   active,
   onPick,
@@ -665,7 +664,7 @@ function OutlineRow({
   id: string;
   shot: JobShot;
   tools: SceneTools;
-  note: string | null;
+  reused: boolean;
   selected: boolean;
   active: boolean;
   onPick: (extend: boolean) => void;
@@ -684,7 +683,7 @@ function OutlineRow({
         if (!window.getSelection()?.toString()) onPick(e.shiftKey);
       }}
       className={cn(
-        "mx-1 grid h-10 cursor-pointer grid-cols-[1.75rem_minmax(0,1fr)_5.75rem_2.25rem] items-center gap-2 rounded-md px-2 text-sm transition-colors",
+        "mx-1 grid h-10 cursor-pointer grid-cols-[1.75rem_minmax(0,1fr)_5.75rem_3.25rem_1.75rem] items-center gap-2 rounded-md px-2 text-sm transition-colors",
         selected ? "bg-accent" : "hover:bg-accent/50",
         active &&
           "group-focus-visible/outline:ring-2 group-focus-visible/outline:ring-ring group-focus-visible/outline:ring-inset",
@@ -694,13 +693,11 @@ function OutlineRow({
       <span className="text-right text-xs text-muted-foreground tabular-nums">
         {shot.index + 1}
       </span>
-      <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate">{tools.speakerOf(shot)}</span>
-        {note && <span className="truncate text-xs text-muted-foreground">{note}</span>}
-      </span>
+      <span className="truncate">{tools.speakerOf(shot)}</span>
       <span className="truncate">{treatmentOf(shot) ?? ""}</span>
+      <span className="truncate text-xs text-muted-foreground">{reused ? "Dùng lại" : ""}</span>
       <span className="text-right text-xs text-muted-foreground tabular-nums">
-        {tools.seconds(shot)} giây
+        {tools.seconds(shot)}s
       </span>
     </div>
   );
