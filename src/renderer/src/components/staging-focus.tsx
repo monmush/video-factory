@@ -426,6 +426,10 @@ function Planned({
   }, [active, script.id]);
 
   const focusOutline = () => requestAnimationFrame(() => outlineRef.current?.focus());
+  const openedScript = script.id;
+  useEffect(() => {
+    if (openedScript) outlineRef.current?.focus({ preventScroll: true });
+  }, [openedScript]);
   const focusInspector = () => requestAnimationFrame(() => inspectorRef.current?.focus());
   const openInspector = () => {
     if (!wide) {
@@ -498,7 +502,7 @@ function Planned({
       <div
         className={cn(
           "flex min-h-0 flex-col",
-          wide ? "w-[340px] shrink-0 border-r" : "flex-1",
+          wide ? "w-[360px] shrink-0 border-r" : "flex-1",
           !wide && inspecting && "hidden",
         )}
       >
