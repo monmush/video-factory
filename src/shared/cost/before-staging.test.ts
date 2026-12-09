@@ -7,12 +7,15 @@ import { LINES } from "../shot-list.fixture";
 import type { VideoJob } from "../video-job";
 import {
   orderPrice,
+  pricingOf,
   ROOM_ABOVE_ESTIMATE,
   typicalUsdPerSec,
   typicalUsdPerSecOf,
+  unitUsdOf,
   usdPerSec,
 } from "./before-staging";
 import type { Charge } from "./charges";
+import { limitsFromBudget, priceBeforeStagingUsd } from "./director-limits";
 import { costToFinishUsd, unknownPriceSteps } from "./estimate";
 
 const TARGET_SEC = 45;
@@ -49,9 +52,8 @@ describe("the price of an order before staging", () => {
     const price = orderPrice({
       scripts: [script("a", stagedFor("a").productIds)],
       jobOf: () => stagedFor("a"),
-      models: AUTO_MODELS,
+      usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: "garage",
     });
     expect(price.exact).toBe(false);
@@ -72,9 +74,8 @@ describe("the price of an order before staging", () => {
     const price = orderPrice({
       scripts: ["a", "b"].map((id) => script(id, jobs.get(id)?.productIds)),
       jobOf: (id) => jobs.get(id),
-      models: AUTO_MODELS,
+      usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: PLACE,
     });
     expect(price.exact).toBe(true);
@@ -88,9 +89,8 @@ describe("the price of an order before staging", () => {
     const price = orderPrice({
       scripts: [script("a", staged.productIds), script("b")],
       jobOf: (id) => (id === "a" ? staged : undefined),
-      models: AUTO_MODELS,
+      usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: PLACE,
     });
     const unstaged = scriptSeconds(script("b"), TARGET_SEC) * typicalUsdPerSec(AUTO_MODELS);
@@ -109,9 +109,8 @@ describe("the price of an order before staging", () => {
     const price = orderPrice({
       scripts: [script("a", unpriced.productIds), script("b")],
       jobOf: (id) => (id === "a" ? unpriced : undefined),
-      models: AUTO_MODELS,
+      usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      made: { seriesJobs: [], allJobs: [] },
       seriesPlaceId: PLACE,
     });
     expect(price.unpriced).toEqual(["a"]);
@@ -124,9 +123,9 @@ describe("the price of an order before staging", () => {
     const price = orderPrice({
       scripts: [script("b")],
       jobOf: () => undefined,
-      models: AUTO_MODELS,
+      usdOfSeconds: (sec) =>
+        sec * usdPerSec(AUTO_MODELS, { seriesJobs: [same, other], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      made: { seriesJobs: [same, other], allJobs: [] },
       seriesPlaceId: PLACE,
     });
     const learned = usdPerSec(AUTO_MODELS, { seriesJobs: [same], allJobs: [] });
@@ -245,5 +244,35 @@ describe("the price per second before staging, against videos really paid for", 
     const elsewhere = finished({ ...OMNI_PAID, speech: 0.3 }, OMNI_THEN, "other");
     const perSec = usdPerSec(OMNI_THEN, { seriesJobs: [own], allJobs: [own, elsewhere] });
     expect(perSec).toBeCloseTo(0.02 + OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound);
+  });
+
+  it("learns how much of the series moves from its videos made with another motion model", () => {
+    const talkingOnly = finished({ ...OMNI_PAID, motion: 0 }, OMNI_THEN, "this");
+    const perSec = usdPerSec(OMNI_NOW, { seriesJobs: [talkingOnly], allJobs: [talkingOnly] });
+    expect(perSec).toBeCloseTo(OMNI_PAID.speech + OMNI_PAID.picture + OMNI_PAID.sound);
+  });
+
+  it("prices the moving clips of another motion model at that model's price", () => {
+    const moving = finished(OMNI_PAID, OMNI_THEN, "this");
+    const { perSec } = pricingOf(OMNI_NOW, { seriesJobs: [moving], allJobs: [] });
+    const ratio = unitUsdOf("motion", OMNI_NOW) / unitUsdOf("motion", OMNI_THEN);
+    expect(perSec.motion).toBeCloseTo(OMNI_PAID.motion * ratio);
+  });
+});
+
+describe("the price before staging under a budget", () => {
+  const busy = finished({ ...OMNI_PAID, motion: 0.2, picture: 0.1 }, OMNI_NOW, "this");
+  const pricing = pricingOf(OMNI_NOW, { seriesJobs: [busy], allJobs: [] });
+
+  it("assumes the pictures and moving seconds the director is limited to", () => {
+    const seconds = 20;
+    const budgetUsd = 2.5;
+    const limits = limitsFromBudget(OMNI_NOW, seconds, budgetUsd);
+    const limited =
+      seconds * (pricing.perSec.speech + pricing.perSec.sound) +
+      limits.pictures * unitUsdOf("image", OMNI_NOW) +
+      limits.movingSec * unitUsdOf("motion", OMNI_NOW);
+    expect(priceBeforeStagingUsd(pricing, seconds, budgetUsd)).toBeCloseTo(limited);
+    expect(priceBeforeStagingUsd(pricing, seconds)).toBeGreaterThan(limited);
   });
 });
