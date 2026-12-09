@@ -53,7 +53,7 @@ export const replaysMaterialClip = (job: VideoJob, shot: JobShot) =>
 export const shotToMakeUsd = (job: VideoJob, shot: JobShot) =>
   replaysMaterialClip(job, shot) ? 0 : shotEstimateUsd(job, shot);
 
-const framesToMake = (job: VideoJob) =>
+export const framesToMake = (job: VideoJob) =>
   job.frames.filter((f) => !f.file && !takenFromMaterial(f) && isGenerated(job));
 
 const plannedOrMadeSounds = (job: VideoJob): (SoundAsk | JobSound)[] =>
