@@ -22,6 +22,11 @@ describe("copyDecision", () => {
     }
   });
 
+  it("never copies paid requests still to be fetched, which belong to the other account", () => {
+    expect(copyDecision("orders.json")).toBe("leave");
+    expect(copyDecision("attempts/a1.json")).toBe("leave");
+  });
+
   it("copies the records at the top and everything nested in the app's own folders", () => {
     for (const path of [
       "workspace.json",

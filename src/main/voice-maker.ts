@@ -21,11 +21,12 @@ import {
   type Canceller,
   type CancelOutcome,
   type Fal,
-  falCall,
   falCancel,
   falPoll,
   falSubmit,
+  ResultRejected,
 } from "./fal";
+import { orderIdentity, orderPaid } from "./paid-order";
 import { voicesDir } from "./paths";
 import { falClient, providerMode } from "./providers";
 import { childPath } from "./safe-path";
@@ -138,16 +139,26 @@ async function makeNow(plan: VoicePlan, file: string): Promise<ResultCost> {
     await keepDownload("fixture:voice", file);
     return calculated(usd);
   }
-  const { data, cost } = await falCall<Result>(await fal(), plan.model.endpoint, plan.input, {
-    purpose: PURPOSE,
-    cost: () => usd,
-    costIsEstimate: true,
-    voiceModel: plan.model.id,
-  });
-  const url = data.audio?.url;
-  if (!url) throw new Error("Không nhận được giọng nói");
-  await keepDownload(url, file);
-  return cost;
+  return orderPaid<Result, ResultCost>(
+    await fal(),
+    {
+      identity: orderIdentity(PURPOSE, plan.identity),
+      kind: "voice",
+      request: async () => ({ endpoint: plan.model.endpoint, input: plan.input }),
+      log: {
+        purpose: PURPOSE,
+        cost: () => usd,
+        costIsEstimate: true,
+        voiceModel: plan.model.id,
+      },
+    },
+    async ({ data, cost }) => {
+      const url = data.audio?.url;
+      if (!url) throw new ResultRejected("Không nhận được giọng nói", 200);
+      await keepDownload(url, file);
+      return cost;
+    },
+  );
 }
 
 function makeOnce(plan: VoicePlan, file: string): Promise<ResultCost> {

@@ -60,6 +60,7 @@ export const UNCERTAIN_WAIT_MS: Record<RequestKind, number> = {
   clip: 15 * 60_000,
   voice: 5 * 60_000,
   sound: 5 * 60_000,
+  text: 5 * 60_000,
 };
 
 export const CLOCK_SLACK_MS = 2 * 60_000;

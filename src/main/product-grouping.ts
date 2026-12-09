@@ -1,7 +1,7 @@
 import type { GroupedProduct, ProductGroupingResult } from "../shared/ipc";
 import { askClaudeCode } from "./claude-code";
-import { falCall } from "./fal";
 import { uploadImages } from "./fal-upload";
+import { fileHash, orderIdentity, orderPaid } from "./paid-order";
 import { falClient, providerMode } from "./providers";
 import { readSettings } from "./settings";
 import { logUsage } from "./usage";
@@ -114,23 +114,37 @@ export async function groupProducts(paths: string[]): Promise<ProductGroupingRes
   }
 
   const fal = await falClient();
-  const image_urls = await uploadImages(fal, paths, 768);
-  const { data } = await falCall<{ output: string; usage?: { cost?: number } }>(
+  type Answer = { output: string; usage?: { cost?: number } };
+  const prompt = userPrompt(paths.length);
+  const data = await orderPaid<Answer, Answer>(
     fal,
-    FAL_ENDPOINT,
     {
-      model: FAL_MODEL,
-      prompt: userPrompt(paths.length),
-      system_prompt: SYSTEM_PROMPT,
-      image_urls,
-      temperature: 0.2,
+      identity: orderIdentity(
+        FAL_ENDPOINT,
+        FAL_MODEL,
+        SYSTEM_PROMPT,
+        prompt,
+        ...(await Promise.all(paths.map(fileHash))),
+      ),
+      kind: "text",
+      request: async () => ({
+        endpoint: FAL_ENDPOINT,
+        input: {
+          model: FAL_MODEL,
+          prompt,
+          system_prompt: SYSTEM_PROMPT,
+          image_urls: await uploadImages(fal, paths, 768),
+          temperature: 0.2,
+        },
+      }),
+      log: {
+        purpose: "group-products",
+        model: FAL_MODEL,
+        images: paths.length,
+        cost: (d) => d.usage?.cost ?? null,
+      },
     },
-    {
-      purpose: "group-products",
-      model: FAL_MODEL,
-      images: image_urls.length,
-      cost: (d) => d.usage?.cost ?? null,
-    },
+    async ({ data }) => data,
   );
   const cost = data.usage?.cost ?? null;
   return { ...normalise(data.output, paths.length), source: "fal", cost };

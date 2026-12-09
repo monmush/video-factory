@@ -18,7 +18,6 @@ import {
   requestUrl,
   unitPriceFrom,
 } from "./fal-queue";
-import { duringBlockingPaidCall } from "./paid-calls";
 import { type PaidQueue, submitPaid } from "./paid-submit";
 import { type falClient, getKey } from "./providers";
 import { closeAttempt, openAttempt } from "./submit-attempts";
@@ -116,42 +115,15 @@ const usageCost = (cost: ResultCost, calculatedIsEstimate: boolean) => ({
   ...(!cost.billed && calculatedIsEstimate ? { costIsEstimate: true } : {}),
 });
 
-type FalCallLog<T> = {
+export type FalCallLog<T> = {
   purpose: string;
   cost: (data: T) => number | null;
   costIsEstimate?: boolean;
 } & Record<string, unknown>;
 
-type FalCallResult<T> = { data: T; requestId: string; cost: ResultCost };
+export type FalCallResult<T> = { data: T; requestId: string; cost: ResultCost };
 
-export function falCall<T>(
-  fal: Fal,
-  endpoint: string,
-  input: Record<string, unknown>,
-  log: FalCallLog<T>,
-  onSubmitted?: (requestId: string) => void,
-): Promise<FalCallResult<T>> {
-  return duringBlockingPaidCall(async () => {
-    const { cost: _, costIsEstimate: __, purpose, ...extra } = log;
-    const requestId = await submitPaid(fal, endpoint, { input });
-    onSubmitted?.(requestId);
-    void recordSubmitted({ provider: "fal", endpoint, purpose, requestId, ...extra }).catch(
-      (error) => console.error("[fal] could not record request", error),
-    );
-    return waitAndCollect(fal, endpoint, requestId, log);
-  });
-}
-
-export function falCollect<T>(
-  fal: Fal,
-  endpoint: string,
-  requestId: string,
-  log: FalCallLog<T>,
-): Promise<FalCallResult<T>> {
-  return duringBlockingPaidCall(() => waitAndCollect(fal, endpoint, requestId, log));
-}
-
-async function waitAndCollect<T>(
+export async function collectResult<T>(
   fal: Fal,
   endpoint: string,
   requestId: string,
@@ -210,7 +182,7 @@ async function postOnce(
   return body.request_id;
 }
 
-async function submitRecorded(attempt: SubmitAttempt): Promise<string> {
+export async function submitRecorded(attempt: SubmitAttempt): Promise<string> {
   const key = await falKey();
   const sender: PaidQueue<Record<string, unknown>> = {
     queue: {

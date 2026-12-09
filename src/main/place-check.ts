@@ -20,9 +20,10 @@ import {
   stageFromUrl,
 } from "./angles";
 import { askClaudeCode } from "./claude-code";
-import { falCall } from "./fal";
+import { ResultRejected } from "./fal";
 import { uploadImages } from "./fal-upload";
 import { assetDir, imageRefPath, stagingDir } from "./media";
+import { fileHash, orderIdentity, orderPaid } from "./paid-order";
 import { falClient, providerMode } from "./providers";
 import { getWorkspace, mutate } from "./store";
 import { parseJsonObject } from "./text-ai";
@@ -177,15 +178,16 @@ export async function checkPlace(assetId: string): Promise<void> {
 
 export const estimateClean = () => estimateAngles(DEFAULT_IMAGE_MODEL, 1);
 
-export async function cleanPlacePhoto(
-  path: string,
-  finding: PlaceFinding,
-): Promise<{
+interface CleanedPlace {
   image: StagedImage;
   finding: PlaceFinding | null;
   source: "fixture" | "fal";
   cost: number | null;
-}> {
+}
+
+const CLEAN_PURPOSE = "clean-place-photo";
+
+export async function cleanPlacePhoto(path: string, finding: PlaceFinding): Promise<CleanedPlace> {
   if (!finding.people && !finding.packaging) throw new Error("Ảnh này không cần làm sạch");
   await mkdir(stagingDir(), { recursive: true });
 
@@ -207,29 +209,42 @@ export async function cleanPlacePhoto(
   const model = DEFAULT_IMAGE_MODEL;
   const config = MODELS[model];
   const fal = await falClient();
-  const [url] = await uploadImages(fal, [path]);
   const unitCost = await historicalAverageImageCost(model);
-  const size = nativeImage.createFromPath(path).getSize();
-  const base = config.input(cleanPrompt(finding), [url as string]);
-  const input =
-    model === "gpt-image"
-      ? { ...base, image_size: cleanSize(size.width, size.height) }
-      : { ...base, aspect_ratio: "auto" };
-  const { data } = await falCall<{ images?: { url: string }[] }>(fal, config.endpoint, input, {
-    purpose: "clean-place-photo",
-    people: finding.people,
-    packaging: finding.packaging,
-    cost: () => unitCost,
-    costIsEstimate: true,
-  });
-  const imageUrl = data.images?.[0]?.url;
-  if (!imageUrl) throw new Error("Mô hình không trả về ảnh");
-  const file = await stageFromUrl(imageUrl);
-  const checked = await checkFile(join(stagingDir(), file));
-  return {
-    image: { id: file, url: mediaUrl.staged(file) },
-    finding: checked,
-    source: "fal",
-    cost: unitCost,
-  };
+  const prompt = cleanPrompt(finding);
+  return orderPaid<{ images?: { url: string }[] }, CleanedPlace>(
+    fal,
+    {
+      identity: orderIdentity(CLEAN_PURPOSE, model, await fileHash(path), prompt),
+      kind: "still",
+      request: async () => {
+        const [url] = await uploadImages(fal, [path]);
+        const size = nativeImage.createFromPath(path).getSize();
+        const base = config.input(prompt, [url as string]);
+        const input =
+          model === "gpt-image"
+            ? { ...base, image_size: cleanSize(size.width, size.height) }
+            : { ...base, aspect_ratio: "auto" };
+        return { endpoint: config.endpoint, input };
+      },
+      log: {
+        purpose: CLEAN_PURPOSE,
+        people: finding.people,
+        packaging: finding.packaging,
+        cost: () => unitCost,
+        costIsEstimate: true,
+      },
+    },
+    async ({ data }) => {
+      const imageUrl = data.images?.[0]?.url;
+      if (!imageUrl) throw new ResultRejected("Mô hình không trả về ảnh", 200);
+      const file = await stageFromUrl(imageUrl);
+      const checked = await checkFile(join(stagingDir(), file));
+      return {
+        image: { id: file, url: mediaUrl.staged(file) },
+        finding: checked,
+        source: "fal",
+        cost: unitCost,
+      };
+    },
+  );
 }
