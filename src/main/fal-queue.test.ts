@@ -39,6 +39,13 @@ describe("a queued request's result", () => {
     expect(rejectsTheRequest(503)).toBe(false);
   });
 
+  it("is a rejection when the finished request's model failed with a 500", () => {
+    const failed = { detail: "Runner crashed", error_type: "runner_server_error" };
+    expect(rejectsTheRequest(500, failed)).toBe(true);
+    expect(rejectsTheRequest(502, null)).toBe(false);
+    expect(rejectsTheRequest(500, { detail: "Internal Server Error" })).toBe(false);
+  });
+
   it("is priced from the unit price lookup only when it answers a positive number", () => {
     expect(unitPriceFrom({ total_cost: 0.045 })).toBe(0.045);
     expect(unitPriceFrom({ total_cost: 0 })).toBeNull();

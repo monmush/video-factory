@@ -92,7 +92,7 @@ async function fetchResult(
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const message = errorMessage(body, res.status);
-    if (rejectsTheRequest(res.status)) throw new ResultRejected(message, res.status);
+    if (rejectsTheRequest(res.status, body)) throw new ResultRejected(message, res.status);
     throw Object.assign(new Error(message), { status: res.status });
   }
   return { data: await res.json(), billedUnits: billableUnits(res.headers) };

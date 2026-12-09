@@ -19,8 +19,11 @@ export function billableUnits(headers: Pick<Headers, "get">): number | null {
   return Number.isFinite(units) && units >= 0 ? units : null;
 }
 
-export const rejectsTheRequest = (status: number) =>
-  status >= 400 && status < 500 && status !== 429;
+const failedWhileRunning = (status: number, body: unknown) =>
+  status >= 500 && typeof (body as { error_type?: unknown } | null)?.error_type === "string";
+
+export const rejectsTheRequest = (status: number, body: unknown = null) =>
+  (status >= 400 && status < 500 && status !== 429) || failedWhileRunning(status, body);
 
 export type CancelOutcome = "removed" | "may-complete" | "completed" | "unknown";
 
