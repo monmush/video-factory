@@ -347,19 +347,23 @@ export function OverBudgetChoices({
   usd,
   fitted,
   stagesAgain = true,
+  priceShown = false,
 }: {
   sessionId: string;
   scriptId: string;
   usd: number;
   fitted: boolean;
   stagesAgain?: boolean;
+  priceShown?: boolean | undefined;
 }) {
   const { error, run, busy, bringIntoBudget } = useFit(sessionId);
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <span className="text-destructive-foreground tabular-nums">
-        {fitted ? `Vẫn vượt, ${formatCost(usd)}` : formatCost(usd)}
-      </span>
+      {(fitted || !priceShown) && (
+        <span className="text-destructive-foreground tabular-nums">
+          {fitted ? `Vẫn vượt, ${formatCost(usd)}` : formatCost(usd)}
+        </span>
+      )}
       {stagesAgain && (
         <Button
           variant="outline"
@@ -388,10 +392,12 @@ export function OverBudgetActions({
   sessionId,
   scriptId,
   line,
+  priceShown,
 }: {
   sessionId: string;
   scriptId: string;
   line: BatchLine | null;
+  priceShown?: boolean | undefined;
 }) {
   if (!line?.exact || !line.over || line.kept) return null;
   return (
@@ -400,6 +406,7 @@ export function OverBudgetActions({
       scriptId={scriptId}
       usd={line.usd}
       fitted={line.fitted}
+      priceShown={priceShown}
     />
   );
 }

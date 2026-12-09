@@ -10,9 +10,9 @@ import type { VideoJob } from "@shared/video-job";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
-const unknownMark = (costs: CostPanel) => (costs.unknownSteps > 0 ? " +?" : "");
+export const unknownMark = (costs: CostPanel) => (costs.unknownSteps > 0 ? " +?" : "");
 
-function headline(job: VideoJob, costs: CostPanel): string {
+export function costHeadline(job: VideoJob, costs: CostPanel): string {
   if (job.status === "idle")
     return `Chi phí dự kiến ${estimateText(costs.estimateUsd)}${unknownMark(costs)}`;
   const paid = moneyText(costs.paid ?? { usd: 0, billed: true });
@@ -74,14 +74,14 @@ export function LivePlanFold({ job, className }: { job: VideoJob; className?: st
   return (
     <details className={cn("text-xs", className ?? "mt-3 ml-7.5 max-w-xl")}>
       <summary className="w-fit cursor-pointer text-muted-foreground tabular-nums hover:text-foreground">
-        {headline(job, costs)}
+        {costHeadline(job, costs)}
       </summary>
-      <LivePlanTable job={job} costs={costs} />
+      <CostBreakdown job={job} costs={costs} />
     </details>
   );
 }
 
-function LivePlanTable({ job, costs }: { job: VideoJob; costs: CostPanel }) {
+export function CostBreakdown({ job, costs }: { job: VideoJob; costs: CostPanel }) {
   const paidColumn = costs.paid !== null;
   const notStarted = job.status === "idle";
   const note = [
