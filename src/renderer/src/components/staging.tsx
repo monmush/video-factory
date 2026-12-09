@@ -47,7 +47,10 @@ function onStagingStep(batch: Batch) {
   const unstarted = stageableScripts.filter((s) => !started.includes(s));
   const toStage = unstarted.filter((s) => batch.stagingOfScript(s).canStage);
   const toCommit = unstarted.filter(
-    (s) => batch.stagingOfScript(s).status === "ready" && !batch.committed.includes(s.id),
+    (s) =>
+      batch.stagingOfScript(s).status === "ready" &&
+      !batch.committed.includes(s.id) &&
+      !batch.underStack(s),
   );
   return { unstarted, started, toStage, toCommit };
 }

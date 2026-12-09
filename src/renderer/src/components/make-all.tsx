@@ -54,6 +54,7 @@ export function useBatch(sessionId: string) {
   const sum = (list: Script[]) => batchToMake(list.map((s) => jobOf(s.id))).usd;
   const stalled = sentVideosBatchAlsoFinishes(sent, state.jobs);
   const leftOut = (s: Script) => leftOutVersion(hidden, s.id, stagingOfScript(s).status, committed);
+  const underStack = (s: Script) => hidden.has(s.id);
   return {
     session,
     order,
@@ -65,6 +66,7 @@ export function useBatch(sessionId: string) {
     staged,
     stagingOfScript,
     leftOut,
+    underStack,
     sum,
     make,
   };

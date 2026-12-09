@@ -192,6 +192,6 @@ Decided by the owner. Operators make variants and new versions of a script to ex
 - **Danh sách**: one row per stack with a "3 bản" chip; the open script has the same "‹ 2/3 ›".
 - **Numbers do not change.** Each card keeps its own `#N`, so the chat's numbers still match. The chat's `#` picker still lists every script.
 - **Hidden versions cannot be selected.** Turning stacking on drops them from the selection. When the board is asked to show a script under a top (open, focus after an edit or undo), that script becomes the pick.
-- **What is left out while stacking is on**: on Kịch bản, "Dàn dựng N kịch bản" and the default "Tạo N video" skip hidden versions. On Dàn dựng (and in its step count), a hidden version with nothing made yet (not staged, not staging, not sent) is left out. A hidden version that already has a Dàn dựng or a video stays on Dàn dựng and Video as before.
+- **What is left out while stacking is on**: on Kịch bản, "Dàn dựng N kịch bản" and the default "Tạo N video" skip hidden versions. On Dàn dựng (and in its step count), a hidden version with nothing made yet (not staged, not staging, not sent) is left out. A hidden version that already has a Dàn dựng or a video stays on Dàn dựng and Video as before, but "Tạo N video" on Dàn dựng does not count or send it (the owner, 9 December 2026); to make it, the operator puts that version on top or turns stacking off.
 - Outside agents name scripts themselves, so stacking does not change their tools.
 
