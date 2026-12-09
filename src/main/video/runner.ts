@@ -1005,16 +1005,32 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
     const unread = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
     if (unread) throw new Error(unread);
   }
-  await update(key, (job) =>
-    videoUntouched(job) && !(script && readyToMake(job, script, placeId))
-      ? job
-      : resumeJob(
-          spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
-          nowIso(),
-        ),
-  );
+  const behind = await inCurrentPlace(sessionId, async (placeNow) => {
+    let refused = false;
+    await update(key, (job) => {
+      if (videoUntouched(job) && !(script && readyToMake(job, script, placeNow))) {
+        refused = true;
+        return job;
+      }
+      return resumeJob(
+        spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
+        nowIso(),
+      );
+    });
+    return refused;
+  });
+  if (behind) throw new Error(STAGING_BEHIND);
   return null;
 }
+
+const seriesPlaceIn = (ws: Workspace, sessionId: string) =>
+  seriesPlaceId(
+    ws.series.find((s) => s.id === ws.sessions.find((x) => x.id === sessionId)?.seriesId),
+    ws.assets,
+  );
+
+const inCurrentPlace = <T>(sessionId: string, work: (placeId: string | null) => Promise<T>) =>
+  afterPendingChanges((ws) => work(seriesPlaceIn(ws, sessionId)));
 
 function narrationUnreadText(job: VideoJob, all: readonly Asset[]): string | null {
   const id = narratorWhoCannotRead(job);
@@ -1465,32 +1481,34 @@ export async function runAll(sessionId: string): Promise<null> {
   const { board, series, find, placeId } = await boardNow(sessionId);
   const available = await availabilityIn(session.seriesId);
   const all = await assets();
-  const toMake = (scriptId: string, job: VideoJob | undefined) => {
+  const toMake = (scriptId: string, job: VideoJob | undefined, placeNow: string | null) => {
     const script = find(scriptId);
-    return Boolean(job && script && readyToMake(job, script, placeId));
+    return Boolean(job && script && readyToMake(job, script, placeNow));
   };
   const starting = committedIds(session, board.scripts).filter((scriptId) =>
-    toMake(scriptId, jobs.get(keyOf(sessionId, scriptId))),
+    toMake(scriptId, jobs.get(keyOf(sessionId, scriptId)), placeId),
   );
   if (starting.length) await assertRoomFor(starting.length);
   const unread = new Set<string>();
   for (const scriptId of starting) {
     const key = keyOf(sessionId, scriptId);
     const current = jobs.get(key);
-    if (!current || !toMake(scriptId, current)) continue;
+    if (!current || !toMake(scriptId, current, placeId)) continue;
     const voiced = await voiceChoicesOf(current, all);
     const refused = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
     if (refused) {
       unread.add(refused);
       continue;
     }
-    await update(key, (job) =>
-      toMake(scriptId, job)
-        ? runThrough(
-            spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
-            nowIso(),
-          )
-        : job,
+    await inCurrentPlace(sessionId, (placeNow) =>
+      update(key, (job) =>
+        toMake(scriptId, job, placeNow)
+          ? runThrough(
+              spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
+              nowIso(),
+            )
+          : job,
+      ),
     );
   }
   if (unread.size) throw new Error([...unread].join(". "));
