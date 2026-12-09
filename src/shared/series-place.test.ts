@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { plannedJob } from "./job.fixture";
-import { placeOfVideo, seriesPlaceId, withPlaceOfOldVideo } from "./series-place";
+import { placeGone, placeOfVideo, seriesPlaceId, withPlaceOfOldVideo } from "./series-place";
 
 const photo = { id: "i" } as never;
 const ASSETS = [
@@ -28,9 +28,21 @@ describe("the place of a video", () => {
     const { placeId: _, ...old } = plannedJob();
     expect(withPlaceOfOldVideo(old, "garden").placeId).toBe("garden");
     expect(withPlaceOfOldVideo({ ...old, placeId: "room" }, "garden").placeId).toBe("room");
-    expect(
-      withPlaceOfOldVideo({ ...old, useEnvironment: false }, "garden").placeId,
-    ).toBeUndefined();
-    expect(withPlaceOfOldVideo(old, null)).toBe(old);
+    const placeless = { ...old, useEnvironment: false };
+    expect(withPlaceOfOldVideo(placeless, "garden")).toBe(placeless);
+  });
+
+  it("stays without a place when the series had none at its first load, even once one is added", () => {
+    const { placeId: _, ...old } = plannedJob();
+    const firstLoad = withPlaceOfOldVideo(old, null);
+    const secondLoad = withPlaceOfOldVideo(firstLoad, "garden");
+    expect(secondLoad.placeId).toBeUndefined();
+    expect(placeGone(secondLoad, ASSETS)).toBe(true);
+  });
+
+  it("is gone when its own place leaves the library, not when the series moves elsewhere", () => {
+    expect(placeGone({ useEnvironment: true, placeId: "room" }, ASSETS)).toBe(false);
+    expect(placeGone({ useEnvironment: true, placeId: "gone" }, ASSETS)).toBe(true);
+    expect(placeGone({ useEnvironment: false }, ASSETS)).toBe(false);
   });
 });

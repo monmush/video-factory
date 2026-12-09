@@ -3,6 +3,7 @@ import type { Asset, Series } from "./ipc";
 import type { VideoJob } from "./video-job";
 
 export const NO_PLACE = "Series chưa có bối cảnh";
+export const PLACE_GONE = "Bối cảnh của video không còn trong Thư viện";
 
 type PlaceAsset = Pick<Asset, "id" | "images">;
 
@@ -26,8 +27,15 @@ export const placeOfVideo = <A extends PlaceAsset>(
   assets: readonly A[],
 ): A | undefined => withPhotos(assets, job.placeId);
 
-export const withPlaceOfOldVideo = (job: VideoJob, placeId: string | null): VideoJob =>
-  job.useEnvironment && !job.placeId && placeId ? { ...job, placeId } : job;
+export const placeGone = (
+  job: Pick<VideoJob, "useEnvironment" | "placeId">,
+  assets: readonly PlaceAsset[],
+): boolean => job.useEnvironment && !placeOfVideo(job, assets);
+
+export function withPlaceOfOldVideo(job: VideoJob, placeId: string | null): VideoJob {
+  if (!job.useEnvironment || job.placeId || job.placeUnknown) return job;
+  return placeId ? { ...job, placeId } : { ...job, placeUnknown: true };
+}
 
 export const stagedInAnotherPlace = (
   job: Pick<VideoJob, "useEnvironment" | "placeId">,

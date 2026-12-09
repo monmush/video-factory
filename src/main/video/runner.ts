@@ -141,6 +141,8 @@ import { seriesTargetSec } from "../../shared/series-guide";
 import {
   hasPlace,
   NO_PLACE,
+  PLACE_GONE,
+  placeGone,
   placeOfVideo,
   seriesPlaceId,
   stagedWithoutPlace,
@@ -2314,6 +2316,7 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
     await assertFfmpegBeforeAnyPaidStep();
     await mkdir(dir, { recursive: true });
     const all = await assets();
+    if (placeGone(job, all)) throw new Error(PLACE_GONE);
     const inputs = job.useEnvironment ? await frameInputs(job) : null;
     if (!inputs && frame.kind === "product") {
       const product = all.find((a) => a.id === frame.productId);

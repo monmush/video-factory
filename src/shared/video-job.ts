@@ -255,6 +255,7 @@ export interface VideoJob {
   lineSpans?: { start: number; end: number }[];
   useEnvironment: boolean;
   placeId?: string;
+  placeUnknown?: true;
   frames: JobFrame[];
   shots: JobShot[];
   sounds?: JobSound[];
