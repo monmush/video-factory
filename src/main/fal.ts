@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   billedUnitsTrusted,
   listUnitPriceUsd,
@@ -5,6 +6,8 @@ import {
   resultCost,
 } from "../shared/cost/rates";
 import { isNetworkError } from "../shared/net-error";
+import type { RequestKind } from "../shared/request-deadline";
+import { type SubmitAttempt, submitOutcome } from "../shared/submit-attempt";
 import { refreshMediaBalanceSoon } from "./balances";
 import {
   billableUnits,
@@ -16,8 +19,9 @@ import {
   unitPriceFrom,
 } from "./fal-queue";
 import { duringBlockingPaidCall } from "./paid-calls";
-import { submitPaid } from "./paid-submit";
+import { type PaidQueue, submitPaid } from "./paid-submit";
 import { type falClient, getKey } from "./providers";
+import { closeAttempt, openAttempt } from "./submit-attempts";
 import { logUsage, recordFailed, recordSubmitted } from "./usage";
 
 export type Fal = Awaited<ReturnType<typeof falClient>>;
@@ -27,6 +31,7 @@ export type { CancelOutcome } from "./fal-queue";
 const RESULT_TIMEOUT_MS = 60_000;
 const PRICE_TIMEOUT_MS = 10_000;
 const CANCEL_TIMEOUT_MS = 15_000;
+const SUBMIT_TIMEOUT_MS = 60_000;
 
 async function falKey(): Promise<string> {
   const key = await getKey();
@@ -171,18 +176,91 @@ async function waitAndCollect<T>(
 
 const RESUBMITTING_IS_OUR_DECISION_NOT_FALS = { "X-Fal-No-Retry": "1" };
 
-export async function falSubmit(
-  fal: Fal,
+export class UncertainSubmission extends Error {
+  constructor(
+    readonly attempt: string,
+    options: { cause: unknown },
+  ) {
+    super((options.cause as Error | undefined)?.message ?? String(options.cause), options);
+  }
+}
+
+async function postOnce(
   endpoint: string,
   input: Record<string, unknown>,
-  log: { purpose: string } & Record<string, unknown>,
+  key: string,
 ): Promise<string> {
-  const requestId = await submitPaid(fal, endpoint, {
-    input,
-    headers: RESUBMITTING_IS_OUR_DECISION_NOT_FALS,
+  const res = await fetch(`https://queue.fal.run/${endpoint}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Key ${key}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...RESUBMITTING_IS_OUR_DECISION_NOT_FALS,
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
   });
-  await recordSubmitted({ provider: "fal", endpoint, requestId, ...log });
+  const body = (await res.json().catch(() => null)) as { request_id?: unknown } | null;
+  if (!res.ok)
+    throw Object.assign(new Error(errorMessage(body, res.status)), { status: res.status });
+  if (typeof body?.request_id !== "string") {
+    throw Object.assign(new Error("Không nhận được mã yêu cầu"), { status: res.status });
+  }
+  return body.request_id;
+}
+
+async function submitRecorded(attempt: SubmitAttempt): Promise<string> {
+  const key = await falKey();
+  const sender: PaidQueue<Record<string, unknown>> = {
+    queue: {
+      async submit(endpoint, input) {
+        await openAttempt(attempt);
+        try {
+          return { request_id: await postOnce(endpoint, input, key) };
+        } catch (error) {
+          if (submitOutcome(error) === "not-sent") {
+            await closeAttempt(attempt.attempt);
+            throw error;
+          }
+          throw new UncertainSubmission(attempt.attempt, { cause: error });
+        }
+      },
+    },
+  };
+  const requestId = await submitPaid(sender, attempt.endpoint, attempt.input);
+  try {
+    await recordSubmitted({
+      provider: "fal",
+      ...attempt.record,
+      requestId,
+      attempt: attempt.attempt,
+    });
+  } catch (error) {
+    throw new UncertainSubmission(attempt.attempt, { cause: error });
+  }
+  await closeAttempt(attempt.attempt);
   return requestId;
+}
+
+export type SubmitLog = { purpose: string; attempt?: string } & Record<string, unknown>;
+
+export async function falSubmit(
+  _client: Fal,
+  endpoint: string,
+  input: Record<string, unknown>,
+  log: SubmitLog,
+  kind: RequestKind,
+): Promise<string> {
+  const { attempt, ...record } = log;
+  return submitRecorded({
+    attempt: attempt ?? randomUUID(),
+    at: new Date().toISOString(),
+    kind,
+    endpoint,
+    input,
+    record: { endpoint, ...record },
+  });
 }
 
 export type FalPoll<T> =

@@ -316,6 +316,7 @@ import { providerMode } from "../providers";
 import { saveFolderForBatch } from "../save-folder";
 import { shareFile } from "../share-file";
 import { afterPendingChanges, getWorkspace } from "../store";
+import { removeOldAttempts } from "../submit-attempts";
 import { recordTurnChange } from "../turn-record";
 import { batchSettled, dockBadge, stayAwakeWhile, watchSleep } from "../unattended";
 import { logUsage, openFalRequests } from "../usage";
@@ -749,6 +750,7 @@ async function withStoreAsItIs(read: LoadedJob[], assets: readonly Asset[]): Pro
 
 async function loadAll(): Promise<void> {
   await loadAverages();
+  await removeOldAttempts(Date.now());
   const ws = await getWorkspace();
   const read = await readJobs(ws);
   await fileVideosMade(read.filter(({ job }) => !finishedVideo(job)));

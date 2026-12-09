@@ -1,4 +1,4 @@
-import { appendFile, readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import type { ClaudeLimits, UsageEntry } from "../shared/ipc";
 import { openRequests, parseLines, type RequestRecord } from "../shared/request-reconcile";
 import { dataFile, writeJsonAtomic } from "./paths";
@@ -7,20 +7,24 @@ const LOG = "usage.jsonl";
 const LIMITS = "claude-limits.json";
 const REQUESTS = "requests.jsonl";
 
+async function appendLineDurably(name: string, entry: Record<string, unknown>) {
+  const file = await open(dataFile(name), "a");
+  try {
+    await file.appendFile(`${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+}
+
 export async function logUsage(entry: Omit<UsageEntry, "at"> & Record<string, unknown>) {
-  await appendFile(
-    dataFile(LOG),
-    `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
-  );
+  await appendLineDurably(LOG, entry);
 }
 
 export async function recordSubmitted(
   entry: { provider: string; requestId: string } & Record<string, unknown>,
 ) {
-  await appendFile(
-    dataFile(REQUESTS),
-    `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
-  );
+  await appendLineDurably(REQUESTS, entry);
 }
 
 export async function recordFailed(entry: { provider: string; requestId: string }) {

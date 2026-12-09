@@ -224,6 +224,7 @@ export async function submitVoice(job: VideoJob, voice: JobVoice): Promise<strin
       voice: voice.characterId,
       attempt: voice.sending,
     },
+    "voice",
   );
 }
 
