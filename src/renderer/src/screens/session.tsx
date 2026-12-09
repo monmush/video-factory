@@ -72,7 +72,7 @@ export function SessionLayout() {
   const chevron = <ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />;
 
   return (
-    <div className="flex h-full flex-col">
+    <div data-own-scroll className="flex h-full flex-col">
       <div className="@container flex min-h-11 shrink-0 flex-wrap items-center gap-x-1 px-4">
         <nav aria-label="Tiến trình tạo video" className="flex items-center">
           <Link to="/sessions/$sessionId/scripts" params={{ sessionId }} className={tab}>
@@ -147,7 +147,7 @@ export function SessionLayout() {
           {onStep("videos") && <VideosToolbar key={sessionId} sessionId={sessionId} />}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <Outlet />
       </div>
     </div>
