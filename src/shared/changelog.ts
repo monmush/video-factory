@@ -16,6 +16,7 @@ export const nextBuildChanges: string[] = [
   "Đổi bối cảnh của series không còn làm đổi cảnh của video đang tạo.",
   "Video tạo riêng chỉ dừng để nghe và xem cảnh chính khi series chưa có video nào đã tải về.",
   "Ở bước Kịch bản, giữ một nút để tạo hết video: ứng dụng tự dàn dựng rồi tạo video.",
+  "Thiết lập của series hiện ngay trên trang series: đổi độ dài, thêm sản phẩm hay sửa định hướng là lưu luôn.",
 ];
 
 const RELEASES: Release[] = [

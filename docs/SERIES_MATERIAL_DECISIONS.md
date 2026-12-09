@@ -32,7 +32,7 @@ The same two videos, made minutes apart in one series, also show the limit: same
 | A batch | Nothing of its own. It uses material and shows where it did. | — | — |
 
 - **One store, on the series.** A picture is only right inside one cast and one place, which is what a series is. A batch is a filter and the place where reuse happens, not a second store.
-- **"Sửa series" stays the list of inputs.** Characters, products and places in that dialog are what the series is made from. Material is what it has made. They differ in trust (an original is authoritative, a generated picture is derived), so they are not merged into one form.
+- **"Thành phần" stays the list of inputs.** Characters, products and places in that group of the series page are what the series is made from. Material is what it has made. They differ in trust (an original is authoritative, a generated picture is derived), so they are not merged into one form.
 - **The bridge upward is explicit.** "Thêm vào ảnh nhân vật" on a picture copies it into the character in the library, marked AI. This is how a character gains more angles and expressions than the photos it started with. It is never automatic.
 
 ## What is filed, and when
