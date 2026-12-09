@@ -195,7 +195,7 @@ export function Title({ script, number }: { script: Script; number: number }) {
   return (
     <>
       <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
-      <span className="line-clamp-2 min-w-0 text-base font-semibold leading-snug text-balance">
+      <span className="line-clamp-2 min-w-0 font-semibold leading-snug text-balance">
         {script.title}
         {script.version && (
           <span className="ml-1.5 text-xs font-normal text-muted-foreground">

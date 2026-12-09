@@ -36,11 +36,9 @@ export function StagingPrice({
   const over = overBudgetOnCard(line);
   const shown = (
     <>
-      <span className={cn("text-base font-medium", over && "text-destructive-foreground")}>
-        {text}
-      </span>
+      <span className={cn("font-medium", over && "text-destructive-foreground")}>{text}</span>
       {budgetUsd !== null && job.status === "idle" && (
-        <span className="text-[13px] text-muted-foreground"> / {formatCost(budgetUsd)}</span>
+        <span className="text-xs text-muted-foreground"> / {formatCost(budgetUsd)}</span>
       )}
     </>
   );

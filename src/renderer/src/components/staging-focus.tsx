@@ -213,7 +213,7 @@ export function StagingFocus({
         </Button>
         <h2 className="flex min-w-48 flex-1 items-baseline gap-1.5">
           <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
-          <span className="line-clamp-2 text-base leading-snug font-semibold">{script.title}</span>
+          <span className="line-clamp-2 leading-snug font-semibold">{script.title}</span>
           {script.version && (
             <span className="shrink-0 text-xs text-muted-foreground">bản {script.version}</span>
           )}
@@ -740,7 +740,7 @@ function ManyScenes({
 }) {
   return (
     <div className="flex max-w-2xl flex-col gap-4 px-6 py-5">
-      <h3 className="text-base font-semibold">Cảnh {scenesText(shots.map((s) => s.index))}</h3>
+      <h3 className="font-medium">Cảnh {scenesText(shots.map((s) => s.index))}</h3>
       <ul className="flex flex-col gap-2 text-sm">
         {shots.map((shot) => (
           <li key={shot.index} className="grid grid-cols-[1.75rem_6rem_minmax(0,1fr)] gap-2">
@@ -796,14 +796,14 @@ function SceneInspector({
   return (
     <div className="flex max-w-2xl flex-col gap-4 px-6 py-5">
       <h3 className="flex flex-wrap items-baseline gap-x-2.5 text-sm">
-        <span className="text-base font-semibold">Cảnh {shot.index + 1}</span>
+        <span className="font-medium">Cảnh {shot.index + 1}</span>
         <span>{tools.framing(shot)}</span>
         {treatmentOf(shot) && <span>{treatmentOf(shot)}</span>}
         <span className="text-muted-foreground tabular-nums">{tools.seconds(shot)} giây</span>
       </h3>
       {spoken && (
         <p className="text-sm leading-relaxed" data-selectable>
-          {speaker && <span className="mr-1.5 font-medium">{speaker}</span>}
+          {speaker && <span className="mr-1.5 text-muted-foreground">{speaker}</span>}
           <SpokenLine text={shot.text} />
         </p>
       )}
@@ -1052,9 +1052,7 @@ function FrameList({
     <li key={use.frame.id} className="flex gap-4 py-4">
       <Thumb url={pictureOf(job, use.frame)} onView={(from) => onView(use.frame, from)} />
       <div className="flex min-w-0 flex-col items-start gap-1.5 text-sm">
-        <span className="font-medium">
-          {use.number === null ? "Ảnh tham chiếu" : `Khung ${use.number}`}
-        </span>
+        <span>{use.number === null ? "Ảnh tham chiếu" : `Khung ${use.number}`}</span>
         <p className="leading-relaxed" data-selectable>
           {describe(use)}
         </p>
