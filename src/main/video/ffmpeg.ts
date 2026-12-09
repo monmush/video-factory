@@ -4,7 +4,6 @@ import { delimiter, join } from "node:path";
 import { app } from "electron";
 import { type DeliveryInput, deliveryGraph } from "../../shared/bookends";
 import { MIX, type MixInput, mixGraph, type SoundRole } from "../../shared/sound";
-import type { SpeedUp } from "../../shared/speech";
 
 const EXTRA_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
 
@@ -586,34 +585,8 @@ export async function frameRmsLevelsDb(path: string): Promise<number[]> {
   return [...out.matchAll(/RMS_level=(\S+)/g)].map((m) => Number.parseFloat(m[1] as string));
 }
 
-const SHORTEST_PART_SEC = 0.001;
-
-function spokenParts(piece: { from: number; to: number; speedUp?: SpeedUp }) {
-  const sped = piece.speedUp;
-  if (!sped) return [{ from: piece.from, to: piece.to, rate: 1 }];
-  return [
-    { from: piece.from, to: sped.from, rate: 1 },
-    { from: sped.from, to: sped.to, rate: sped.rate },
-    { from: sped.to, to: piece.to, rate: 1 },
-  ].filter((part) => part.to - part.from >= SHORTEST_PART_SEC);
-}
-
-function spokenPieceGraph(piece: { from: number; to: number; speedUp?: SpeedUp }, format: string) {
-  const parts = spokenParts(piece);
-  const trims = parts.map(
-    (part, i) =>
-      `[s${i}]atrim=start=${part.from.toFixed(3)}:end=${part.to.toFixed(3)},asetpts=PTS-STARTPTS` +
-      `${part.rate > 1 ? `,atempo=${part.rate.toFixed(3)}` : ""},${format}[p${i}]`,
-  );
-  return [
-    `[0:a]asplit=${parts.length}${parts.map((_, i) => `[s${i}]`).join("")}`,
-    ...trims,
-    `${parts.map((_, i) => `[p${i}]`).join("")}concat=n=${parts.length}:v=0:a=1[out]`,
-  ].join(";");
-}
-
 export async function joinSpeech(
-  pieces: { clip: string; from: number; to: number; speedUp?: SpeedUp }[],
+  pieces: { clip: string; from: number; to: number }[],
   work: string,
   out: string,
 ): Promise<void> {
@@ -625,10 +598,8 @@ export async function joinSpeech(
       "-i",
       piece.clip,
       "-vn",
-      "-filter_complex",
-      spokenPieceGraph(piece, format),
-      "-map",
-      "[out]",
+      "-af",
+      `atrim=start=${piece.from.toFixed(3)}:end=${piece.to.toFixed(3)},asetpts=PTS-STARTPTS,${format}`,
       "-c:a",
       "pcm_s16le",
       path,
@@ -654,32 +625,22 @@ export async function joinSpeech(
   ]);
 }
 
-function spedPictureFilter(seekedTo: number, speedUp: SpeedUp | undefined): string {
-  if (!speedUp) return "";
-  const a = Math.max(0, speedUp.from - seekedTo).toFixed(3);
-  const b = Math.max(0, speedUp.to - seekedTo).toFixed(3);
-  const r = speedUp.rate.toFixed(3);
-  return `setpts='if(lt(T,${a}),T,if(lt(T,${b}),${a}+(T-${a})/${r},${a}+(${b}-${a})/${r}+T-${b}))/TB',`;
-}
-
 export async function speechShotClip(
   clip: string,
   fromSec: number,
   frames: number,
   out: string,
   { width, height }: Size,
-  speedUp?: SpeedUp,
 ): Promise<void> {
   const { fps } = OUTPUT;
   const lead = Math.max(0, -fromSec);
-  const seekedTo = Math.max(0, fromSec);
   await ffmpeg([
     "-ss",
-    seekedTo.toFixed(3),
+    Math.max(0, fromSec).toFixed(3),
     "-i",
     clip,
     "-vf",
-    `${spedPictureFilter(seekedTo, speedUp)}scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=${fps},setsar=1,format=yuv420p,` +
+    `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=${fps},setsar=1,format=yuv420p,` +
       `tpad=start_mode=clone:start_duration=${lead.toFixed(3)}:stop_mode=clone:stop_duration=10`,
     "-frames:v",
     String(frames),
