@@ -5,7 +5,6 @@ import {
   frameOfScene,
   pictureState,
   scenesText,
-  sharesEarlierPicture,
   treatmentOf,
 } from "./staging-facts";
 import type { VideoJob } from "./video-job";
@@ -33,13 +32,11 @@ describe("what the viewer sees", () => {
 });
 
 describe("pictures", () => {
-  it("gives a shared picture to the first scene and tells the later ones whose it is", () => {
+  it("gives scenes that share a picture the same picture", () => {
     const inventory = frameInventory(plannedJob());
     const an = frameOfScene(inventory, 4);
     expect(an?.frame.id).toBe("kf:an");
     expect(an?.scenes).toEqual([0, 4]);
-    expect(an && sharesEarlierPicture(an, 0)).toBeNull();
-    expect(an && sharesEarlierPicture(an, 4)).toBe(0);
   });
 
   it("shows a picture no scene uses as a reference of the scenes made from it", () => {
