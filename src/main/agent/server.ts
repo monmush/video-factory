@@ -46,7 +46,7 @@ Muốn tạo nhiều video một lần từ kịch bản: make_videos_from_scrip
 Ngân sách: tính cho mỗi video, không cho cả lô. Hỏi về giá, tiền hay ngân sách: read_prices trước, rồi đưa người dùng 2–3 lựa chọn có giá (độ dài hay mức ngân sách). Người dùng chọn: set_budget (miễn phí), hoặc budget_usd khi create_series. Series có ngân sách thì mỗi video không tự chi quá trần (ngân sách cộng phần dự phòng); video hết trần chờ ở đó, continue_video cho nó chi thêm đúng phần còn thiếu, stop_video để thôi. Kịch bản chưa dàn dựng mà vượt: shorten_scripts. Video vượt ngân sách không tạo được cho tới khi người dùng chọn: fit_to_budget (đưa về ngân sách) hoặc keep_over_budget (giữ nguyên). Trước mọi bước tốn tiền, báo giá và hỏi người dùng. Bị từ chối vì ngân sách hay trần thì báo người dùng con số trong lời từ chối và các cách đi tiếp; không tìm cách khác để vượt.
 Đổi chữ vài câu của một video đã xong (cùng người nói, cùng vị trí): fix_video với change_words; chỉ đoạn lời có chữ đổi được làm lại, kịch bản theo lời mới, không có bản mới. Câu bị từ chối vì nội dung (read_video ghi "bị từ chối"): ứng dụng không gửi lại đúng lời đó; viết lời mới giữ ý và giọng điệu rồi fix_video với change_words, video tạo tiếp phần còn lại. Thêm, bớt, đổi chỗ câu hay muốn một bản khác: edit_lines (bản mới, cần video mới).
 Mọi thay đổi hiện ngay trong ứng dụng; thay đổi trong phiên làm việc người dùng hoàn tác được, và dừng được video ở đó.
-Bắt đầu bằng list_series; list_sessions cho id phiên.`;
+Bắt đầu bằng list_series; list_sessions cho id phiên. read_prices và set_budget chỉ cần series.`;
 
 const SESSION_ARG = {
   session: z.string().min(1).describe("id phiên làm việc (list_sessions)"),
@@ -62,13 +62,22 @@ const termsOf = (tool: Tool | OutsideTool) => ({
   ...(tool.destructive ? { destructive: tool.destructive } : {}),
 });
 
+const SESSION_OR_SERIES_ARG = {
+  session: SESSION_ARG.session
+    .optional()
+    .describe("id phiên làm việc (list_sessions); bỏ trống khi đã có series"),
+};
+
 const sessionEntry = (tool: Tool): OutsideEntry => ({
   ...termsOf(tool),
-  shape: { ...SESSION_ARG, ...tool.shape },
+  shape: { ...(tool.withoutSession ? SESSION_OR_SERIES_ARG : SESSION_ARG), ...tool.shape },
   ...(tool.price
     ? { price: ({ session, ...args }) => priceFromOutside(tool, String(session), args) }
     : {}),
   async call({ session, ...args }, quoted) {
+    if (session === undefined && tool.withoutSession) {
+      return { kind: "text", text: await tool.withoutSession(args) };
+    }
     const turn = await runFromOutside(tool, String(session), args, quoted);
     return { kind: "text", text: turn.text, unspentUsd: turn.unspentUsd };
   },
