@@ -33,10 +33,16 @@ export function boardOrder(scripts: Script[]): Script[] {
   return [...live.filter((s) => s.pinned), ...live.filter((s) => !s.pinned)];
 }
 
+export const beingShortened = (s: Pick<Script, "changing">) => s.changing === "length";
+
+export const inPlay = (scripts: Script[]): Script[] =>
+  boardOrder(scripts).filter((s) => s.status === "ready" || beingShortened(s));
+
 export function clearMarks(board: Board) {
   for (const s of board.scripts) {
     s.mark = null;
     delete s.changeUndo;
+    delete s.notShortened;
   }
 }
 

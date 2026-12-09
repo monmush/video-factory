@@ -6,6 +6,7 @@ export interface BoardNotice {
   text: string;
   restore?: string[];
   undoOf?: string;
+  undoMany?: string[];
 }
 
 export interface LineSaved {

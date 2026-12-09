@@ -940,7 +940,11 @@ function ScriptCard({
               />
             )}
             <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
-            <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
+            {script.changing === "length" || script.notShortened ? (
+              <ShortenBadge failed={!script.changing} />
+            ) : (
+              <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
+            )}
           </CardMeta>
           {script.title ? (
             <h3 className="mt-1.5 font-semibold leading-snug text-balance" data-selectable>
@@ -1327,6 +1331,20 @@ function CardBadge({
     );
   }
   return job === undefined ? null : <SentBadge sessionId={sessionId} job={job} />;
+}
+
+function ShortenBadge({ failed }: { failed: boolean }) {
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-muted-foreground",
+        failed && "text-destructive-foreground",
+      )}
+    >
+      {!failed && <LoaderCircle className="size-3 animate-spin" />}
+      {failed ? "Chưa rút gọn được" : "Đang rút gọn"}
+    </span>
+  );
 }
 
 function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null }) {

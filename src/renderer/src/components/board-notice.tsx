@@ -23,7 +23,7 @@ export function BoardToast({
   const own = useAction();
 
   useEffect(() => {
-    if (!notice || notice.undoOf) return;
+    if (!notice || notice.undoOf || notice.undoMany) return;
     const timer = setTimeout(() => setNotice(null), PLAIN_NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice, setNotice]);
@@ -32,10 +32,13 @@ export function BoardToast({
   const undoNumber = notice?.undoOf
     ? scripts.findIndex((s) => s.id === notice.undoOf && s.changeUndo)
     : -1;
+  const stillUndoable = (notice?.undoMany ?? []).filter((id) =>
+    scripts.some((s) => s.id === id && s.changeUndo),
+  );
   const shown: BoardNotice | null =
     (error ?? own.error)
       ? { text: (error ?? own.error) as string }
-      : notice?.undoOf && undoNumber < 0
+      : (notice?.undoOf && undoNumber < 0) || (notice?.undoMany && !stillUndoable.length)
         ? null
         : notice;
   if (!shown) return null;
@@ -48,6 +51,11 @@ export function BoardToast({
   const undo = (scriptId: string) =>
     own.run(async () => {
       await api.invoke("board:undo-change", { sessionId, scriptId });
+      setNotice(null);
+    });
+  const undoAll = (ids: string[]) =>
+    own.run(async () => {
+      for (const scriptId of ids) await api.invoke("board:undo-change", { sessionId, scriptId });
       setNotice(null);
     });
   const restore = (ids: string[]) =>
@@ -77,17 +85,23 @@ export function BoardToast({
         {shown.undoOf && (
           <span className="text-muted-foreground tabular-nums">#{undoNumber + 1}</span>
         )}
-        {shown.restore || shown.undoOf ? (
+        {shown.restore || shown.undoOf || shown.undoMany ? (
           <>
             <Button
               variant="ghost"
               size="sm"
               className="rounded-full"
-              onClick={() => (shown.undoOf ? undo(shown.undoOf) : restore(shown.restore ?? []))}
+              onClick={() =>
+                shown.undoOf
+                  ? undo(shown.undoOf)
+                  : shown.undoMany
+                    ? undoAll(stillUndoable)
+                    : restore(shown.restore ?? [])
+              }
             >
               Hoàn tác
             </Button>
-            {shown.undoOf && closeButton}
+            {(shown.undoOf || shown.undoMany) && closeButton}
           </>
         ) : (
           closeButton

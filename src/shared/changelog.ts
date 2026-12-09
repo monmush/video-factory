@@ -12,6 +12,7 @@ export const nextBuildChanges: string[] = [
   "Thêm độ dài video 20 giây.",
   "Trang series gọn hơn: video gần đây ở trên cùng, cài đặt, ghi nhớ và tư liệu chia thành ba thẻ.",
   "Ngân sách gọn trong một ô trên thanh công cụ; bấm vào để xem và xử lý các video vượt.",
+  "Kịch bản đang rút gọn ghi rõ trên thẻ, giữ nguyên chỗ và số, và hoàn tác được.",
 ];
 
 const RELEASES: Release[] = [

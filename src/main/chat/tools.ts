@@ -1376,7 +1376,7 @@ export const TOOLS = [
   define({
     name: "shorten_scripts",
     description:
-      "Rút gọn các kịch bản chưa dàn dựng mà giá ước tính vượt ngân sách cho vừa độ dài của series, như nút Rút gọn ở bước Kịch bản: giữ ý chính và câu chốt. Miễn phí (dùng Claude của người dùng). numbers bỏ trống là mọi kịch bản vượt ngân sách theo read_prices. Video đã dàn dựng mà vượt thì dùng fit_to_budget. Xong thì xem giá mới bằng read_prices.",
+      "Rút gọn các kịch bản chưa dàn dựng mà giá ước tính vượt ngân sách cho vừa độ dài của series, như nút Rút gọn ở bước Kịch bản: giữ ý chính và câu chốt. Miễn phí (dùng Claude của người dùng). numbers bỏ trống là mọi kịch bản vượt ngân sách theo read_prices. Kịch bản chưa có video được sửa tại chỗ; kịch bản đã bắt đầu tạo video được rút gọn trên bản mới của cùng thẻ, bản cũ giữ nguyên. Không tự dàn dựng lại. Video đã dàn dựng mà vượt thì dùng fit_to_budget. Xong thì xem giá mới bằng read_prices.",
     shape: { numbers: z.array(z.number().int().min(1)).min(1).max(30).optional() },
     pending: "Rút gọn kịch bản",
     cost: "own-ai",
@@ -1393,13 +1393,22 @@ export const TOOLS = [
       if (!asked.length) return "Không có kịch bản nào vượt ngân sách theo độ dài.";
       const numbersOf = (ids: readonly string[]) => list(ids.map((id) => numberOf(ordered, id)));
       host.label(`Rút gọn ${numbersOf(asked)}`);
-      const report = await shortenScripts(host.sessionId, asked);
+      const report = await shortenScripts(host.sessionId, asked, host.log);
+      const after = await board.orderedScripts(host.sessionId);
+      const versioned = new Set(report.newVersions.map((v) => v.sourceId));
+      const inPlace = report.shortened.filter((id) => !versioned.has(id));
+      const newVersions = report.newVersions.map(
+        (v) => `#${numberOf(ordered, v.sourceId)} trên bản mới #${numberOf(after, v.versionId)}`,
+      );
       return [
-        report.shortened.length ? `Đã rút gọn ${numbersOf(report.shortened)}.` : "",
-        report.notShortened.length
-          ? `${numbersOf(report.notShortened)} chưa rút gọn được (đã gửi làm video, hoặc không ngắn hơn được); báo người dùng.`
+        inPlace.length ? `Đã rút gọn tại chỗ ${numbersOf(inPlace)}.` : "",
+        newVersions.length
+          ? `Đã có video nên rút gọn trên bản mới, bản cũ giữ nguyên: ${newVersions.join(", ")}.`
           : "",
-        "Xem giá mới bằng read_prices.",
+        report.notShortened.length
+          ? `${numbersOf(report.notShortened)} chưa rút gọn được (không ngắn hơn được); báo người dùng.`
+          : "",
+        "Không tự dàn dựng lại. Xem giá mới bằng read_prices.",
       ]
         .filter(Boolean)
         .join(" ");

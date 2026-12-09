@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Script } from "./ipc";
-import { copyScript, stacksOf, underIds, versionRoot } from "./versions";
+import { appendVersion, copyScript, stacksOf, underIds, versionRoot } from "./versions";
 
 const script = (id: string, fields: Partial<Script> = {}): Script => ({
   id,
@@ -146,5 +146,15 @@ describe("versions of one script stacked together", () => {
   it("does not loop forever on scripts that point at each other", () => {
     const scripts = [variant("a", "b", "1"), variant("b", "a", "2")];
     expect(shape(scripts)).toEqual([{ top: "b", members: ["a", "b"] }]);
+  });
+});
+
+describe("a new version made by the assistant", () => {
+  it("keeps every existing card's number and its stack where the original sits", () => {
+    const scripts = [script("a"), script("b"), script("c")];
+    const copy = appendVersion(scripts, scripts[1] as Script, { id: "b2", now: "t" });
+    expect(scripts.map((s) => s.id)).toEqual(["a", "b", "c", "b2"]);
+    expect(copy).toMatchObject({ versionOf: "b", version: 2 });
+    expect(stacksOf(scripts, {}).map((stack) => stack.root)).toEqual(["a", "b", "c"]);
   });
 });

@@ -203,7 +203,27 @@ Measured on the series of the tries above with Gemini Omni Flash (data of 9 Dece
 | 31 s | $3.64 | $2.24 | $1.89 | $2.18 |
 
 The series' Omni videos had no moving shots, so the learned moving part is $0.
-- While "Rút gọn" runs, the scripts show as being written and leave the toolbar count and total until they come back.
+- While "Rút gọn" runs, the scripts leave the toolbar count and total until they come back.
+
+## Rút gọn on the cards (9 December 2026, evening)
+
+The owner pressed "Rút gọn" on a full board and could not tell which card was being worked on, saw "Đang dàn dựng" on another card and saw cards change numbers. Reproduced on a copy of the 13:22 data with the real Claude:
+
+- **The button itself** edited the unsent scripts in place, kept their order and numbers and started no dàn dựng. But the card only dimmed: the staging label and the price disappeared and nothing said why. The popover stayed open over the board. There was no undo.
+- **Numbers that moved** came from new versions put right after their original (`copyScript`), which pushes every later card down one number. "Nhân bản" does this, and so did every assistant edit of a script sent to video, `shorten_scripts` among them.
+- **A dàn dựng starting by itself** came from "Nhân bản" of a staged script: the copy is staged again from the original (`carryToCopy`). Shortening never starts one. The pill and the step tab both read the job's `planning`, which is cleared when the dàn dựng ends or fails.
+- **`shorten_scripts` made a copy of every sent script**, even when its video had spent nothing, and then reported the original as "chưa rút gọn được".
+
+What it does now (`shortened` in `src/main/budget.ts`, `agentRewrite` with `shortening`):
+
+- **The card says what is happening.** While a script is shortened, its card keeps its place and shows "Đang rút gọn" with a spinner where the staging label sits (`changing: "length"`). On Dàn dựng the card stays, with "Đang rút gọn", then "Đang dàn dựng" when "Đưa về ngân sách" stages it again. When it fails or the writer finds nothing shorter, the old text stays and the card says "Chưa rút gọn được" (`notShortened`, cleared with the other marks).
+- **In place unless a video was made.** A script with no video, or whose video has spent nothing (`editsInPlace`), is edited in place. A script whose video started or finished keeps its text; the shortened text becomes a new version of the same card ("bản N", "N/N"), added at the end of the board (`appendVersion`), so no other card changes number. The stack stays where it was; its top is the new version, with its own number.
+- **Rút gọn only shortens.** A staged script then shows "Dàn dựng cũ"; "Dàn dựng N kịch bản" covers it.
+- **Undo.** From the button, a toast "Đã rút gọn N kịch bản" offers "Hoàn tác" (`changeUndo` on each card, which also brings back the title and the length). From the chat it is the turn's undo.
+- The popover closes when "Rút gọn" or "Đưa về ngân sách" starts; a refusal (for example paid text AI) shows in the board's toast.
+- `shorten_scripts` passes the chat turn, says which scripts were shortened in place and which on a new version (with its number), and that nothing is staged again.
+
+Checked on the copy (fixture media, real Claude): a staged unsent script by the button, a sent script with nothing spent and a finished video's script by the same function; numbers #1 to #16 unchanged, the finished one got #17 as bản 6 of its stack, the toast's undo and `board:undo-change` restored all three, and a cut Claude call left "Chưa rút gọn được". "Đưa về ngân sách" with the two phases was not run again; it uses the same path.
 
 ## Clicked in the built app (9 December, late)
 
@@ -221,4 +241,6 @@ Fixture providers, the operator's own Claude, a clone of the 13:22 data, budget 
 - A video started before the budget that is over it can only be kept, not brought back to the budget.
 - In fixture mode with the fixture text AI, "Rút gọn" reports a script as shortened without making it shorter, and director limits have no visible effect, so `fit_to_budget` leaves the price as it was. With the operator's own Claude both work (above).
 - A script's mark that it was brought to the budget is kept when the budget amount changes.
+- "Nhân bản" and the other hand-made versions are still put right after their original, so later cards change number; and "Nhân bản" of a staged script starts a dàn dựng of the copy by itself. Only assistant edits add versions at the end.
+- A script shortened under a stack (not on top) is shortened without being seen; only outside agents and the chat can name such a script.
 - The ceiling counts the app's estimates of each step, not the provider's bill.
