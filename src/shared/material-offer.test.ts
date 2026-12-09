@@ -81,6 +81,7 @@ const staged = (
   sessionId: "s",
   scriptId,
   createdAt,
+  placeId: "room",
   plan: PLAN,
   live: { plan: { keyframes, routes: [] } } as unknown as LiveDirection,
   frames: frames.map((f) => ({ id: "f", kind: "detail", retried: false, ...f })),
@@ -119,6 +120,15 @@ describe("the scene a staging is given", () => {
       props: [{ name: "cup", where: "in hand" }],
     });
     expect(materialOffer(input({ others: [other] }))?.scene?.key).toBe("scene");
+  });
+
+  it("is never the planned master of a staging made in another place", () => {
+    const other = staged("first", "2026-11-20", [keyframe("m", "master", "planned-scene")]);
+    const elsewhere = { ...other, placeId: "garden" };
+    expect(materialOffer(input({ items: [], others: [elsewhere] }))).toBeNull();
+    expect(materialOffer(input({ items: [], others: [elsewhere, other] }))?.scene?.key).toBe(
+      "planned-scene",
+    );
   });
 });
 

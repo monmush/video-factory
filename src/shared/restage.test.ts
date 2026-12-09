@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScriptLine } from "./ipc";
-import { classifyScriptEdit, restagePlan, untouchedChanged } from "./restage";
+import { basisFits, classifyScriptEdit, restagePlan, untouchedChanged } from "./restage";
 import { readShotList, type ShotListAnswer, shotListAnswer } from "./shot-list";
 import { answer, CTX, LINES } from "./shot-list.fixture";
 import { applyCorrection } from "./shot-list-correction";
@@ -82,6 +82,16 @@ describe("classifyScriptEdit", () => {
     const withBa = [...LINES, an("Mai cháu lại sang ông nhé.")];
     const withoutBa = [LINES[0], LINES[2], an("Mai cháu lại sang ông nhé.")] as ScriptLine[];
     expect(classifyScriptEdit(withBa, withoutBa)).toMatchObject({ kind: "full", why: "cast" });
+  });
+});
+
+describe("whether an earlier staging may be carried", () => {
+  it("fits only the same products in the same place", () => {
+    const script = { productIds: ["p"] };
+    expect(basisFits({ productIds: ["p"], placeId: "room" }, script, "room")).toBe(true);
+    expect(basisFits({ productIds: ["p"], placeId: "room" }, script, "garden")).toBe(false);
+    expect(basisFits({ productIds: ["p"] }, script, "room")).toBe(false);
+    expect(basisFits({ productIds: ["q"], placeId: "room" }, script, "room")).toBe(false);
   });
 });
 

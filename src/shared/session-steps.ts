@@ -31,6 +31,7 @@ export function sessionSteps(
   session: Session,
   scripts: Script[],
   jobs: ReadonlyMap<string, VideoJob> | null,
+  seriesPlaceId: string | null,
 ): SessionSteps {
   const committed = committedIds(session, scripts);
   const finished = finishedScripts(scripts);
@@ -40,7 +41,7 @@ export function sessionSteps(
   const waiting = sentJobs.filter((j) => !hasVideo(j) && jobNeedsYou(j)).length;
   const onBoard = boardOrder(scripts).filter((s) => s.status !== "failed");
   const statuses = jobs
-    ? finished.filter(stageable).map((s) => stagingStatus(jobs.get(s.id), s))
+    ? finished.filter(stageable).map((s) => stagingStatus(jobs.get(s.id), s, seriesPlaceId))
     : [];
   const unstarted = statuses.filter((status) => status !== "started");
   const toStage = unstarted.filter(needsStaging).length;

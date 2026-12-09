@@ -12,6 +12,7 @@ export const nextBuildChanges: string[] = [
   "Chọn thể loại sẽ điền sẵn một mô tả mẫu để bạn sửa lại.",
   "Có sẵn bốn bối cảnh mẫu để dùng ngay cho series mới.",
   "Trang chủ có lựa chọn Tự do khi bạn không theo thể loại nào.",
+  "Đổi bối cảnh của series không còn làm đổi cảnh của video đang tạo.",
 ];
 
 const RELEASES: Release[] = [

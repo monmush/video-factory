@@ -61,7 +61,13 @@ import {
 } from "@/lib/board-notice";
 import { useLiveWriting } from "@/lib/chat";
 import { withOccurrenceKeys } from "@/lib/occurrence-keys";
-import { type ScriptStaging, stagingOf, useHasPlace, useStaging } from "@/lib/staging";
+import {
+  type ScriptStaging,
+  stagingOf,
+  useHasPlace,
+  useSeriesPlaceId,
+  useStaging,
+} from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
@@ -1063,10 +1069,11 @@ function VersionTag({ script }: { script: Script }) {
 function useStageable(sessionId: string, ids: string[]): string[] {
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
+  const placeId = useSeriesPlaceId(sessionId);
   if (!board || !jobs) return [];
   return ids.filter((id) => {
     const script = board.scripts.find((s) => s.id === id);
-    return script && stagingOf(jobs.jobs.get(id), script).canStage;
+    return script && stagingOf(jobs.jobs.get(id), script, placeId).canStage;
   });
 }
 

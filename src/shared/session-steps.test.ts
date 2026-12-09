@@ -9,6 +9,7 @@ import { readShotList } from "./shot-list";
 import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import { applyLivePlan, newJob, type VideoJob } from "./video-job";
 
+const ROOM = "room";
 const script = (id: string, fields: Partial<Script> = {}): Script => ({
   id,
   title: id,
@@ -56,6 +57,7 @@ function staged(scriptId: string, fields: Partial<VideoJob> = {}): VideoJob {
     title: scriptId,
     lines: LINES,
     useEnvironment: true,
+    placeId: ROOM,
     models: AUTO_MODELS,
     now: "2026-01-01T00:00:00Z",
   });
@@ -92,12 +94,12 @@ describe("sessionSteps", () => {
   const finishedOnly = scripts.filter((s) => s.id !== "c");
 
   it("counts scripts that are not failed or deleted", () => {
-    const steps = sessionSteps(session(), scripts, new Map());
+    const steps = sessionSteps(session(), scripts, new Map(), ROOM);
     expect(steps.scripts).toBe(3);
   });
 
   it("keeps the scripts step open while a finished script waits to be staged", () => {
-    const steps = sessionSteps(session(), finishedOnly, new Map([["a", staged("a")]]));
+    const steps = sessionSteps(session(), finishedOnly, new Map([["a", staged("a")]]), ROOM);
     expect(steps).toMatchObject({
       scriptsDone: false,
       stageable: true,
@@ -115,6 +117,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", staged("b")],
       ]),
+      ROOM,
     );
     expect(steps).toMatchObject({ scriptsDone: true, toStage: 0, unstarted: 2, staged: 2 });
   });
@@ -127,6 +130,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", staged("b")],
       ]),
+      ROOM,
     );
     expect(steps.scriptsDone).toBe(false);
   });
@@ -144,6 +148,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", staged("b")],
       ]),
+      ROOM,
     );
     expect(steps).toMatchObject({ scriptsDone: false, toStage: 1, staged: 1 });
   });
@@ -156,6 +161,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", job("idle", { planning: true })],
       ]),
+      ROOM,
     );
     expect(steps).toMatchObject({ toStage: 0, staging: 1, staged: 1 });
   });
@@ -168,6 +174,7 @@ describe("sessionSteps", () => {
         ["a", staged("a", { status: "running" })],
         ["b", staged("b")],
       ]),
+      ROOM,
     );
     expect(steps).toMatchObject({ scriptsDone: true, unstarted: 1, staged: 1, sent: 1 });
   });
@@ -180,6 +187,7 @@ describe("sessionSteps", () => {
         ["a", job("done")],
         ["b", job("running")],
       ]),
+      ROOM,
     );
     expect(steps).toMatchObject({ sent: 2, done: 1, waiting: 0, running: 1 });
   });
@@ -189,6 +197,7 @@ describe("sessionSteps", () => {
       session({ approvedAt: "2026-01-02T00:00:00Z", committedScriptIds: ["a", "b"] }),
       scripts,
       new Map([["a", job("running")]]),
+      ROOM,
     );
     expect(steps.waiting).toBe(1);
   });
@@ -198,6 +207,7 @@ describe("sessionSteps", () => {
       session({ approvedAt: "2026-01-02T00:00:00Z", committedScriptIds: ["a"] }),
       scripts,
       null,
+      ROOM,
     );
     expect(steps).toMatchObject({
       scriptsDone: false,

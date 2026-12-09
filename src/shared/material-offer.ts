@@ -52,7 +52,7 @@ export interface MaterialOffer {
 
 export type OfferJob = Pick<
   VideoJob,
-  "sessionId" | "scriptId" | "createdAt" | "plan" | "live" | "frames" | "shots"
+  "sessionId" | "scriptId" | "createdAt" | "plan" | "live" | "frames" | "shots" | "placeId"
 >;
 
 export interface OfferInput {
@@ -132,7 +132,13 @@ const inStore = (items: readonly MaterialItem[], key: string) => items.some((i) 
 
 function plannedScene(input: OfferInput): OfferedScene | null {
   const found = input.others
-    .filter((j) => !sameVideo(input.job)(j) && j.plan && sameSeating(j.plan.seats, input.seating))
+    .filter(
+      (j) =>
+        !sameVideo(input.job)(j) &&
+        j.plan &&
+        sameSeating(j.plan.seats, input.seating) &&
+        (input.placeId === null || j.placeId === input.placeId),
+    )
     .map((j) => ({ job: j, master: masterKeyframe(j) }))
     .filter(
       (c): c is { job: OfferJob; master: PlannedKeyframe } =>

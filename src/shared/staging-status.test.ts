@@ -11,6 +11,7 @@ import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import { freeSettle, outdatedReasons, readyToMake, stagingStatus } from "./staging-status";
 import { applyLivePlan, followSeriesModels, newJob, type VideoJob } from "./video-job";
 
+const ROOM = "room";
 const NOW = "2026-11-23T10:00:00.000Z";
 const CAST = [
   { id: "a", name: "An", photos: 3 },
@@ -35,6 +36,7 @@ function staged(fields: Partial<VideoJob> = {}): VideoJob {
     title: "t",
     lines: LINES,
     useEnvironment: true,
+    placeId: ROOM,
     models: AUTO_MODELS,
     now: NOW,
   });
@@ -69,27 +71,29 @@ const reworded = (text: string) => LINES.map((l, i) => (i === 1 ? { ...l, text }
 describe("whether a staging still fits its script", () => {
   it("is current while nothing changed, even if only spacing or empty lines differ", () => {
     const job = staged();
-    expect(stagingStatus(job, script())).toBe("ready");
+    expect(stagingStatus(job, script(), ROOM)).toBe("ready");
     const spaced = [
       ...LINES.map((l) => ({ ...l, text: ` ${l.text} ` })),
       { characterId: null, speaker: "?", text: "" },
     ];
-    expect(stagingStatus(job, script({ lines: spaced }))).toBe("ready");
+    expect(stagingStatus(job, script({ lines: spaced }), ROOM)).toBe("ready");
   });
 
   it("names each change on its own", () => {
     const job = staged();
-    expect(outdatedReasons(job, script({ lines: reworded("Ừ, ngồi đi.") }))).toEqual(["words"]);
-    expect(outdatedReasons(job, script({ productIds: ["q"] }))).toEqual(["product"]);
-    expect(outdatedReasons({ ...job, direction: [WISH] }, script())).toEqual(["wishes"]);
+    expect(outdatedReasons(job, script({ lines: reworded("Ừ, ngồi đi.") }), ROOM)).toEqual([
+      "words",
+    ]);
+    expect(outdatedReasons(job, script({ productIds: ["q"] }), ROOM)).toEqual(["product"]);
+    expect(outdatedReasons({ ...job, direction: [WISH] }, script(), ROOM)).toEqual(["wishes"]);
   });
 
   it("is current again once a change is undone, without staging again", () => {
     const job = staged({ direction: [WISH], stagedDirection: [WISH] });
-    expect(stagingStatus(job, script({ lines: reworded("Ừ, ngồi đi.") }))).toBe("outdated");
-    expect(stagingStatus(job, script())).toBe("ready");
-    expect(stagingStatus({ ...job, direction: [] }, script())).toBe("outdated");
-    expect(stagingStatus({ ...job, direction: [{ ...WISH, at: "later" }] }, script())).toBe(
+    expect(stagingStatus(job, script({ lines: reworded("Ừ, ngồi đi.") }), ROOM)).toBe("outdated");
+    expect(stagingStatus(job, script(), ROOM)).toBe("ready");
+    expect(stagingStatus({ ...job, direction: [] }, script(), ROOM)).toBe("outdated");
+    expect(stagingStatus({ ...job, direction: [{ ...WISH, at: "later" }] }, script(), ROOM)).toBe(
       "ready",
     );
   });
@@ -100,7 +104,7 @@ describe("whether a staging still fits its script", () => {
       stagedDirection: undefined,
       direction: [WISH],
     });
-    expect(outdatedReasons(old, script({ productIds: ["q"] }))).toEqual([]);
+    expect(outdatedReasons(old, script({ productIds: ["q"] }), ROOM)).toEqual([]);
   });
 
   it("stays current when the series' models change", () => {
@@ -110,15 +114,15 @@ describe("whether a staging still fits its script", () => {
       motion: "minimax-h3-max",
     });
     expect(other.models?.speech).toBe("minimax-h3-max");
-    expect(outdatedReasons(other, script())).toEqual([]);
-    expect(readyToMake(other, script())).toBe(true);
+    expect(outdatedReasons(other, script(), ROOM)).toEqual([]);
+    expect(readyToMake(other, script(), ROOM)).toBe(true);
   });
 
   it("never calls a video that has started out of date", () => {
     const running = staged({ status: "running" });
     const changed = script({ lines: reworded("Ừ, ngồi đi."), productIds: [] });
-    expect(stagingStatus(running, changed)).toBe("started");
-    expect(outdatedReasons(running, changed)).toEqual([]);
+    expect(stagingStatus(running, changed, ROOM)).toBe("started");
+    expect(outdatedReasons(running, changed, ROOM)).toEqual([]);
   });
 
   it("only counts a staging as running when someone asked for it", () => {
@@ -133,30 +137,54 @@ describe("whether a staging still fits its script", () => {
       now: NOW,
     });
     const idle: VideoJob = { ...empty, status: "idle" };
-    expect(stagingStatus(null, script())).toBe("none");
-    expect(stagingStatus(idle, script())).toBe("none");
-    expect(stagingStatus({ ...idle, planning: true }, script())).toBe("staging");
-    expect(stagingStatus({ ...idle, status: "failed" }, script())).toBe("failed");
-    expect(stagingStatus(staged(), script({ status: "writing" }))).toBe("none");
+    expect(stagingStatus(null, script(), ROOM)).toBe("none");
+    expect(stagingStatus(idle, script(), ROOM)).toBe("none");
+    expect(stagingStatus({ ...idle, planning: true }, script(), ROOM)).toBe("staging");
+    expect(stagingStatus({ ...idle, status: "failed" }, script(), ROOM)).toBe("failed");
+    expect(stagingStatus(staged(), script({ status: "writing" }), ROOM)).toBe("none");
   });
 
   it("does not count a staging made while the series had no place", () => {
     const placeless = staged({ useEnvironment: false });
-    expect(stagingStatus(placeless, script())).toBe("none");
-    expect(readyToMake(placeless, script())).toBe(false);
+    expect(stagingStatus(placeless, script(), ROOM)).toBe("none");
+    expect(readyToMake(placeless, script(), ROOM)).toBe(false);
     expect(batchToMake([placeless, staged()]).count).toBe(1);
-    expect(outdatedReasons(placeless, script({ productIds: ["q"] }))).toEqual([]);
+    expect(outdatedReasons(placeless, script({ productIds: ["q"] }), ROOM)).toEqual([]);
 
     const started = staged({ useEnvironment: false, status: "stopped" });
-    expect(stagingStatus(started, script())).toBe("started");
-    expect(readyToMake(started, script())).toBe(true);
+    expect(stagingStatus(started, script(), ROOM)).toBe("started");
+    expect(readyToMake(started, script(), ROOM)).toBe(true);
   });
 
   it("can never be made from an outdated or missing staging", () => {
-    expect(readyToMake(staged(), script())).toBe(true);
-    expect(readyToMake(staged(), script({ productIds: ["q"] }))).toBe(false);
-    expect(readyToMake(staged({ plan: undefined }), script())).toBe(false);
-    expect(readyToMake(staged({ planning: true }), script())).toBe(false);
+    expect(readyToMake(staged(), script(), ROOM)).toBe(true);
+    expect(readyToMake(staged(), script({ productIds: ["q"] }), ROOM)).toBe(false);
+    expect(readyToMake(staged({ plan: undefined }), script(), ROOM)).toBe(false);
+    expect(readyToMake(staged({ planning: true }), script(), ROOM)).toBe(false);
+  });
+});
+
+describe("a staging and the series' place", () => {
+  it("is out of date once the series moves to another place, and current again when it moves back", () => {
+    const job = staged();
+    expect(outdatedReasons(job, script(), "garden")).toEqual(["place"]);
+    expect(stagingStatus(job, script(), "garden")).toBe("outdated");
+    expect(readyToMake(job, script(), "garden")).toBe(false);
+    expect(stagingStatus(job, script(), ROOM)).toBe("ready");
+  });
+
+  it("cannot be made once the series has lost its place", () => {
+    expect(outdatedReasons(staged(), script(), null)).toEqual(["place"]);
+    expect(readyToMake(staged(), script(), null)).toBe(false);
+  });
+
+  it("never stops a started video that keeps its own place", () => {
+    for (const status of ["stopped", "running", "done"] as const) {
+      const started = staged({ status });
+      expect(stagingStatus(started, script(), "garden")).toBe("started");
+      expect(outdatedReasons(started, script(), "garden")).toEqual([]);
+      expect(readyToMake(started, script(), "garden")).toBe(true);
+    }
   });
 });
 

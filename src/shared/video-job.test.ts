@@ -4,7 +4,6 @@ import type { ScriptLine } from "./ipc";
 import { finished, NOW, placed, plannedJob, running, spoken, withStills } from "./job.fixture";
 import {
   frameFor,
-  inProduction,
   JOB_VERSION,
   type JobShot,
   jobPhase,
@@ -319,17 +318,5 @@ describe("jobs saved before there was one way of making videos", () => {
       ["speaker", 3.2, 7],
     ]);
     expect(frameFor(j, j.shots[0] as JobShot)?.file).toBe("frame-a.png");
-  });
-});
-
-describe("a video still in production, whose frames read the series' place", () => {
-  it("counts started, stopped and paused videos, and a finished one being remade, but not an unstarted or finished one", () => {
-    const staged = plannedJob();
-    expect(inProduction(staged)).toBe(false);
-    expect(inProduction(running(staged))).toBe(true);
-    expect(inProduction(stopJob(running(staged), NOW))).toBe(true);
-    expect(inProduction({ ...staged, status: "review" })).toBe(true);
-    expect(inProduction(finished())).toBe(false);
-    expect(inProduction({ ...finished(), recut: {} as VideoJob["recut"] })).toBe(true);
   });
 });

@@ -92,7 +92,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { addRefs, editAsNewVersion, requestChatFocus, useBoard } from "@/lib/board";
 import { sceneRequestTaken, useSceneRequest } from "@/lib/scene-request";
-import { type ScriptStaging, STAGE_LABEL, stagingOf } from "@/lib/staging";
+import { type ScriptStaging, STAGE_LABEL, stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import {
@@ -697,12 +697,13 @@ function VideoCard({
   const navigate = useNavigate();
   const seriesTargetSec = useSeriesTargetSec(sessionId);
   const bookends = useSessionBookends(sessionId);
+  const placeId = useSeriesPlaceId(sessionId);
   const job = saved && followSeriesModels(saved, make.models);
   const active = job?.status === "running" || job?.status === "waiting";
   const now = useNow(job?.status === "running");
   const ids = { sessionId, scriptId: script.id };
   const stagingFailedBeforeSpending = Boolean(job && failedUnpaid(job));
-  const staging = stagingOf(job, script);
+  const staging = stagingOf(job, script, placeId);
   const stageThis = () =>
     run(() => api.invoke("video:stage", { sessionId, scriptIds: [script.id] }));
   const playhead = useRef(0);
@@ -723,7 +724,7 @@ function VideoCard({
     );
   } else if (!job || job.status === "idle") {
     action =
-      job && readyToMake(job, script) ? (
+      job && readyToMake(job, script, placeId) ? (
         <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
           {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
           <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>

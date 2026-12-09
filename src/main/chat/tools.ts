@@ -31,7 +31,7 @@ import {
   PRODUCT_MENTIONS,
   seriesTargetSec,
 } from "../../shared/series-guide";
-import { stagedWithoutPlace } from "../../shared/series-place";
+import { seriesPlaceId, stagedWithoutPlace } from "../../shared/series-place";
 import type { PlannedShot } from "../../shared/shot-plan";
 import {
   OUTDATED_TEXT,
@@ -573,7 +573,7 @@ const STAGING_SHORT: Partial<Record<StagingStatus, string>> = {
   none: "chưa dàn dựng (stage_scripts)",
   staging: "đang dàn dựng, chờ xong rồi thử lại",
   failed: "dàn dựng bị lỗi (stage_scripts)",
-  outdated: "dàn dựng cũ so với lời hiện tại (stage_scripts)",
+  outdated: "dàn dựng cũ (stage_scripts)",
 };
 
 function startRefusal(
@@ -581,11 +581,14 @@ function startRefusal(
   script: Script,
   staging: Staging,
   blockers: string[],
+  placeId: string | null,
 ): string | null {
   if (job?.dubbed) return "video làm theo cách cũ; người dùng tạo lại trong M5 Studio";
   if (blockers.length) return blockers.join("; ");
   if (!job || job.status === "idle") {
-    return readyToMake(job, script) ? null : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
+    return readyToMake(job, script, placeId)
+      ? null
+      : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
   }
   if (makingVideo(job)) return "đang tạo";
   if (job.status === "done") return "đã xong";
@@ -614,11 +617,20 @@ function readyWarnings(check: ReadyCheck, numberOf: (id: string) => number): str
   ];
 }
 
+async function seriesPlaceOf(sessionId: string): Promise<string | null> {
+  const { ws, session } = await board.findSession(sessionId);
+  return seriesPlaceId(
+    ws.series.find((s) => s.id === session.seriesId),
+    ws.assets,
+  );
+}
+
 async function videoStarts(sessionId: string, numbers: number[]) {
   const asked = [...new Set(numbers)];
   const { ordered, scripts } = await pick(sessionId, asked);
   const { ws, session } = await board.findSession(sessionId);
   const series = ws.series.find((s) => s.id === session.seriesId);
+  const placeId = seriesPlaceId(series, ws.assets);
   const committed = committedIds(session, ordered);
   const check = readyCheck(
     ordered,
@@ -639,7 +651,13 @@ async function videoStarts(sessionId: string, numbers: number[]) {
     const blockers = (check.blocked.find((c) => c.script.id === script.id)?.blockers ?? []).map(
       (b) => blockerText(b, ws.assets),
     );
-    const why = startRefusal(job, script, await video.stagingOf(sessionId, script.id), blockers);
+    const why = startRefusal(
+      job,
+      script,
+      await video.stagingOf(sessionId, script.id),
+      blockers,
+      placeId,
+    );
     if (why || !job) {
       skipped.push(`#${number}: ${why ?? "chưa dàn dựng"}`);
       continue;
@@ -675,10 +693,15 @@ const startLine = (s: VideoStart) =>
 const PAUSE_HINT =
   "dừng sau các cảnh chính và giọng để người dùng duyệt: xem khung hình bằng view_scene_picture, rồi gọi make_videos lần nữa để quay tiếp.";
 
-function videoStateLine(job: VideoJob, script: Script, staging: Staging): string {
+function videoStateLine(
+  job: VideoJob,
+  script: Script,
+  staging: Staging,
+  placeId: string | null,
+): string {
   switch (job.status) {
     case "idle":
-      return readyToMake(job, script)
+      return readyToMake(job, script, placeId)
         ? `đã dàn dựng, chưa tạo; tạo khoảng ${formatCost(holdPriceUsd(job))}`
         : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
     case "waiting":
@@ -721,7 +744,7 @@ async function fixToMake(
   if (job.packedAt) throw new Error(`${PACKED_NO_FIX}.`);
   if (!canFix(job)) {
     throw new Error(
-      `Video #${number} chưa sửa được lúc này: ${videoStateLine(job, script, { status: "started", reasons: [] })}.`,
+      `Video #${number} chưa sửa được lúc này: ${videoStateLine(job, script, { status: "started", reasons: [] }, await seriesPlaceOf(sessionId))}.`,
     );
   }
   const fixes = toChanges(changes, job, (await getWorkspace()).assets, script);
@@ -1497,6 +1520,7 @@ export const TOOLS = [
     readOnly: true,
     async run(_args, host) {
       const ordered = await board.orderedScripts(host.sessionId);
+      const placeId = await seriesPlaceOf(host.sessionId);
       const rows = await Promise.all(
         ordered.filter(stageable).map(async (script) => {
           const number = numberOf(ordered, script.id);
@@ -1504,7 +1528,7 @@ export const TOOLS = [
           const staging = await video.stagingOf(host.sessionId, script.id);
           const state =
             job && !stagedWithoutPlace(job)
-              ? videoStateLine(job, script, staging)
+              ? videoStateLine(job, script, staging, placeId)
               : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
           const spent = job ? spentUsd(job) : 0;
           return {

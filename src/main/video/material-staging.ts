@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Asset, Workspace } from "../../shared/ipc";
+import type { Workspace } from "../../shared/ipc";
 import {
   type ClipWanted,
   type MaterialItem,
@@ -14,18 +14,13 @@ import {
   withMaterialAvailability,
 } from "../../shared/material-offer";
 import { OUTPUT_RESOLUTION } from "../../shared/output-size";
+import { placeOfVideo } from "../../shared/series-place";
 import { onScreenCast, seatsFor } from "../../shared/shot-plan";
 import type { VideoJob } from "../../shared/video-job";
 import { listMaterial } from "../material";
 import { getWorkspace } from "../store";
 import type { DirectMaterial } from "./director";
 import { StagingStopped } from "./staging";
-
-const placeOf = (ws: Workspace, seriesId: string) =>
-  ws.series
-    .find((s) => s.id === seriesId)
-    ?.environmentIds.map((id) => ws.assets.find((a) => a.id === id))
-    .find((a): a is Asset => Boolean(a?.images.length));
 
 const reuseInSeries = (ws: Workspace, seriesId: string) =>
   reuseOn(ws.series.find((s) => s.id === seriesId));
@@ -68,7 +63,7 @@ export async function stagingMaterial(
   signal: AbortSignal,
 ): Promise<StagingMaterial> {
   const first = await getWorkspace();
-  const place = placeOf(first, job.seriesId);
+  const place = placeOfVideo(job, first.assets);
   if (!reuseInSeries(first, job.seriesId) || !job.useEnvironment || !place) {
     return { release: nothingToRelease };
   }

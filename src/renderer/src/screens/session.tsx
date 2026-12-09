@@ -18,7 +18,7 @@ import {
   useBoardView,
   usePreferredLayout,
 } from "@/lib/board";
-import { stagingOf, useHasPlace } from "@/lib/staging";
+import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
@@ -31,6 +31,7 @@ export function SessionLayout() {
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
   const downloads = useHasDownloads(sessionId);
+  const seriesPlace = useSeriesPlaceId(sessionId);
   const matches = useMatches();
   const onStep = (step: string) =>
     matches.some((m) => m.routeId === `/sessions/$sessionId/${step}`);
@@ -45,7 +46,7 @@ export function SessionLayout() {
   }, [empty, sessionId]);
   if (!session) return <NotFound />;
 
-  const steps = sessionSteps(session, board?.scripts ?? [], jobs?.jobs ?? null);
+  const steps = sessionSteps(session, board?.scripts ?? [], jobs?.jobs ?? null, seriesPlace);
   const tab =
     "flex items-center gap-1.5 whitespace-nowrap rounded-none px-2.5 py-2.5 text-muted-foreground hover:text-foreground [&.active]:text-foreground [&.active]:shadow-[inset_0_-2px_var(--foreground)]";
   const disabledTab = cn(tab, "cursor-default opacity-50 hover:text-muted-foreground");
@@ -162,7 +163,8 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const navigate = useNavigate();
   const [view] = useBoardView(sessionId);
   const preferredLayout = usePreferredLayout();
-  const placeReady = useHasPlace(sessionId);
+  const placeId = useSeriesPlaceId(sessionId);
+  const placeReady = placeId !== null;
   const { error, run } = useAction();
   if (!board) return null;
   const scripts = boardOrder(board.scripts);
@@ -171,7 +173,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const layout = boardLayout(view, scripts.length, preferredLayout);
   const staging = finishedScripts(board.scripts).map((s) => ({
     id: s.id,
-    ...stagingOf(jobs?.jobs.get(s.id), s),
+    ...stagingOf(jobs?.jobs.get(s.id), s, placeId),
   }));
   const toStage = staging.filter((s) => s.canStage).map((s) => s.id);
   const staged = staging.some((s) => s.status === "ready" || s.status === "staging");

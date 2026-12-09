@@ -110,8 +110,16 @@ export function recut(parts: string[], line: string): string[] | null {
 export interface RestageBasis {
   lines: ScriptLine[];
   productIds: string[];
+  placeId?: string;
   list: ShotList;
 }
+
+export const basisFits = (
+  basis: Pick<RestageBasis, "productIds" | "placeId">,
+  script: { productIds: string[] },
+  placeId: string | null,
+): boolean =>
+  basis.productIds.join("|") === script.productIds.join("|") && (basis.placeId ?? null) === placeId;
 
 export function listFitsPlan(list: ShotList, live: Pick<LivePlan, "keyframes" | "routes">) {
   const ids = (xs: { id: string }[]) =>

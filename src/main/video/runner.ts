@@ -129,10 +129,22 @@ import {
   unreadableResultMessage,
 } from "../../shared/request-deadline";
 import { reconcileJob, withSending } from "../../shared/request-reconcile";
-import { classifyScriptEdit, listFitsPlan, type RestageBasis } from "../../shared/restage";
+import {
+  basisFits,
+  classifyScriptEdit,
+  listFitsPlan,
+  type RestageBasis,
+} from "../../shared/restage";
 import { reworded, rewordedFrom } from "../../shared/reworded";
 import { seriesTargetSec } from "../../shared/series-guide";
-import { hasPlace, NO_PLACE, stagedWithoutPlace } from "../../shared/series-place";
+import {
+  hasPlace,
+  NO_PLACE,
+  placeOfVideo,
+  seriesPlaceId,
+  stagedWithoutPlace,
+  withPlaceOfOldVideo,
+} from "../../shared/series-place";
 import {
   mayReplayClip,
   mayTakeFromMaterial,
@@ -196,7 +208,6 @@ import {
   frameModelId,
   frameProducts,
   holdsSec,
-  inProduction,
   type JobAction,
   type JobFrame,
   type JobShot,
@@ -521,11 +532,6 @@ export async function makingVideosIn(sessionId: string): Promise<boolean> {
   return [...jobs].some(([key, job]) => job.sessionId === sessionId && atWork(key, job));
 }
 
-export async function seriesInProduction(seriesId: string): Promise<boolean> {
-  await ensureLoaded();
-  return [...jobs.values()].some((job) => job.seriesId === seriesId && inProduction(job));
-}
-
 export const makingVideosInSeries = (seriesId: string) =>
   [...jobs].some(([key, job]) => job.seriesId === seriesId && atWork(key, job));
 
@@ -649,6 +655,11 @@ async function loadAll(): Promise<void> {
   const ws = await getWorkspace();
   const open = await openFalRequests();
   const picked = (seriesId: string) => ws.series.find((s) => s.id === seriesId)?.models;
+  const seriesPlaceOf = (seriesId: string) =>
+    seriesPlaceId(
+      ws.series.find((s) => s.id === seriesId),
+      ws.assets,
+    );
   for (const session of ws.sessions) {
     const dir = join(mediaDir(session.seriesId, session.id), "videos");
     const names = await readdir(dir).catch(() => [] as string[]);
@@ -669,12 +680,13 @@ async function loadAll(): Promise<void> {
         );
         delete job.planning;
         delete job.planningSteps;
-        const found = reconcileJob(job, open);
+        const pinned = withPlaceOfOldVideo(job, seriesPlaceOf(job.seriesId));
+        const found = reconcileJob(pinned, open);
+        if (found.attached.length) {
+          console.log(`[video] ${name}: attached ${found.attached.join(", ")}`);
+        }
         if (found.job !== job) {
           job = found.job;
-          if (found.attached.length) {
-            console.log(`[video] ${name}: attached ${found.attached.join(", ")}`);
-          }
           await writeJsonAtomic(join(folder, JOB_FILE), job);
         }
         jobs.set(jobKey(job), job);
@@ -898,6 +910,7 @@ async function createJob(
   if (!script) throw new Error("Không tìm thấy kịch bản");
   const series = ws.series.find((s) => s.id === session.seriesId);
   const ownModels = carried.ownModels ?? jobs.get(keyOf(sessionId, scriptId))?.ownModels;
+  const placeId = seriesPlaceId(series, ws.assets);
   const job = newJob({
     sessionId,
     seriesId: session.seriesId,
@@ -908,7 +921,8 @@ async function createJob(
       spokenLines(script.lines),
       scriptTargetSec(script, seriesTargetSec(series ?? {})),
     ),
-    useEnvironment: hasPlace(series, ws.assets),
+    useEnvironment: placeId !== null,
+    placeId: placeId ?? undefined,
     models: ownOrSeriesModels(series?.models, ownModels),
     speechReadOnly: isSpeakerUnseen(series?.format),
     now: nowIso(),
@@ -951,17 +965,21 @@ async function boardNow(sessionId: string) {
   const series = ws.series.find((s) => s.id === session?.seriesId);
   const board = await getBoard(sessionId);
   const find = (id: string) => board.scripts.find((s) => s.id === id && !s.deletedAt);
-  return { ws, session, series, board, find };
+  return { ws, session, series, board, find, placeId: seriesPlaceId(series, ws.assets) };
 }
 
 const STAGING_BEHIND = "Dàn dựng chưa theo thay đổi mới";
 const NOT_STAGED = "Chưa dàn dựng";
 
-function assertStagedToMake(job: VideoJob | undefined, script: Script | undefined) {
+function assertStagedToMake(
+  job: VideoJob | undefined,
+  script: Script | undefined,
+  placeId: string | null,
+) {
   if (job?.dubbed) throw new Error(MADE_THE_OLD_WAY);
   if (job && !videoUntouched(job)) return;
   if (!stagedToMake(job) || !script) throw new Error(NOT_STAGED);
-  if (!readyToMake(job, script)) throw new Error(STAGING_BEHIND);
+  if (!readyToMake(job, script, placeId)) throw new Error(STAGING_BEHIND);
 }
 
 export async function start(sessionId: string, scriptId: string): Promise<null> {
@@ -974,9 +992,9 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
     await update(key, (job) => retryNetworkNow(job, Date.now()));
     return null;
   }
-  const { find, series } = await boardNow(sessionId);
+  const { find, series, placeId } = await boardNow(sessionId);
   const script = find(scriptId);
-  assertStagedToMake(current, script);
+  assertStagedToMake(current, script, placeId);
   if (current?.status !== "running" && current?.status !== "waiting") await assertRoomFor(1);
   const available = current ? await availabilityIn(current.seriesId) : (j: VideoJob) => j;
   const all = await assets();
@@ -986,7 +1004,7 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
     if (unread) throw new Error(unread);
   }
   await update(key, (job) =>
-    videoUntouched(job) && !(script && readyToMake(job, script))
+    videoUntouched(job) && !(script && readyToMake(job, script, placeId))
       ? job
       : resumeJob(
           spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
@@ -1088,13 +1106,14 @@ export async function carryToCopy(
   ownModels?: SeriesModels,
 ): Promise<void> {
   await ensureLoaded();
-  const { ws, series, find } = await boardNow(sessionId);
+  const { find, placeId } = await boardNow(sessionId);
   const copy = find(copyId);
   const source = jobs.get(keyOf(sessionId, sourceId));
   if (!copy) return;
-  const placed = hasPlace(series, ws.assets);
   const basis =
-    source?.plan && !source.planning && placed ? await restageBasis(source, copy) : undefined;
+    source?.plan && !source.planning && placeId !== null
+      ? await restageBasis(source, copy, placeId)
+      : undefined;
   const carried = copyCarries(source, copy.lines, basis, ownModels);
   if (!carried) return;
   await createJob(sessionId, copyId, true, "idle", carried.direction, freeToReplace, {
@@ -1153,7 +1172,7 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
   if (!scriptIds.length) return null;
   await ensureLoaded();
   await assertHasPlace(sessionId);
-  const { find } = await boardNow(sessionId);
+  const { find, placeId } = await boardNow(sessionId);
   for (const scriptId of new Set(scriptIds)) {
     const key = keyOf(sessionId, scriptId);
     const script = find(scriptId);
@@ -1163,14 +1182,21 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
       continue;
     }
     const job = jobs.get(key);
-    const status = stagingStatus(job, script);
+    const status = stagingStatus(job, script, placeId);
     if (!stageable(script) || status === "started" || status === "staging") continue;
     if (status === "ready" && !again) continue;
     preparing.add(key);
     try {
       await onLatest(
         () => jobs.get(key),
-        (seen) => jobForStaging(sessionId, script, seen, stagingStatus(seen, script) === "ready"),
+        (seen) =>
+          jobForStaging(
+            sessionId,
+            script,
+            seen,
+            stagingStatus(seen, script, placeId) === "ready",
+            placeId,
+          ),
       );
       await beginStaging(key);
     } catch (error) {
@@ -1188,6 +1214,7 @@ async function jobForStaging(
   script: Script,
   job: VideoJob | undefined,
   fromScratch: boolean,
+  placeId: string | null,
 ) {
   const direction = anchoredDirection(job?.direction, script.lines);
   const replaces = unchangedSince(job, freeToReplace);
@@ -1195,7 +1222,9 @@ async function jobForStaging(
     await createJob(sessionId, script.id, true, "idle", direction, replaces);
     return;
   }
-  const restageFrom = wishesChanged(job, direction) ? undefined : await restageBasis(job, script);
+  const restageFrom = wishesChanged(job, direction)
+    ? undefined
+    : await restageBasis(job, script, placeId);
   const wordsChanged = !sameSpokenLines(job.lines, script.lines);
   const rewordedBasis = wordsChanged
     ? rewordedFrom(job, direction)
@@ -1214,10 +1243,13 @@ export async function stagingOf(
 ): Promise<{ status: StagingStatus; reasons: OutdatedReason[] }> {
   await ensureLoaded();
   const job = jobs.get(keyOf(sessionId, scriptId));
-  const { find } = await boardNow(sessionId);
+  const { find, placeId } = await boardNow(sessionId);
   const script = find(scriptId);
   if (!script) return { status: job && !videoUntouched(job) ? "started" : "none", reasons: [] };
-  return { status: stagingStatus(job, script), reasons: outdatedReasons(job, script) };
+  return {
+    status: stagingStatus(job, script, placeId),
+    reasons: outdatedReasons(job, script, placeId),
+  };
 }
 
 export async function stopStaging(sessionId: string, scriptId: string): Promise<null> {
@@ -1379,15 +1411,19 @@ async function plannedBasis(job: VideoJob): Promise<RestageBasis | undefined> {
     ) as ShotList;
     const list: ShotList = { ...saved, shots: plan };
     if (!listFitsPlan(list, live.plan)) return undefined;
-    return { lines: job.lines, productIds, list };
+    return { lines: job.lines, productIds, ...(job.placeId ? { placeId: job.placeId } : {}), list };
   } catch {
     return undefined;
   }
 }
 
-async function restageBasis(job: VideoJob, script: Script): Promise<RestageBasis | undefined> {
+async function restageBasis(
+  job: VideoJob,
+  script: Script,
+  placeId: string | null,
+): Promise<RestageBasis | undefined> {
   const basis = job.plan ? await plannedBasis(job) : job.restageFrom;
-  if (!basis || basis.productIds.join("|") !== script.productIds.join("|")) return undefined;
+  if (!basis || !basisFits(basis, script, placeId)) return undefined;
   const edit = classifyScriptEdit(basis.lines, spokenLines(script.lines));
   if (edit.kind === "full") {
     console.log(`[video] script edit stages again in full (${edit.why})`);
@@ -1424,12 +1460,12 @@ export async function runAll(sessionId: string): Promise<null> {
   const ws = await getWorkspace();
   const session = ws.sessions.find((s) => s.id === sessionId);
   if (!session) throw new Error("Không tìm thấy phiên này");
-  const { board, series, find } = await boardNow(sessionId);
+  const { board, series, find, placeId } = await boardNow(sessionId);
   const available = await availabilityIn(session.seriesId);
   const all = await assets();
   const toMake = (scriptId: string, job: VideoJob | undefined) => {
     const script = find(scriptId);
-    return Boolean(job && script && readyToMake(job, script));
+    return Boolean(job && script && readyToMake(job, script, placeId));
   };
   const starting = committedIds(session, board.scripts).filter((scriptId) =>
     toMake(scriptId, jobs.get(keyOf(sessionId, scriptId))),
@@ -2193,10 +2229,7 @@ async function runSpeechTimeline(key: string, job: VideoJob) {
 
 async function frameInputs(job: VideoJob): Promise<FrameInputs | null> {
   const ws = await getWorkspace();
-  const series = ws.series.find((s) => s.id === job.seriesId);
-  const place = series?.environmentIds
-    .map((id) => ws.assets.find((a) => a.id === id))
-    .find((a): a is Asset => Boolean(a?.images.length));
+  const place = placeOfVideo(job, ws.assets);
   if (!place || !job.plan) return null;
   const wide = job.frames.find((f) => f.kind === "wide");
   const cast = new Map(ws.assets.filter((a) => a.kind === "character").map((a) => [a.id, a]));
@@ -2446,9 +2479,7 @@ function withoutMaterialClip(shot: JobShot): JobShot {
 async function liveFiles(job: VideoJob): Promise<LiveFiles> {
   const ws = await getWorkspace();
   const series = ws.series.find((s) => s.id === job.seriesId);
-  const place = series?.environmentIds
-    .map((id) => ws.assets.find((a) => a.id === id))
-    .find((a): a is Asset => Boolean(a?.images.length));
+  const place = placeOfVideo(job, ws.assets);
   const cast = onScreenCast(job.lines, series?.format)
     .map((id) => ws.assets.find((a) => a.id === id))
     .filter((a): a is Asset => Boolean(a));

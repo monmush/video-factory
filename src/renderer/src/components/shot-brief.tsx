@@ -20,7 +20,7 @@ import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { lineSavedNotice, removeScriptLine, showBoardNotice } from "@/lib/board-notice";
 import { withOccurrenceKeys } from "@/lib/occurrence-keys";
-import { stagingOf } from "@/lib/staging";
+import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
@@ -63,6 +63,7 @@ export function ShotBrief({
 }) {
   const jobs = useVideoJobs(sessionId);
   const { assets } = useWorkspace();
+  const placeId = useSeriesPlaceId(sessionId);
   const job = given !== undefined ? given : (jobs?.jobs.get(script.id) ?? null);
   const { error, run } = useAction();
   const [editing, setEditing] = useState<number | null>(null);
@@ -76,7 +77,7 @@ export function ShotBrief({
   if (script.status !== "ready") return null;
   const staging = script.staging?.trim();
   const errorLine = error && <p className="text-xs text-destructive-foreground">{error}</p>;
-  const { status, reasons } = stagingOf(job, script);
+  const { status, reasons } = stagingOf(job, script, placeId);
 
   if (job?.planning) {
     return (
