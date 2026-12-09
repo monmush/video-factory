@@ -7,6 +7,7 @@ import { mayPayUnderCeiling } from "./budget";
 import {
   committedUsd,
   continuedPastCeiling,
+  heardWithinCeiling,
   heldAtCeiling,
   mayStartSend,
   refusedAtCeiling,
@@ -189,6 +190,39 @@ describe("a video held at its ceiling", () => {
     const going = continuedPastCeiling(held, LATER);
     expect(going.status).toBe("waiting");
     expect(going.atCeiling).toBeUndefined();
+  });
+});
+
+describe("a speaking clip cut off at its end", () => {
+  const job = running(withVoices(plannedJob()));
+  const first = job.segments?.[0];
+  if (!first) throw new Error("no segment");
+  const sent = {
+    ...job,
+    segments: job.segments?.map((s) =>
+      s.id === first.id
+        ? { ...s, state: "rendering" as const, model: "wan-3", requestId: "r", resultUrl: "u" }
+        : s,
+    ),
+  };
+  const heard = { clip: "c.mp4", clipSec: 4, speech: { start: 0.2, end: 4 }, cutOff: true };
+  const segmentOf = (j: VideoJob) => j.segments?.find((s) => s.id === first.id);
+
+  it("is asked again longer when the longer clip fits under the ceiling", () => {
+    const roomy = { ...sent, ceilingUsd: 100 };
+    expect(segmentOf(heardWithinCeiling(roomy, first.id, "u", heard, []))?.state).not.toBe("done");
+  });
+
+  it("is kept when the longer clip would pass the ceiling, counting sends underway", () => {
+    const asked = heardWithinCeiling({ ...sent, ceilingUsd: 100 }, first.id, "u", heard, []);
+    const longer = stepPriceUsd(asked, { segment: first.id });
+    const tight = { ...sent, ceilingUsd: committedUsd(asked) + longer };
+    expect(segmentOf(heardWithinCeiling(tight, first.id, "u", heard, []))?.state).not.toBe("done");
+    const frame = { kind: "frame" as const, frame: "elsewhere" };
+    const underway = [{ action: frame, priceUsd: 0.01 }];
+    const kept = segmentOf(heardWithinCeiling(tight, first.id, "u", heard, underway));
+    expect(kept?.state).toBe("done");
+    expect(kept?.clip).toBe("c.mp4");
   });
 });
 

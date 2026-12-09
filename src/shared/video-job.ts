@@ -1008,12 +1008,14 @@ export function segmentHeard(
   id: string,
   resultUrl: string,
   heard: { clip: string; clipSec: number; speech: SpeechBounds; cutOff: boolean },
+  mayAskAgain = true,
 ): VideoJob {
   const sent = job.segments?.find((s) => s.id === id);
   if (sent?.state !== "rendering" || sent.resultUrl !== resultUrl || sent.swap) return job;
-  const next = cutOffAskedAgainLonger(sent, heard.cutOff)
-    ? segmentCutOff(sent, speechChoice(job, sent))
-    : keptOrSwapped(sent, segmentKept(sent, heard));
+  const next =
+    mayAskAgain && cutOffAskedAgainLonger(sent, heard.cutOff)
+      ? segmentCutOff(sent, speechChoice(job, sent))
+      : keptOrSwapped(sent, segmentKept(sent, heard));
   return { ...job, segments: job.segments?.map((s) => (s.id === id ? next : s)) };
 }
 

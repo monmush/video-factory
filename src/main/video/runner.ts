@@ -30,10 +30,11 @@ import { seriesPickedModels, startingCeilingUsd } from "../../shared/cost/budget
 import { overBudgetRefusal, waitsForBudgetChoice } from "../../shared/cost/budget-batch";
 import {
   continuedPastCeiling,
+  heardWithinCeiling,
   heldAtCeiling,
   mayStartSend,
   raisedForWorkByHand,
-  redoFitsCeiling,
+  redoFits,
   refusedAtCeiling,
   type SendUnderway,
   sendPriceUsd,
@@ -55,7 +56,6 @@ import {
   costToFinishUsd,
   frameUsd,
   shotEstimateUsd,
-  shotToMakeUsd,
   soundAskUsd,
   stagedToMake,
   withFirstPass,
@@ -198,14 +198,7 @@ import type { ShotList } from "../../shared/shot-list";
 import { heldSpans, holdInserts, lineOffsets, onScreenCast } from "../../shared/shot-plan";
 import { type JobSound, placeLayers, soundToSend } from "../../shared/sound";
 import type { JobSegment } from "../../shared/speech";
-import {
-  cutOffAskedAgainLonger,
-  dialogueCuts,
-  isRead,
-  speechCutOff,
-  speechTimeline,
-  wantedSec,
-} from "../../shared/speech";
+import { dialogueCuts, isRead, speechCutOff, speechTimeline, wantedSec } from "../../shared/speech";
 import { readerModel, readerOf } from "../../shared/speech-reading";
 import {
   freeSettle,
@@ -3382,8 +3375,9 @@ async function clipRejected(
 ): Promise<boolean> {
   const frame = frameFor(job, shot);
   if (!frame?.file) return false;
+  const step = { shot: shot.index };
   const current = jobs.get(key) ?? job;
-  if (!redoFitsCeiling(current, shotToMakeUsd(current, shot))) return false;
+  if (!redoFits(rejectClip(current, shot.index, url), step, underwayOf(key))) return false;
   const dir = jobDir(job);
   const added = await clipAddedLettering({
     clipPath: join(dir, clip),
@@ -3392,10 +3386,16 @@ async function clipRejected(
     sessionId: job.sessionId,
   });
   if (!added) return false;
+  let setAsideNow = false;
+  const next = await update(key, (j) => {
+    const redone = rejectClip(j, shot.index, url);
+    setAsideNow = redone !== j && redoFits(redone, step, underwayOf(key));
+    return setAsideNow ? redone : j;
+  });
+  if (!setAsideNow) return false;
   const number = String(shot.index + 1).padStart(2, "0");
   const setAside = revFile(job, `shot-${number}-rejected-${(shot.rejectedClips ?? 0) + 1}`, "mp4");
   await rename(join(dir, clip), join(dir, setAside));
-  const next = await update(key, (j) => rejectClip(j, shot.index, url));
   const now = next?.shots[shot.index];
   console.log(
     `[video] shot ${shot.index + 1}: clip set aside as ${setAside} (${added}); now ${now?.state}, redos ${now?.autoRedos ?? 0} for the shot, ${next?.autoRedos ?? 0} for the video`,
@@ -3722,8 +3722,9 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     await keptResultFailed(key, { segment: id }, segment.requestId, error);
     return;
   }
+  const step = { segment: id };
   const current = jobs.get(key) ?? job;
-  const added = redoFitsCeiling(current, segmentEstimateUsd(current, segment) ?? 0)
+  const added = redoFits(rejectSegmentClip(current, id, url), step, underwayOf(key))
     ? await clipAddedLettering({
         clipPath: join(dir, clip),
         stillPath: join(dir, frame.file),
@@ -3731,10 +3732,17 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
         sessionId: job.sessionId,
       })
     : null;
-  if (added) {
+  let setAsideNow = false;
+  const next = added
+    ? await update(key, (j) => {
+        const redone = rejectSegmentClip(j, id, url);
+        setAsideNow = redone !== j && redoFits(redone, step, underwayOf(key));
+        return setAsideNow ? redone : j;
+      })
+    : null;
+  if (setAsideNow) {
     const setAside = revFile(job, `speech-${id}-rejected-${attempt}`, "mp4");
     await rename(join(dir, clip), join(dir, setAside));
-    const next = await update(key, (j) => rejectSegmentClip(j, id, url));
     const now = next?.segments?.find((s) => s.id === id);
     console.log(
       `[video] speech ${id}: clip set aside as ${setAside} (${added}); now ${now?.state}`,
@@ -3753,15 +3761,22 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     return;
   }
   const cutOff = speechCutOff(speech, clipSec);
-  if (cutOffAskedAgainLonger(segment, cutOff)) {
+  const saved = await update(key, (j) => {
+    const heard = heardWithinCeiling(
+      j,
+      id,
+      url,
+      { clip, clipSec, speech, cutOff },
+      underwayOf(key),
+    );
+    return jobPhase(heard) === "voice" ? { ...heard, phaseStartedAt: nowIso() } : heard;
+  });
+  const askedAgain = saved?.segments?.find((s) => s.id === id)?.cutOffs !== segment.cutOffs;
+  if (askedAgain) {
     const setAside = revFile(job, `speech-${id}-cut-${attempt}`, "mp4");
     await rename(join(dir, clip), join(dir, setAside));
     console.log(`[video] speech ${id}: speech runs to the end, asked again longer`);
   }
-  await update(key, (j) => {
-    const heard = segmentHeard(j, id, url, { clip, clipSec, speech, cutOff });
-    return jobPhase(heard) === "voice" ? { ...heard, phaseStartedAt: nowIso() } : heard;
-  });
 }
 
 const SAMPLE_TOO_SHORT_TO_SWAP = "Mẫu giọng ngắn quá để thay giọng";

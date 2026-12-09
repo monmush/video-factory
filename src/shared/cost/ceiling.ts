@@ -1,7 +1,14 @@
 import { segmentEstimateUsd } from "../model-requests";
 import { sentRequests, stepKey } from "../paid-work";
 import { reservedUsd, sendingOf } from "../request-reconcile";
-import { type JobAction, type JobStep, resumeJob, stopJob, type VideoJob } from "../video-job";
+import {
+  type JobAction,
+  type JobStep,
+  resumeJob,
+  segmentHeard,
+  stopJob,
+  type VideoJob,
+} from "../video-job";
 import { sendsRequest } from "../video-queue";
 import { mayPayUnderCeiling } from "./budget";
 import { spentUsd } from "./charges";
@@ -167,9 +174,30 @@ export function refusedAtCeiling(job: VideoJob, step: JobStep): VideoJob {
   };
 }
 
-export const redoFitsCeiling = (job: VideoJob, redoUsd: number, underway = 0) =>
-  job.ceilingUsd === undefined ||
-  mayPayUnderCeiling(committedUsd(job) + underway, redoUsd, job.ceilingUsd);
+export function redoFits(
+  redone: VideoJob,
+  step: JobStep,
+  underway: readonly SendUnderway[],
+): boolean {
+  if (redone.ceilingUsd === undefined) return true;
+  return mayPayUnderCeiling(
+    committedUsd(redone) + underwayUsd(redone, underway),
+    stepPriceUsd(redone, step),
+    redone.ceilingUsd,
+  );
+}
+
+export function heardWithinCeiling(
+  job: VideoJob,
+  id: string,
+  resultUrl: string,
+  heard: Parameters<typeof segmentHeard>[3],
+  underway: readonly SendUnderway[],
+): VideoJob {
+  const next = segmentHeard(job, id, resultUrl, heard);
+  if (!heard.cutOff || redoFits(next, { segment: id }, underway)) return next;
+  return segmentHeard(job, id, resultUrl, heard, false);
+}
 
 export function shortfallUsd(job: VideoJob): number {
   if (job.ceilingUsd === undefined) return 0;
