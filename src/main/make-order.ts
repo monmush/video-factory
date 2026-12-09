@@ -1,21 +1,26 @@
 import { boardOrder } from "../shared/board";
 import { type OrderPrice, orderPrice } from "../shared/cost/before-staging";
-import { costToFinishUsd } from "../shared/cost/estimate";
+import { costToFinishUsd, unknownPriceSteps } from "../shared/cost/estimate";
 import { videoUntouched } from "../shared/edit-in-place";
 import type { OrderQuote, Script, Session } from "../shared/ipc";
 import {
   type LeftOut,
   nextInOrder,
   type OrderScript,
+  type OrderStart,
   orderOpen,
+  outsideOpenOrder,
   type Reserved,
   recorded,
+  stoppedByHand,
   stoppedOrder,
+  toStageAgain,
   unsettledIds,
   unusedUsd,
   type VideoOrder,
 } from "../shared/make-order";
 import { resolvedModels } from "../shared/models";
+import { makingVideo } from "../shared/paid-work";
 import { committedIds, finishedScripts, readyCheck, type ScriptCheck } from "../shared/ready-check";
 import { seriesTargetSec } from "../shared/series-guide";
 import { stageable, stagingStatus } from "../shared/staging-status";
@@ -38,6 +43,7 @@ export interface OrderPlan {
   ordered: Script[];
   toMake: Script[];
   blocked: ScriptCheck[];
+  unpriced: Script[];
   price: OrderPrice;
 }
 
@@ -60,17 +66,24 @@ export async function planOrder(
     ws.assets,
     { placeIds: series?.environmentIds ?? [], seriesTargetSec: targetSec, format: series?.format },
   );
-  const toMake = check.toMake.map((c) => c.script);
+  const makeable = check.toMake.map((c) => c.script);
   const follow = (job: VideoJob) => followSeriesModels(job, series?.models);
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
   const price = orderPrice({
-    scripts: toMake,
+    scripts: makeable,
     jobOf: (id) => jobs.get(id),
     models: resolvedModels(series?.models),
     seriesTargetSec: targetSec,
     seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
   });
-  return { session, ordered: boardOrder(scripts), toMake, blocked: check.blocked, price };
+  return {
+    session,
+    ordered: boardOrder(scripts),
+    toMake: makeable.filter((s) => !price.unpriced.includes(s.id)),
+    blocked: check.blocked,
+    unpriced: makeable.filter((s) => price.unpriced.includes(s.id)),
+    price,
+  };
 }
 
 export async function orderQuote(sessionId: string, scriptIds: string[]): Promise<OrderQuote> {
@@ -114,9 +127,17 @@ async function openOrderOf(sessionId: string): Promise<VideoOrder | undefined> {
   return orderOpen(session?.order) ? session.order : undefined;
 }
 
-function askToStage(sessionId: string, order: VideoOrder, scriptIds: string[]) {
+export async function assertNoOpenOrder(sessionId: string): Promise<void> {
+  if (await openOrderOf(sessionId)) throw new Error(ORDER_OPEN);
+}
+
+async function askToStage(sessionId: string, order: VideoOrder, scriptIds: string[]) {
   const ask = () => video.askToStage(sessionId, scriptIds);
-  return order.outside ? asOutsideWork(ask) : asOwnerWork(ask);
+  try {
+    await (order.outside ? asOutsideWork(ask) : asOwnerWork(ask));
+  } catch (error) {
+    console.warn("[order] could not ask for staging:", (error as Error).message);
+  }
 }
 
 export interface OrderedFrom {
@@ -132,7 +153,7 @@ export function orderVideos(
   from: OrderedFrom = {},
 ): Promise<OrderPlan> {
   return oneAtATimeIn(sessionId, async () => {
-    if (await openOrderOf(sessionId)) throw new Error(ORDER_OPEN);
+    await assertNoOpenOrder(sessionId);
     await video.assertHasPlace(sessionId);
     const plan = await planOrder(sessionId, scriptIds);
     if (!plan.toMake.length) throw new Error(NOTHING_TO_MAKE);
@@ -164,6 +185,7 @@ export function orderVideos(
 }
 
 function stateOf(
+  sessionId: string,
   scripts: readonly Script[],
   jobs: ReadonlyMap<string, VideoJob>,
 ): (scriptId: string) => OrderScript {
@@ -174,63 +196,99 @@ function stateOf(
     if (job && !videoUntouched(job)) return { kind: "started", usd: job.firstPass?.usd ?? 0 };
     const status = stagingStatus(job, script);
     if (status === "failed") return { kind: "failed" };
-    if (status === "ready" && job) return { kind: "staged", usd: costToFinishUsd(job) ?? 0 };
-    return { kind: "waiting" };
+    if (status === "ready" && job) {
+      return unknownPriceSteps(job) > 0
+        ? { kind: "unpriced" }
+        : { kind: "staged", usd: costToFinishUsd(job) ?? 0 };
+    }
+    return status === "staging" || video.stagingInFlight(sessionId, scriptId)
+      ? { kind: "staging" }
+      : { kind: "unstaged" };
   };
 }
 
-async function jobsNow(sessionId: string, seriesId: string): Promise<Map<string, VideoJob>> {
-  const models = (await getWorkspace()).series.find((s) => s.id === seriesId)?.models;
-  return new Map(
+async function statesNow(sessionId: string) {
+  const { ws, session } = await board.findSession(sessionId);
+  const models = ws.series.find((s) => s.id === session.seriesId)?.models;
+  const { scripts } = await board.getBoard(sessionId);
+  const jobs = new Map(
     (await video.jobsFor(sessionId)).map((j) => [j.scriptId, followSeriesModels(j, models)]),
   );
+  return stateOf(sessionId, scripts, jobs);
 }
 
-async function startInOrder(sessionId: string, scriptIds: string[]): Promise<Set<string>> {
+async function startInOrder(sessionId: string, scriptIds: string[]): Promise<Map<string, number>> {
   try {
     await video.runAll(sessionId, scriptIds);
   } catch (error) {
     console.warn("[order] some videos did not start:", (error as Error).message);
   }
-  const begun = new Set<string>();
+  const begun = new Map<string, number>();
   for (const id of scriptIds) {
     const job = await video.jobFor(sessionId, id);
-    if (job && !videoUntouched(job)) begun.add(id);
+    if (job && !videoUntouched(job)) begun.set(id, job.firstPass?.usd ?? 0);
   }
   return begun;
+}
+
+async function saveStep(sessionId: string, order: VideoOrder, next: VideoOrder) {
+  const saved = await changeOrder(sessionId, (current) =>
+    current?.at === order.at && !current.endedAt ? next : current,
+  );
+  noteOrder(sessionId, saved);
+  if (saved !== next || !next.endedAt) return;
+  giveBack(next);
+  await dropEndedOrder(sessionId);
 }
 
 async function advance(sessionId: string): Promise<void> {
   const order = await openOrderOf(sessionId);
   if (!order) return;
-  const { session } = await board.findSession(sessionId);
-  const { scripts } = await board.getBoard(sessionId);
-  const step = nextInOrder(order, stateOf(scripts, await jobsNow(sessionId, session.seriesId)));
+  let states = await statesNow(sessionId);
+  const again = toStageAgain(order, states);
+  if (again.length) {
+    await askToStage(sessionId, order, again);
+    states = await statesNow(sessionId);
+  }
+  const step = nextInOrder(order, states);
   if (!step.start.length && !step.seen.length && !step.leftOut.length) return;
   const begun = await startInOrder(
     sessionId,
     step.start.map((s) => s.scriptId),
   );
+  const started: OrderStart[] = step.start.flatMap((s) => {
+    const usd = begun.get(s.scriptId);
+    return usd === undefined ? [] : [{ scriptId: s.scriptId, usd }];
+  });
   const refused: LeftOut[] = step.start
     .filter((s) => !begun.has(s.scriptId))
     .map((s) => ({ scriptId: s.scriptId, why: "refused" }));
-  const next = recorded(
+  await saveStep(
+    sessionId,
     order,
-    [...step.seen, ...step.start.filter((s) => begun.has(s.scriptId))],
-    [...step.leftOut, ...refused],
-    nowIso(),
+    recorded(order, [...step.seen, ...started], [...step.leftOut, ...refused], nowIso()),
   );
-  const saved = await changeOrder(sessionId, (current) =>
-    current?.at === order.at && !current.endedAt ? next : current,
-  );
-  noteOrder(sessionId, saved);
-  if (saved === next && next.endedAt) giveBack(next);
 }
 
 export function advanceOrder(sessionId: string): Promise<void> {
   return oneAtATimeIn(sessionId, () => asOwnerWork(() => advance(sessionId))).catch((error) =>
     console.error("[order] could not go on with the order", error),
   );
+}
+
+export function stagingStoppedByHand(sessionId: string, scriptId: string): Promise<void> {
+  return oneAtATimeIn(sessionId, async () => {
+    const order = await openOrderOf(sessionId);
+    if (!order) return;
+    const next = stoppedByHand(order, scriptId, nowIso());
+    if (next !== order) await saveStep(sessionId, order, next);
+  });
+}
+
+export async function makeAllOutsideOrder(sessionId: string): Promise<null> {
+  const { session } = await board.findSession(sessionId);
+  const { scripts } = await board.getBoard(sessionId);
+  return video.runAll(sessionId, outsideOpenOrder(committedIds(session, scripts), session.order));
 }
 
 export function stopOrder(sessionId: string): Promise<void> {
@@ -245,31 +303,30 @@ export function stopOrder(sessionId: string): Promise<void> {
   });
 }
 
-async function stagingLost(sessionId: string, scriptIds: string[]): Promise<string[]> {
-  const lost: string[] = [];
-  for (const id of scriptIds) {
-    const { status } = await video.stagingOf(sessionId, id);
-    if (status === "none" || status === "outdated") lost.push(id);
-  }
-  return lost;
+async function dropEndedOrder(sessionId: string): Promise<void> {
+  const session = (await getWorkspace()).sessions.find((s) => s.id === sessionId);
+  const order = session?.order;
+  if (!order?.endedAt) return;
+  const jobs = await video.jobsFor(sessionId);
+  if (jobs.some((j) => order.scriptIds.includes(j.scriptId) && makingVideo(j))) return;
+  await changeOrder(sessionId, (current) => (current?.at === order.at ? undefined : current));
 }
 
-async function resume(session: Session & { order: VideoOrder }) {
-  noteOrder(session.id, session.order);
-  try {
-    const lost = await stagingLost(session.id, unsettledIds(session.order));
-    await askToStage(session.id, session.order, lost);
-  } catch (error) {
-    console.warn("[order] could not stage again:", (error as Error).message);
-  }
-  await advanceOrder(session.id);
+function dropWhenSettled(sessionId: string) {
+  void oneAtATimeIn(sessionId, () => dropEndedOrder(sessionId)).catch((error) =>
+    console.error("[order] could not put away an ended order", error),
+  );
 }
 
 export async function startOrders(): Promise<void> {
   video.onStagingSettled((sessionId) => void advanceOrder(sessionId));
-  const open = (await getWorkspace()).sessions.filter((s): s is Session & { order: VideoOrder } =>
-    orderOpen(s.order),
-  );
+  video.onBatchSettled(dropWhenSettled);
+  const sessions = (await getWorkspace()).sessions;
+  for (const session of sessions.filter((s) => s.order?.endedAt)) dropWhenSettled(session.id);
+  const open = sessions.filter((s) => orderOpen(s.order));
   if (open.length) console.log(`[order] going on with ${open.length} open order(s)`);
-  for (const session of open) await resume(session);
+  for (const session of open) {
+    noteOrder(session.id, session.order);
+    await advanceOrder(session.id);
+  }
 }

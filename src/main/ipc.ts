@@ -51,7 +51,13 @@ import { describeAsset } from "./describe";
 import { devFeatures } from "./dev";
 import { actionEvent, QUIET_CHANNELS, sessionWorkedOn } from "./ipc-activity";
 import { editLine, removeLine } from "./line-edit";
-import { orderQuote, orderVideos, stopOrder } from "./make-order";
+import {
+  makeAllOutsideOrder,
+  orderQuote,
+  orderVideos,
+  stagingStoppedByHand,
+  stopOrder,
+} from "./make-order";
 import {
   addMaterialToCharacter,
   listMaterial,
@@ -504,7 +510,10 @@ export function registerIpc() {
       again === true,
     ),
   );
-  handle("video:stage-stop", ({ sessionId, scriptId }) => video.stopStaging(sessionId, scriptId));
+  handle("video:stage-stop", async ({ sessionId, scriptId }) => {
+    await stagingStoppedByHand(sessionId, scriptId);
+    return video.stopStaging(sessionId, scriptId);
+  });
   handle("video:direct", ({ sessionId, scriptId, words, want, at }) =>
     video.direct(sessionId, scriptId, {
       ...(words ? { words } : {}),
@@ -514,7 +523,7 @@ export function registerIpc() {
   );
   handle("video:make-all", async ({ sessionId, scriptIds }) => {
     if (scriptIds.length) await commitToVideos(sessionId, scriptIds);
-    return video.runAll(sessionId);
+    return makeAllOutsideOrder(sessionId);
   });
   handle("video:stop", ({ sessionId, scriptId }) => video.stop(sessionId, scriptId));
   handle("video:order-price", ({ sessionId, scriptIds }) =>

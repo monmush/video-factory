@@ -68,7 +68,13 @@ import { quotedReservation } from "../agent/outside-work";
 import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
 import { commitToVideos } from "../commit-videos";
-import { type OrderPlan, orderVideos, planOrder, stopOrder } from "../make-order";
+import {
+  assertNoOpenOrder,
+  type OrderPlan,
+  orderVideos,
+  planOrder,
+  stopOrder,
+} from "../make-order";
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
 import * as writer from "../script-writer";
@@ -738,6 +744,7 @@ function videoStateLine(
 
 const LEFT_OUT_TEXT: Record<LeftOutWhy, string> = {
   "staging-failed": "dàn dựng bị lỗi",
+  "unknown-price": "có bước chưa biết giá, chờ người dùng giữ nút ở bước Video",
   "over-maximum": "giá thật vượt mức tối đa, chờ người dùng giữ nút ở bước Video",
   refused: "chưa tạo được",
   gone: "kịch bản đã xóa",
@@ -764,7 +771,10 @@ async function scriptsForOrder(sessionId: string, numbers: number[] | undefined)
     (c) =>
       `#${number(c.script.id)}: ${c.blockers.map((b) => blockerText(b, ws.assets)).join(", ")}`,
   );
-  return { plan, number, skipped: [...blocked, ...notOpen] };
+  const unpriced = plan.unpriced.map(
+    (s) => `#${number(s.id)}: có bước chưa biết giá; gửi làm video rồi tạo bằng make_videos`,
+  );
+  return { plan, number, skipped: [...blocked, ...unpriced, ...notOpen] };
 }
 
 const orderPlanOf = (plan: OrderPlan) => ({
@@ -1686,6 +1696,7 @@ export const TOOLS = [
     needsOwnAi: true,
     reach: "outside",
     async price({ numbers }, host) {
+      await assertNoOpenOrder(host.sessionId);
       const { plan, number, skipped } = await scriptsForOrder(host.sessionId, numbers);
       if (!plan.toMake.length) {
         throw new Error(

@@ -29,6 +29,10 @@ export class StagingWaits {
     this.waiting.set(key, joinAsks(this.waiting.get(key), ask));
   }
 
+  has(key: string): boolean {
+    return this.waiting.has(key);
+  }
+
   take(key: string): StagingAsk | null {
     const ask = this.waiting.get(key) ?? null;
     this.waiting.delete(key);

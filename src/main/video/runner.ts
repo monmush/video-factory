@@ -473,9 +473,19 @@ function noticeMaking() {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send("video:making", counts);
 }
 
+const batchSettledListeners = new Set<(sessionId: string) => void>();
+
+export function onBatchSettled(listener: (sessionId: string) => void): () => void {
+  batchSettledListeners.add(listener);
+  return () => batchSettledListeners.delete(listener);
+}
+
 function tellSettledBatches() {
   const watched = watchBatches(batchesSeen, [...jobs.values()], ordered);
   batchesSeen = watched.seen;
+  for (const { sessionId } of watched.settled) {
+    for (const listener of batchSettledListeners) listener(sessionId);
+  }
   for (const outcome of watched.settled.filter(worthTelling)) void tell(outcome);
 }
 
@@ -1224,6 +1234,16 @@ function stageWhatWaited(key: string, sessionId: string, scriptId: string) {
 
 export const isStaging = () => stagings.size > 0;
 const preparing = new Set<string>();
+
+export function stagingInFlight(sessionId: string, scriptId: string): boolean {
+  const key = keyOf(sessionId, scriptId);
+  return (
+    stagings.has(key) ||
+    preparing.has(key) ||
+    stagingWaits.has(key) ||
+    Boolean(stagingHolds.get(sessionId)?.asked.has(scriptId))
+  );
+}
 
 async function beginStaging(key: string): Promise<void> {
   const job = jobs.get(key);
