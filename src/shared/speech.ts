@@ -1,6 +1,7 @@
 import { splitTrailingCue } from "./cues";
 import { type Mishap, SPEECH_CUT_OFF, withMishaps } from "./mishaps";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
+import type { CancelAsked } from "./request-deadline";
 import { type Alignment, estimatePartSec, type LineChars } from "./shot-plan";
 import type { JobShot } from "./video-job";
 import { longerSpeechSec, SPEECH_MARGIN_SEC, videoModel } from "./video-models";
@@ -37,6 +38,7 @@ export interface JobSegment extends SpeechSegment {
   requestId?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;

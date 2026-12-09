@@ -352,6 +352,6 @@ export async function falCancel(endpoint: string, requestId: string): Promise<Ca
   } catch (error) {
     console.warn("[fal] cancel:", (error as Error).message);
   }
-  await recordFailed({ provider: "fal", requestId });
+  if (outcome === "removed") await recordFailed({ provider: "fal", requestId });
   return outcome;
 }

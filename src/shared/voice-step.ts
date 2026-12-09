@@ -1,3 +1,4 @@
+import type { CancelAsked } from "./request-deadline";
 import type { VoiceTraits } from "./voices";
 
 export interface JobVoice {
@@ -13,6 +14,7 @@ export interface JobVoice {
   requestId?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;

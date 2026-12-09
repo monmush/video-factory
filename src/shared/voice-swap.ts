@@ -1,4 +1,5 @@
 import { type MishapKind, withMishaps } from "./mishaps";
+import type { CancelAsked } from "./request-deadline";
 import {
   isRead,
   type JobSegment,
@@ -33,6 +34,7 @@ export interface VoiceSwap {
   requestId?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   sampleSec?: number;
   costUsd?: number | null;

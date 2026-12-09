@@ -36,6 +36,7 @@ import {
 } from "./models";
 import { isNetworkError, MAX_BUSY_ANSWERS, providerBusy, retryDelayMs } from "./net-error";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
+import type { CancelAsked } from "./request-deadline";
 import type { RestageBasis } from "./restage";
 import type { Reworded, RewordedFrom } from "./reworded";
 import { type Framing, type ShotKind, type ShotPlan, shotTimes, withHolds } from "./shot-plan";
@@ -153,6 +154,7 @@ export interface JobShot {
   requestId?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   clip?: string;
   clipSec?: number;
   resultUrl?: string;
@@ -200,6 +202,7 @@ export interface JobFrame {
   requestId?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;
@@ -1626,6 +1629,28 @@ export function requestWithdrawn(job: VideoJob, step: JobStep, requestId: string
       s.index === step.shot && stillAwaits(s, requestId) ? { ...s, ...notSent, state } : s,
     ),
   };
+}
+
+export function withCancelAsked(job: VideoJob, step: JobStep, cancelAsked: CancelAsked): VideoJob {
+  const asked = <T extends { requestId?: string }>(item: T): T =>
+    item.requestId === cancelAsked.requestId ? { ...item, cancelAsked } : item;
+  if ("voice" in step) return withVoice(job, step.voice, asked);
+  if ("swap" in step) {
+    return withSwapOf(job, step.swap, (s) => ({ ...s, swap: asked(s.swap) }));
+  }
+  if ("segment" in step) {
+    return {
+      ...job,
+      segments: job.segments?.map((s) => (s.id === step.segment ? asked(s) : s)),
+    };
+  }
+  if ("sound" in step) {
+    return { ...job, sounds: job.sounds?.map((s) => (s.id === step.sound ? asked(s) : s)) };
+  }
+  if ("frame" in step) {
+    return { ...job, frames: job.frames.map((f) => (f.id === step.frame ? asked(f) : f)) };
+  }
+  return { ...job, shots: job.shots.map((s) => (s.index === step.shot ? asked(s) : s)) };
 }
 
 export function stepThrew(job: VideoJob, step: JobStep, error: unknown, nowMs: number): VideoJob {

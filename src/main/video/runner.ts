@@ -123,8 +123,12 @@ import {
   subtitlesWanted,
 } from "../../shared/recut";
 import {
+  type CancelAsked,
+  cancelAskedFor,
   downloadFailedMessage,
-  gaveNoAnswerInTime,
+  type PollAnswer,
+  pastDeadline,
+  type RequestKind,
   resultLinkGone,
   timedOutMessage,
   unreadableResultMessage,
@@ -256,6 +260,7 @@ import {
   type VideoJob,
   waitingForNetwork,
   wentOffline,
+  withCancelAsked,
   withDialogue,
   withOwnModel,
   withSpeech,
@@ -300,7 +305,7 @@ import { asOutsideWork, asOwnerWork, isOutsideWork } from "../agent/outside-work
 import { followVideoWords, getBoard, onBoardChanged } from "../board";
 import { assertRoomFor } from "../disk-space";
 import { type Canceller, falCancel, falCancelUnlessStarted, UncertainSubmission } from "../fal";
-import { type CancelOutcome, finishedBeforeTheCancel, mayStillBeBilled } from "../fal-queue";
+import { type CancelOutcome, mayStillBeBilled } from "../fal-queue";
 import {
   dropUnkeptMaterial,
   fileVideosMade,
@@ -2724,6 +2729,32 @@ async function fixtureStill(job: VideoJob, frame: JobFrame): Promise<string | un
   return inputs && image ? join(assetDir(inputs.place.id), image.file) : undefined;
 }
 
+async function afterTheDeadline(
+  key: string,
+  step: JobStep,
+  kind: RequestKind,
+  item: { requestId?: string; submittedAt?: string; cancelAsked?: CancelAsked },
+  answer: PollAnswer,
+  cancel: () => Promise<CancelOutcome>,
+): Promise<"watching" | Exclude<CancelOutcome, "completed"> | null> {
+  const asked = cancelAskedFor(item);
+  const late = pastDeadline(kind, item.submittedAt, asked?.at, Date.now(), answer);
+  if (!late || !item.requestId) return null;
+  if (late === "give-up") return asked?.unconfirmed ? "unknown" : "may-complete";
+  if (late === "wait" && !asked?.unconfirmed) return "watching";
+  const outcome = await cancel();
+  if (outcome === "removed") return "removed";
+  if (outcome === "completed") return "watching";
+  const cancelAsked: CancelAsked = {
+    requestId: item.requestId,
+    at: asked?.at ?? nowIso(),
+    ...(outcome === "unknown" ? { unconfirmed: true as const } : {}),
+  };
+  if (!asked) console.warn(`[video] ${stepKey(step)}: cancel not confirmed (${outcome}), watching`);
+  await update(key, (j) => withCancelAsked(j, step, cancelAsked));
+  return "watching";
+}
+
 async function runPollFrame(key: string, job: VideoJob, frameId: string) {
   const frame = job.frames.find((f) => f.id === frameId);
   if (!frame?.requestId) return;
@@ -2737,9 +2768,16 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
       return;
     }
     await online(key);
-    if (gaveNoAnswerInTime("still", frame.submittedAt, Date.now(), result.state)) {
-      const outcome = await cancelFrame(job, frame);
-      if (finishedBeforeTheCancel(outcome)) return;
+    const outcome = await afterTheDeadline(
+      key,
+      { frame: frameId },
+      "still",
+      frame,
+      result.state,
+      () => cancelFrame(job, frame),
+    );
+    if (outcome === "watching") return;
+    if (outcome) {
       await update(key, (j) =>
         chargedIfStillBilled(
           outcome,
@@ -2943,9 +2981,11 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
       return;
     }
     await online(key);
-    if (gaveNoAnswerInTime("clip", shot.submittedAt, Date.now(), result.state)) {
-      const outcome = await cancelShot(job, shot);
-      if (finishedBeforeTheCancel(outcome)) return;
+    const outcome = await afterTheDeadline(key, { shot: index }, "clip", shot, result.state, () =>
+      cancelShot(job, shot),
+    );
+    if (outcome === "watching") return;
+    if (outcome) {
       await update(key, (j) =>
         stepReportedFailure(
           chargedIfStillBilled(
@@ -3253,9 +3293,16 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
       return;
     }
     await online(key);
-    if (gaveNoAnswerInTime("clip", segment.submittedAt, Date.now(), result.state)) {
-      const outcome = await cancelSegment(segment);
-      if (finishedBeforeTheCancel(outcome)) return;
+    const outcome = await afterTheDeadline(
+      key,
+      { segment: id },
+      "clip",
+      segment,
+      result.state,
+      () => cancelSegment(segment),
+    );
+    if (outcome === "watching") return;
+    if (outcome) {
       await update(key, (j) =>
         endedPastTheDeadline(
           outcome,
@@ -3421,9 +3468,11 @@ async function runPollSwap(key: string, job: VideoJob, id: string) {
       return;
     }
     await online(key);
-    if (gaveNoAnswerInTime("clip", swap.submittedAt, Date.now(), result.state)) {
-      const outcome = await cancelSwap(segment);
-      if (finishedBeforeTheCancel(outcome)) return;
+    const outcome = await afterTheDeadline(key, { swap: id }, "clip", swap, result.state, () =>
+      cancelSwap(segment),
+    );
+    if (outcome === "watching") return;
+    if (outcome) {
       await update(key, (j) =>
         endedPastTheDeadline(
           outcome,
@@ -3598,9 +3647,11 @@ async function runPollVoice(key: string, job: VideoJob, id: string) {
       return;
     }
     await online(key);
-    if (gaveNoAnswerInTime("voice", voice.submittedAt, Date.now(), result.state)) {
-      const outcome = await cancelVoice(voice);
-      if (finishedBeforeTheCancel(outcome)) return;
+    const outcome = await afterTheDeadline(key, { voice: id }, "voice", voice, result.state, () =>
+      cancelVoice(voice),
+    );
+    if (outcome === "watching") return;
+    if (outcome) {
       await update(key, (j) =>
         stepReportedFailure(
           chargedIfStillBilled(
@@ -3686,9 +3737,11 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
       await soundPollThrew(key, id, sound.requestId, error);
       return;
     }
-    if (gaveNoAnswerInTime("sound", sound.submittedAt, Date.now(), result.state)) {
-      const outcome = await maker.cancel(job, sound);
-      if (finishedBeforeTheCancel(outcome)) return;
+    const outcome = await afterTheDeadline(key, { sound: id }, "sound", sound, result.state, () =>
+      maker.cancel(job, sound),
+    );
+    if (outcome === "watching") return;
+    if (outcome) {
       await update(key, (j) =>
         chargedIfStillBilled(
           outcome,

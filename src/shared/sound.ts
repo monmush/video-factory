@@ -1,3 +1,4 @@
+import type { CancelAsked } from "./request-deadline";
 export type SoundRole = "ambience" | "spot";
 
 export interface SoundCue {
@@ -24,6 +25,7 @@ export interface JobSound extends SoundAsk {
   requestId?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;
