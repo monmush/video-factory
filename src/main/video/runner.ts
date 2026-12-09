@@ -775,7 +775,9 @@ export async function startRunner(): Promise<void> {
   });
   await ensureLoaded();
   for (const seriesId of new Set([...jobs.values()].map((job) => job.seriesId))) {
-    await noStopOnceLookKept(seriesId);
+    await noStopOnceLookKept(seriesId).catch((error) =>
+      console.error("[video] could not read the series look", error),
+    );
   }
   void followVoices().catch((error) => console.error("[video] could not follow voices", error));
   void scriptsFollowTheirVideos();
@@ -2073,7 +2075,7 @@ async function noStopOnceLookKept(seriesId: string): Promise<void> {
       if (!stopsUnstarted(j)) return j;
       const { pause: _, ...rest } = j;
       return rest;
-    });
+    }).catch((error) => console.error("[video] could not remove the stop", error));
   }
 }
 
