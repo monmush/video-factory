@@ -112,6 +112,7 @@ import {
   useVideoJobsError,
 } from "@/lib/video-jobs";
 import { PLAYER_FRAME, playAtTempo } from "@/lib/video-playback";
+import { takeVideoReveal } from "@/lib/video-reveal";
 import {
   refreshWorkspace,
   useSeriesTargetSec,
@@ -176,6 +177,10 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     list.current?.querySelector<HTMLElement>(`[data-video-card="${CSS.escape(scriptId)}"]`);
   const scrollTo = (card: HTMLElement) =>
     card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  useEffect(() => {
+    const asked = takeVideoReveal();
+    if (asked) setRevealId(asked);
+  }, []);
   useEffect(() => {
     if (!revealId) return;
     const card = cardOf(revealId);

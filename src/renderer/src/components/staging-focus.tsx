@@ -26,7 +26,15 @@ import {
 import { wordsChangeable } from "@shared/video-fix";
 import { type JobFrame, type JobShot, jobPace, type VideoJob } from "@shared/video-job";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ImageIcon, MessageSquarePlus, Pencil, PenLine, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ImageIcon,
+  MessageSquarePlus,
+  Pencil,
+  PenLine,
+  X,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -40,6 +48,7 @@ import { addRefs, requestChatFocus } from "@/lib/board";
 import { lineSavedNotice, removeScriptLine, showBoardNotice } from "@/lib/board-notice";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
+import { askVideoReveal } from "@/lib/video-reveal";
 import { useWordsOnVideo } from "@/lib/words-on-video";
 import { useWorkspace } from "@/lib/workspace";
 import { BoardToast } from "./board-notice";
@@ -189,6 +198,7 @@ export function StagingFocus({
   const card = useCard(sessionId, script, batch, budget, placeReady);
   const { job, staging } = card;
   const started = staging.status === "started";
+  const openVideos = useNavigate();
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [wishesOpen, setWishesOpen] = useState(false);
   const planned = job?.plan && !job.planning ? job : null;
@@ -228,7 +238,20 @@ export function StagingFocus({
               {card.overBudget}
             </>
           ) : started && job ? (
-            <StagingPrice job={job} line={null} budgetUsd={null} />
+            <>
+              <StagingPrice job={job} line={null} budgetUsd={null} />
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                onClick={() => {
+                  askVideoReveal(script.id);
+                  void openVideos({ to: "/sessions/$sessionId/videos", params: { sessionId } });
+                }}
+              >
+                Xem video
+                <ArrowRight />
+              </Button>
+            </>
           ) : (
             <>
               {card.status}
