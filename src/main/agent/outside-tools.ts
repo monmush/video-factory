@@ -215,7 +215,7 @@ const ITEMS_ARG = (what: string) =>
 async function refusePlaceChangeWhileMaking(series: Readonly<Series>) {
   if (await video.seriesInProduction(series.id)) {
     throw new Error(
-      `Series ${series.name} đang có video làm dở, nên chưa đổi bối cảnh từ ngoài được. Hỏi người dùng: họ đổi ở Sửa series khi video xong, hoặc tự đổi ngay nếu chấp nhận khung hình sau dùng bối cảnh mới.`,
+      `Series ${series.name} đang có video làm dở, nên chưa đổi bối cảnh từ ngoài được. Hỏi người dùng: họ đổi ở trang series khi video xong, hoặc tự đổi ngay nếu chấp nhận khung hình sau dùng bối cảnh mới.`,
     );
   }
 }
@@ -545,7 +545,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "update_series",
     description:
-      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
+      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở trang series.",
     shape: {
       series: z.string().min(1).describe("id hoặc tên series"),
       name: NAME_ARG.optional().describe("Tên mới"),
@@ -585,7 +585,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         return `Series ${saved.name} đã đúng như vậy, không có gì đổi.`;
       }
       const placesChanged = before.environmentIds.join() !== saved.environmentIds.join();
-      return `Đã sửa series ${saved.name}. Người dùng đổi lại được ở Sửa series.\n${afterChange(placesChanged)}\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
+      return `Đã sửa series ${saved.name}. Người dùng đổi lại được ở trang series.\n${afterChange(placesChanged)}\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
     },
   }),
 
