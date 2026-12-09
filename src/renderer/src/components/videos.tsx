@@ -2,7 +2,7 @@ import { formatClock, formatSeconds, scriptNumber } from "@shared/board";
 import { kindsMade } from "@shared/cost/before-staging";
 import { priceWithSpentUsd, waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { spentUsd } from "@shared/cost/charges";
-import { costToFinishUsd, inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
+import { costToFinishUsd, inFlightUsd, stillToPayUsd } from "@shared/cost/estimate";
 import { swapsTheVoice } from "@shared/cost/swap-cost";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
@@ -42,7 +42,7 @@ import { seriesTargetSec as targetSecOf } from "@shared/series-guide";
 import { READ_LABEL } from "@shared/speech-reading";
 import { OUTDATED_TEXT, readyToMake } from "@shared/staging-status";
 import { finishedLength, jobTempo } from "@shared/tempo";
-import { costWithModel, usedModels } from "@shared/used-models";
+import { usedModels } from "@shared/used-models";
 import {
   applyFix,
   canFix,
@@ -124,14 +124,7 @@ import { type Fact, Facts } from "./facts";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
-import {
-  MODELS_LABEL,
-  ModelsChip,
-  ModelsMenu,
-  PickerRow,
-  type PriceOf,
-  SUBMENU_POPUP,
-} from "./models-chip";
+import { MODELS_LABEL, ModelsChip, ModelsMenu, PickerRow, SUBMENU_POPUP } from "./models-chip";
 import { Page } from "./page";
 import { stagingText, useMakeVideos } from "./ready-check";
 import { PlanningSteps } from "./shot-brief";
@@ -439,11 +432,6 @@ function ModelsRow({
 }) {
   const followed = resolvedModels(series);
   const label = modelsLabel(job ? modelsOf(job) : followed);
-  const staged = stagedToMake(job);
-  const priceOf: PriceOf = (kind, id) => {
-    const usd = staged && job ? costWithModel(job, kind, id) : null;
-    return usd === null ? unitPriceLabel(kind, id) : `~${formatCost(usd)}`;
-  };
   return (
     <span className="flex items-center gap-1.5">
       <span className="text-muted-foreground">{MODELS_LABEL}</span>
@@ -458,7 +446,6 @@ function ModelsRow({
           followLabel="Theo series"
           clearLabel="Theo series"
           followed={followed}
-          priceOf={priceOf}
           kinds={kindsMade(!job?.speechReadOnly)}
         />
       ) : (
@@ -1528,17 +1515,11 @@ function RedoBar({
               />
               <MenuPopup align="start" className={SUBMENU_POPUP}>
                 <MenuRadioGroup value={model} onValueChange={(id) => setModel(String(id))}>
-                  {choices.map((choice) => {
-                    const usd = priceWith(choice.id);
-                    return (
-                      <MenuRadioItem key={choice.id} value={choice.id}>
-                        <PickerRow
-                          name={choice.name}
-                          price={usd === null ? undefined : `~${formatCost(usd)}`}
-                        />
-                      </MenuRadioItem>
-                    );
-                  })}
+                  {choices.map((choice) => (
+                    <MenuRadioItem key={choice.id} value={choice.id}>
+                      <PickerRow name={choice.name} price={unitPriceLabel(kind, choice.id)} />
+                    </MenuRadioItem>
+                  ))}
                 </MenuRadioGroup>
               </MenuPopup>
             </Menu>

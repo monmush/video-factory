@@ -133,7 +133,7 @@ describe("which speaking models have their voice replaced", () => {
   });
 
   it("is listed at its clip price plus the replacement, and moving shots keep their price", () => {
-    expect(unitPriceLabel("speech", "veo-3-1-lite")).toBe("~$0.06/giây");
+    expect(unitPriceLabel("speech", "veo-3-1-lite")).toBe("$0.06/giây");
     expect(motionSide(videoModel("veo-3-1-lite")).usdPerSec).toBe(0.05);
   });
 

@@ -1,4 +1,3 @@
-import { stillToPayUsd } from "./cost/estimate";
 import { shotModelId } from "./model-requests";
 import { KIND_LABEL, type ModelKind, modelName } from "./models";
 import { isRead } from "./speech";
@@ -51,8 +50,4 @@ export function usedModels(job: VideoJob): UsedModels[] {
     const names = distinct(distinct(ids[kind]).map((id) => nameOf(kind, id)));
     return names.length ? [{ kind, label: labelOf(kind), names }] : [];
   });
-}
-
-export function costWithModel(job: VideoJob, kind: ModelKind, id: string): number | null {
-  return stillToPayUsd({ ...job, models: { ...modelsOf(job), [kind]: id } });
 }

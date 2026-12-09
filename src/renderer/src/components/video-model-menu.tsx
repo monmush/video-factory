@@ -11,7 +11,7 @@ import { AUTO_MODELS, type JobModels, type ModelKind, type SeriesModels } from "
 import type { ReactNode } from "react";
 import { BUDGET_LABEL } from "./budget-chip";
 import { type KindPricing, MODELS_LABEL, ModelsChip } from "./models-chip";
-import { LENGTH_LABEL, PRICE_LABEL, rowPrice } from "./video-price";
+import { againstBudget, LENGTH_LABEL, PRICE_LABEL } from "./video-price";
 
 export interface SeriesModelsView {
   followed: JobModels;
@@ -26,24 +26,20 @@ export interface BudgetAt {
 }
 
 function pricingUnder(budget: BudgetAt, picked: SeriesModels | undefined): KindPricing {
-  const rows = new Map<ModelKind, { auto: KindRow; models: Map<string, KindRow> }>();
+  const rows = new Map<ModelKind, Map<string, KindRow>>();
   const rowsOf = (kind: ModelKind) => {
     const known = rows.get(kind);
     if (known) return known;
     const made = kindRows(budget.table, picked, kind, budget.usd, budget.seconds);
-    const entry = { auto: made.auto, models: new Map(made.models.map((r) => [r.id, r])) };
+    const entry = new Map(made.models.map((r) => [r.id, r]));
     rows.set(kind, entry);
     return entry;
   };
-  const rowOf = (kind: ModelKind, id: string) => rowsOf(kind).models.get(id);
+  const rowOf = (kind: ModelKind, id: string) => rowsOf(kind).get(id);
   return {
-    priceOf: (kind, id) => {
+    overBudget: (kind, id) => {
       const row = rowOf(kind, id);
-      return row ? rowPrice(row.priceUsd, budget.usd, row.fits) : "";
-    },
-    autoPriceOf: (kind) => {
-      const { auto } = rowsOf(kind);
-      return rowPrice(auto.priceUsd, budget.usd, auto.fits);
+      return row && !row.fits ? againstBudget(row.priceUsd, budget.usd) : null;
     },
     allowed: (kind, id) => Boolean(rowOf(kind, id)?.fits) || picked?.[kind] === id,
   };

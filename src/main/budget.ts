@@ -47,6 +47,7 @@ import {
   modelName,
   resolvedModels,
   type SeriesModels,
+  unitPriceLabel,
 } from "../shared/models";
 import { lengthFit, scriptSeconds } from "../shared/pace";
 import { committedIds, finishedScripts } from "../shared/ready-check";
@@ -388,7 +389,7 @@ function kindPricesText(
   const at = usd ?? Number.POSITIVE_INFINITY;
   const rows = kindRows(table, picked, kind, at, seconds).models.map(
     (row) =>
-      `${modelName(kind, row.id)} ${formatCost(row.priceUsd)}${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
+      `${modelName(kind, row.id)} ${formatCost(row.priceUsd)} (${unitPriceLabel(kind, row.id)})${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
   );
   return `- ${KIND_LABEL[kind]} (${kind}): ${rows.join(", ")}`;
 }

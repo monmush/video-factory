@@ -148,14 +148,27 @@ export function withModel(chosen: SeriesModels | undefined, kind: ModelKind, id:
   return seriesModels(id ? { ...rest, [kind]: id } : rest) ?? {};
 }
 
-export function unitPriceLabel(kind: ModelKind, id: string): string {
-  if (kind === "image") return `~${formatSmallCost(imageModel(id).fallbackUsd)}/ảnh`;
+export type PriceUnit = "picture" | "second" | "clip";
+
+export interface UnitPrice {
+  usd: number;
+  unit: PriceUnit;
+}
+
+export function unitPrice(kind: ModelKind, id: string): UnitPrice {
+  if (kind === "image") return { usd: imageModel(id).fallbackUsd, unit: "picture" };
   if (kind === "sound") {
-    const model = soundModel(id);
-    const mark = model.priceVerified ? "" : "~";
-    return "usdPerClip" in model.price
-      ? `${mark}${formatSmallCost(model.price.usdPerClip)}/đoạn`
-      : `${mark}${formatSmallCost(model.price.usdPerSec)}/giây`;
+    const { price } = soundModel(id);
+    return "usdPerClip" in price
+      ? { usd: price.usdPerClip, unit: "clip" }
+      : { usd: price.usdPerSec, unit: "second" };
   }
-  return `~${formatSmallCost(unitUsdPerSec(videoModel(id), kind))}/giây`;
+  return { usd: unitUsdPerSec(videoModel(id), kind), unit: "second" };
+}
+
+const UNIT_LABEL: Record<PriceUnit, string> = { picture: "ảnh", second: "giây", clip: "đoạn" };
+
+export function unitPriceLabel(kind: ModelKind, id: string): string {
+  const { usd, unit } = unitPrice(kind, id);
+  return `${formatSmallCost(usd)}/${UNIT_LABEL[unit]}`;
 }

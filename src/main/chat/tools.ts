@@ -1317,7 +1317,7 @@ export const TOOLS = [
   define({
     name: "read_prices",
     description:
-      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, mô hình đang dùng, giá mỗi video của series như dòng Giá mỗi video ở trang series (vượt ngân sách thì kèm cách sửa), giá một video theo độ dài với mô hình đang dùng, và với mỗi loại mô hình thể loại này dùng, giá một video theo từng mô hình. amount: số tiền một video để biết làm được dài nhất bao nhiêu giây và với mô hình nào. series: id hoặc tên series khác (list_series); khi đó chỉ có ngân sách và giá theo mô hình và độ dài của series đó, không cần phiên. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
+      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, mô hình đang dùng, giá mỗi video của series như dòng Giá mỗi video ở trang series (vượt ngân sách thì kèm cách sửa), giá một video theo độ dài với mô hình đang dùng, và với mỗi loại mô hình thể loại này dùng, giá một video theo từng mô hình kèm giá riêng của mô hình đó (mỗi giây, mỗi ảnh hoặc mỗi đoạn, như trong menu Mô hình). amount: số tiền một video để biết làm được dài nhất bao nhiêu giây và với mô hình nào. series: id hoặc tên series khác (list_series); khi đó chỉ có ngân sách và giá theo mô hình và độ dài của series đó, không cần phiên. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
     shape: {
       amount: z.number().positive().max(100).optional(),
       series: SERIES_REF_ARG.optional(),
