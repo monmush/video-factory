@@ -13,7 +13,7 @@ export const nextBuildChanges: string[] = [
   "Trang series gọn hơn: video gần đây ở trên cùng, cài đặt, ghi nhớ và tư liệu chia thành ba thẻ.",
   "Ngân sách gọn trong một ô trên thanh công cụ; bấm vào để xem và xử lý các video vượt.",
   "Kịch bản đang rút gọn ghi rõ trên thẻ, giữ nguyên chỗ và số, và hoàn tác được.",
-  "Dàn dựng dễ đọc hơn: mỗi cảnh một dòng gồm ai nói, lời thoại, góc máy và số giây; bấm vào cảnh để xem mô tả.",
+  "Dàn dựng cho thấy giá, số khung hình và số giây cần tạo của từng video; mở một video để xem từng cảnh là nói, ảnh tĩnh hay chuyển động.",
 ];
 
 const RELEASES: Release[] = [
