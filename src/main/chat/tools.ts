@@ -1245,7 +1245,11 @@ export const TOOLS = [
     async run({ number }, host) {
       const { scripts } = await pick(host.sessionId, [number]);
       host.label(`Sao chép #${number}`);
-      const copy = await board.agentCopy(host.sessionId, (scripts[0] as Script).id, host.log);
+      const source = scripts[0] as Script;
+      const copy = await board.agentCopy(host.sessionId, source.id, host.log);
+      await video
+        .carryToCopy(host.sessionId, source.id, copy.id)
+        .catch((e) => console.warn("[video] copy staging:", e.message));
       const copyNumber = numberOf(await board.orderedScripts(host.sessionId), copy.id);
       return `Đã tạo bản sao #${copyNumber} của #${number}, giống hệt bản gốc. Sửa trên #${copyNumber}; #${number} giữ nguyên. Số thứ tự các kịch bản sau bản sao đã tăng thêm một.`;
     },

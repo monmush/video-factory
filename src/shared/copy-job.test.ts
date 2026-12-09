@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { copyCarries } from "./copy-job";
+import { copyCarries, stagingCarriesAsIs } from "./copy-job";
 import type { DirectionEntry } from "./direction";
-import { finished, NOW, plannedJob } from "./job.fixture";
+import { finished, NOW, plannedJob, WAN_3_MODELS } from "./job.fixture";
+import { AUTO_MODELS } from "./models";
 import type { RestageBasis } from "./restage";
 import { LINES } from "./shot-list.fixture";
 
@@ -45,5 +46,28 @@ describe("a copy of a script carries the free part of its video", () => {
       ownModels: models,
     });
     expect(copyCarries({ ...finished(), dubbed: true }, LINES, basis, models)).toBeNull();
+  });
+});
+
+describe("a copy with the same text takes the original's staging as it is", () => {
+  const copy = { lines: LINES, productIds: [] };
+
+  it("takes a staged original's scenes, also from a video already being made", () => {
+    expect(stagingCarriesAsIs(plannedJob(), copy, "room", WAN_3_MODELS)).toBe(true);
+    expect(stagingCarriesAsIs(finished(), copy, "room", WAN_3_MODELS)).toBe(true);
+  });
+
+  it("is a new staging when anything the scenes were made for differs", () => {
+    const edited = [{ ...LINES[0], text: "Một câu khác hẳn" }, ...LINES.slice(1)] as typeof LINES;
+    expect(stagingCarriesAsIs(plannedJob(), { ...copy, lines: edited }, "room", WAN_3_MODELS)).toBe(
+      false,
+    );
+    expect(stagingCarriesAsIs(plannedJob(), copy, "garden", WAN_3_MODELS)).toBe(false);
+    expect(stagingCarriesAsIs(plannedJob(), copy, "room", AUTO_MODELS)).toBe(false);
+    const unstagedWish = { ...plannedJob(), direction: [WISH], stagedDirection: [] };
+    expect(stagingCarriesAsIs(unstagedWish, copy, "room", WAN_3_MODELS)).toBe(false);
+    expect(
+      stagingCarriesAsIs({ ...plannedJob(), planning: true }, copy, "room", WAN_3_MODELS),
+    ).toBe(false);
   });
 });

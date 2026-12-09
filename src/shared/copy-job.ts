@@ -1,9 +1,14 @@
-import { anchoredDirection, type DirectionEntry } from "./direction";
-import type { ScriptLine } from "./ipc";
-import type { JobModels, SeriesModels } from "./models";
+import {
+  anchoredDirection,
+  type DirectionEntry,
+  productChanged,
+  sameSpokenLines,
+} from "./direction";
+import type { Script, ScriptLine } from "./ipc";
+import { type JobModels, type SeriesModels, sameModels } from "./models";
 import type { RestageBasis } from "./restage";
 import { wishesChanged } from "./staging-status";
-import type { VideoJob } from "./video-job";
+import { modelsOf, type VideoJob } from "./video-job";
 import { isRoleModelId, type VideoModelId } from "./video-models";
 
 export interface CopyCarries {
@@ -29,13 +34,44 @@ export function copyCarries(
     Boolean(source?.plan) && !source?.planning && !wishesChanged(source ?? {}, direction);
   const own = ownModels ?? source?.ownModels;
   const restageFrom = staged ? basis : undefined;
-  if (!direction.length && !own && !restageFrom) return null;
+  if (!direction.length && !own && !restageFrom && !staged) return null;
   return {
     direction,
     ...(own ? { ownModels: own } : {}),
     ...(restageFrom ? { restageFrom } : {}),
   };
 }
+
+type StagedSource = Pick<
+  VideoJob,
+  | "dubbed"
+  | "planning"
+  | "plan"
+  | "lines"
+  | "productIds"
+  | "direction"
+  | "stagedDirection"
+  | "useEnvironment"
+  | "placeId"
+  | "models"
+>;
+
+export const stagingCarriesAsIs = (
+  source: StagedSource,
+  copy: Pick<Script, "lines" | "productIds">,
+  placeId: string | null,
+  copyModels: JobModels,
+): boolean =>
+  Boolean(source.plan) &&
+  !source.planning &&
+  !source.dubbed &&
+  source.useEnvironment &&
+  placeId !== null &&
+  source.placeId === placeId &&
+  sameSpokenLines(source.lines, copy.lines) &&
+  !productChanged(source, copy) &&
+  !wishesChanged(source, anchoredDirection(source.direction, copy.lines)) &&
+  sameModels(modelsOf(source), copyModels);
 
 export function anotherTakeModels(used: JobModels, speech: VideoModelId): JobModels {
   const sameForBoth = used.motion === used.speech;
