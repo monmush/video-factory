@@ -172,9 +172,14 @@ function lineText(number: number, line: BatchLine, job: VideoJob | undefined): s
     return `#${number}: đã chi ${formatCost(spentUsd(job))}${tags.length ? ` (${tags.join("; ")})` : ""}`;
   }
   const price = `${line.exact ? "" : "khoảng "}${formatCost(line.usd)}`;
+  const waits = line.exact && line.over && !line.kept;
   const tags = [
     line.exact ? "giá sau dàn dựng" : "ước tính theo độ dài",
-    line.over && !line.kept ? "vượt ngân sách" : null,
+    line.over && !line.exact ? "vượt ngân sách" : null,
+    waits && line.fitted ? "đã đưa về ngân sách mà vẫn vượt" : null,
+    waits
+      ? "vượt ngân sách, chưa tạo được cho tới khi đưa về ngân sách (fit_to_budget) hoặc người dùng giữ nguyên (keep_over_budget)"
+      : null,
     line.kept ? "giữ nguyên dù vượt" : null,
   ].filter(Boolean);
   return `#${number}: ${price} (${tags.join("; ")})`;

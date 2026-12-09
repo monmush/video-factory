@@ -8,12 +8,21 @@ The operator sets how much one video may cost. The app picks the model and the l
 
 `src/shared/cost/before-staging.ts`.
 
-- **Before dàn dựng**, the price of a video is the price per promised second × the script's length. The price per second is learned, in this order:
-  1. from the series' own finished videos;
-  2. from every finished video in the data folder made with the same models (`usdPerSec`, `MadeBefore`);
-  3. only when neither has any, from a typical shape per promised second.
+- **Before dàn dựng**, the price of a video is the price per promised second × the script's length. The price per second is the sum of four parts, each learned on its own (`usdPerSec`, `MadeBefore`):
+  - pictures, by the picture model;
+  - speaking clips (with the voice steps), by the speaking model;
+  - moving clips, by the motion model;
+  - sounds, by the sound model.
+
+  Each part is learned, in this order:
+  1. from the series' own finished videos made with that part's model;
+  2. from every finished video in the data folder made with that part's model;
+  3. only when neither has any, from the typical shape for that part.
+
+  Before 9 December evening a video counted only when all four models matched. Finished Omni Flash videos had an older motion model than Tự động picks now, so none matched, and the panel showed Omni Flash about twice too high.
+- **Which videos count**: only finished videos (`done`) with recorded charges and a known length. Failed, stopped and unstarted videos are left out. Each part takes the **median** over the videos, so one odd video does not pull it.
 - **The typical shape** is `TYPICAL_SHAPE_PER_PLANNED_SEC`: 0.42 pictures, 1.3 speaking-clip seconds, 0.55 moving-clip seconds and 0.16 sounds. It was measured on finished videos on 9 December. Before, it was 0.38 pictures, 2.7 speaking seconds and 1.0 moving seconds. Real videos never paid for that many speaking or moving seconds.
-- **What a finished video counts** is its first pass (`firstPassPaidUsd`): the first charge of each step. Redos and fixes are left out.
+- **What a finished video counts** is its first pass (`firstPassByKind`): the first charge of each step, grouped by kind. Redos and fixes are left out.
 - **The voice replacement** costs the clip seconds sent × $0.01 (`voiceSwapUsd`). Fifteen billed dubbings showed that the bill counts the clip only. The sample and the result are not billed.
 - **Measured** on real finished videos, compared with what each video's first pass really cost:
 
@@ -41,6 +50,7 @@ The operator sets how much one video may cost. The app picks the model and the l
   When none fits, it takes the cheapest. Main computes the pick with learned prices (`autoModel`) and saves it. It is picked again when the series length or its models change (`repickBudgetModel`).
 - **`seriesPickedModels(series)`** is what the app makes with. It is the series' hand-picked models, with the budget's model for speech and motion where nothing was picked by hand. A speaking model picked by hand is kept even under a budget.
 - **Setting a budget sets the length too.** The series length is kept when it fits the budget; otherwise it becomes the longest length that fits (`lengthForBudget`). The operator can pick another length in the panel. A budget below the shortest video (15 s on the cheapest model) is refused with `Video ngắn nhất 15 giây cần khoảng $X`.
+- **The lengths** are the series "Độ dài" choices (`GUIDE_LENGTH_CHOICES` and `lengthChoices`, 15 s to 3 min 30), one list for both places. "Dài nhất" never says more than 3 min 30.
 - **Activity log:** `budget-set` records the amount, the length, the model and the price per video.
 
 ## A video's ceiling
@@ -61,9 +71,28 @@ The operator sets how much one video may cost. The app picks the model and the l
 - **Tiếp tục** (`continueAtCeiling`) raises the ceiling by `neededUsd` and resumes the video. The price shown on the button must still be the price; otherwise it is refused with `Giá đã đổi, xem giá mới rồi giữ lại`. **Dừng** (`stopAtCeiling`) clears the wait; the video stays stopped.
 - **The status** of a video waiting at its ceiling is `stopped` with `atCeiling` set. `review` was not used, because it means the test-video pause in many places. Its plain "Giữ để tạo tiếp" is hidden while it waits.
 - **Activity log:**
-  - `video-over-budget` is recorded after dàn dựng when the exact price is over the budget;
+  - `video-over-budget` is recorded after dàn dựng when the exact price is over the budget, and for every staged video over it when the budget is set or Tự động's model changes;
   - `video-kept-over-budget` when the operator chooses Giữ nguyên;
   - `video-ceiling` (`waiting`, `continued`, `stopped`) records the amount needed, the ceiling and what was spent.
+
+## A staged video over its budget does not start
+
+`waitsForBudgetChoice` (`src/shared/cost/budget-batch.ts`): a video that is staged, not started, not kept, and whose exact price is over the budget.
+
+- **It waits for the operator.** Its card at Dàn dựng and at Video shows its price in red with "Đưa về ngân sách" and "Giữ nguyên" in place of the start button.
+- **Every start path holds it back:**
+  - `start` refuses it with `Video vượt ngân sách: $X trên $Y. Chọn Đưa về ngân sách hoặc Giữ nguyên.`;
+  - "Giữ để tạo hết N video" (`runAll`) skips it, and the toolbar says "Chưa tạo N video vượt ngân sách";
+  - an order leaves it out (`over-budget`), and its quote counts it (`OrderQuote.overBudget`), shown beside the hold button.
+- **Giữ nguyên** sets `keptOverBudget`. After that the normal start button appears, and the ceiling is the video's own price × 1.3.
+
+## Đưa về ngân sách
+
+`fitToBudget` (`src/main/budget.ts`).
+
+1. **A script longer than the series length** (`lengthFit` says long) is shortened first, on the operator's own Claude, with the same instruction as "Rút gọn". It is rewritten in place even when sent to Video, because its video has not spent anything (`agentRewrite`'s `openToEdit`).
+2. **Then it is staged again.** A shortened script is staged with the normal budget limits for its new length. A script that was not long is staged with tighter limits.
+3. **The result is reported, not chased.** A script the writer could not shorten is not staged again; the panel says "N kịch bản chưa rút gọn được". A video still over budget after this shows "Vẫn vượt, $X" with the same two choices (`fitToBudget` on the job). Nothing runs again by itself.
 
 ## Director limits
 
@@ -80,8 +109,8 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 - **Series settings**, Video section: the row "Ngân sách". The chip shows "Không" or the amount. Its panel has:
   - "Mỗi video" with a "$" field, and the too-small line;
   - the length buttons "{N} giây"; a length that cannot fit is disabled;
-  - one row per model: "Tự động chọn", "dài nhất N giây" or "không đủ", and the price at the chosen length;
-  - "Bỏ ngân sách" and "Lưu", both outline buttons.
+  - one row per model: "Tự động chọn", "dài nhất N giây", and the price at the chosen length; a model that does not fit is dimmed, with its price;
+  - "Bỏ ngân sách" (outline) and "Lưu" (primary).
 
   The models chip shows the model Tự động follows.
 - **Kịch bản**, in the toolbar:
@@ -90,24 +119,28 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 
   Script cards show no price and no warning.
 - **Dàn dựng**:
-  - in the toolbar, "N video vượt ngân sách" with "Đưa cả N về ngân sách", and "Tổng $X trên $Y";
+  - in the toolbar, "Tổng $X trên $Y";
+  - on its own row under the toolbar, "N video vượt ngân sách" with "Đưa cả N về ngân sách";
   - on each card over budget, its price in red, with "Đưa về ngân sách" and "Giữ nguyên".
 - **Video**:
   - on a card at its ceiling, "Cần thêm $X để xong", then "Dừng" and the hold "Tiếp tục" with the price;
-  - in the toolbar, "Đã chi $X trên $Y";
-  - once every started video has settled, "N video xong, M video trong ngân sách".
+  - in the toolbar, "Đã chi $X trên $Y". It counts only videos made under a budget (`ceilingUsd`) and the ones not started yet; videos made before the budget are left out;
+  - once every video of the batch is finished or stopped, "N video xong, M video trong ngân sách".
 
 ## Chat and outside agents
 
 - **`read_prices`** (free, chat and outside) gives:
   - the budget and the ceiling;
   - each script's price, marked as the exact price after dàn dựng or an estimate from its length;
-  - for each script, whether it is over budget or kept, what was spent, its ceiling, and whether it waits at the ceiling;
+  - for each script, whether it is over budget or kept, whether it waits for a choice (and whether it was already brought toward the budget), what was spent, its ceiling, and whether it waits at the ceiling;
   - the batch total against count × budget;
   - the price of one video for every model at each length.
 
   With `amount`, it also gives the longest length each model reaches for that amount.
 - **`set_budget`** (free, chat and outside): `usd` (null clears the budget) and an optional `seconds`. It answers with Tự động's model, the price per video and the ceiling.
+- **`fit_to_budget`** (own AI, chat and outside): "Đưa về ngân sách" for the numbers given. It answers what was shortened, what could not be, and what is being staged again; the new price is read with `read_prices`.
+- **`keep_over_budget`** (free, chat and outside): "Giữ nguyên" for one video, only when the operator says so.
+- **Starting an over-budget video that was not kept is refused** in `make_videos` (and left out of an order) with the price, the budget and these two tools. `list_videos` says the same.
 - **`continue_video`** (paid, outside): the card's Tiếp tục. It is quoted at `neededUsd` and started only with the quote, within the daily limit.
   - `list_videos` names a video waiting at its ceiling and the amount it needs.
   - `make_videos` refuses it and points to `continue_video`.
@@ -117,5 +150,4 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 ## Not done
 
 - The home "Series mới" form has no budget. It has no length field, and setting the series direction at creation would block the drafting of the direction. The budget is set on the series page.
-- The prototype shows "Lưu" in the primary colour. It is an outline button here, so the screen keeps at most two primary actions.
 - The ceiling counts the app's estimates of each step, not the provider's bill.
