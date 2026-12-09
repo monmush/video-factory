@@ -31,6 +31,7 @@ import type { Asset, ChatPart, Script, Series } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
 import { scenesText, waitingDrafts } from "../../shared/line-words";
 import { type LeftOutWhy, orderOpen, unsettledIds, type VideoOrder } from "../../shared/make-order";
+import { modelName } from "../../shared/models";
 import { MAX_NOTES, NOTE_AREAS, type Note } from "../../shared/notes";
 import {
   fasterThanBrisk,
@@ -533,7 +534,10 @@ async function budgetSetText(
     return `Đã bỏ ngân sách. Video không còn trần theo ngân sách.${saved.modelName ? ` Video nhân vật nói giữ ${saved.modelName}.` : ""}`;
   }
   const how = saved.budget.auto ? "Tự động chọn" : "người dùng chọn";
-  return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Video nhân vật nói: ${saved.modelName} (${how}), khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+  const dropped = saved.droppedPick
+    ? `${modelName("speech", saved.droppedPick)} người dùng chọn không còn vừa ngân sách ở độ dài này nên đã về Tự động; báo người dùng. `
+    : "";
+  return `${dropped}Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Video nhân vật nói: ${saved.modelName} (${how}), khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
 }
 
 async function seriesOf(sessionId: string) {

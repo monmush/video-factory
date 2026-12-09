@@ -32,6 +32,7 @@ export interface BudgetSaved {
   targetSec: number;
   modelName: string | null;
   videoUsd: number | null;
+  droppedPick?: BudgetModelId;
 }
 
 export type BudgetPrices = Readonly<Record<BudgetModelId, Pricing>>;
@@ -133,6 +134,24 @@ export const choiceThatFits = (
   seconds: number,
   table: BudgetPrices,
 ): BudgetChoice => (choice !== null && modelFits(usd, seconds, choice, table) ? choice : null);
+
+export interface ChoiceAfterBudget {
+  choice: BudgetChoice;
+  droppedPick: BudgetModelId | null;
+}
+
+export function choiceAfterBudget(
+  asked: BudgetChoice | undefined,
+  before: Pick<SeriesBudget, "model" | "auto"> | undefined,
+  usd: number,
+  seconds: number,
+  table: BudgetPrices,
+): ChoiceAfterBudget {
+  if (asked !== undefined) return { choice: asked, droppedPick: null };
+  const kept = before ? choiceOf(before) : null;
+  const choice = choiceThatFits(kept, usd, seconds, table);
+  return { choice, droppedPick: kept !== null && choice === null ? kept : null };
+}
 
 export const lengthFitsBudget = (usd: number, seconds: number, table: BudgetPrices) =>
   choiceFits(null, usd, seconds, table);
