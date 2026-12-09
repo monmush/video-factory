@@ -1,7 +1,14 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PACKED_NO_FIX } from "../../shared/archive";
-import { clampTarget, MAX_SCRIPT_LINES, MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
+import {
+  clampTarget,
+  MAX_SCRIPT_LINES,
+  MAX_TARGET_SEC,
+  MIN_TARGET_SEC,
+  numberIn,
+  scriptNumber,
+} from "../../shared/board";
 import {
   BUDGET_MODEL_ORDER,
   type BudgetChoice,
@@ -113,6 +120,7 @@ import {
 } from "../make-order";
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
+import { scriptsByNumber } from "../script-numbers";
 import * as writer from "../script-writer";
 import { saveSeriesChange } from "../series-actions";
 import { getWorkspace, removeNote, saveNote, updateSession } from "../store";
@@ -236,14 +244,10 @@ const list = (numbers: number[]) => numbers.map((n) => `#${n}`).join(", ");
 
 async function pick(sessionId: string, numbers: number[]) {
   const ordered = await board.orderedScripts(sessionId);
-  const missing = numbers.filter((n) => !ordered[n - 1]);
-  if (missing.length) {
-    throw new Error(`Không có kịch bản ${list(missing)}. Bảng có ${ordered.length} kịch bản.`);
-  }
-  return { ordered, scripts: numbers.map((n) => ordered[n - 1] as Script) };
+  return { ordered, scripts: scriptsByNumber(ordered, numbers) };
 }
 
-const numberOf = (ordered: Script[], id: string) => ordered.findIndex((s) => s.id === id) + 1;
+const numberOf = numberIn;
 
 const key = (s: string) => s.replace(/^@/, "").replace(/\s+/g, " ").trim().toLowerCase();
 const named = (assets: Asset[], name: string) =>
@@ -1009,7 +1013,7 @@ export const TOOLS = [
   define({
     name: "list_scripts",
     description:
-      "Danh sách kịch bản trên bảng: số, tiêu đề, hook, độ dài ước tính, trạng thái. [đã có video] là kịch bản đã gửi làm video.",
+      "Danh sách kịch bản trên bảng theo thứ tự trên bảng: số, tiêu đề, hook, độ dài ước tính, trạng thái. Số của một kịch bản không đổi suốt phiên, nên có thể có khoảng trống sau khi xóa. [đã có video] là kịch bản đã gửi làm video.",
     shape: {},
     pending: "Xem bảng kịch bản",
     cost: "free",
@@ -1023,7 +1027,7 @@ export const TOOLS = [
       host.label("Xem bảng kịch bản");
       if (ordered.length === 0) return "Bảng chưa có kịch bản nào.";
       return ordered
-        .map((s, i) => {
+        .map((s) => {
           const state =
             s.status === "writing"
               ? " [đang viết]"
@@ -1034,7 +1038,7 @@ export const TOOLS = [
             s.version ? ` [bản ${s.version}]` : ""
           }`;
           const product = assets.find((a) => a.id === s.productIds[0])?.name;
-          return `#${i + 1}${tags} ${s.title || "(chưa có tiêu đề)"} — ${s.hook}${state}${
+          return `#${scriptNumber(s)}${tags} ${s.title || "(chưa có tiêu đề)"} — ${s.hook}${state}${
             product ? ` [${product}]` : ""
           }`;
         })
@@ -1237,7 +1241,7 @@ export const TOOLS = [
   define({
     name: "copy_script",
     description:
-      "Tạo một bản sao y hệt của một kịch bản (lời thoại, tiêu đề, hook, sản phẩm, ghi chú dàn dựng, độ dài), đặt ngay sau kịch bản đó; dùng được cho mọi kịch bản, kể cả [đã có video]. Dùng khi người dùng muốn một kịch bản giống #N với vài thay đổi: copy_script rồi edit_lines trên bản sao. Trả về số của bản sao.",
+      "Tạo một bản sao y hệt của một kịch bản (lời thoại, tiêu đề, hook, sản phẩm, ghi chú dàn dựng, độ dài), đặt ngay sau kịch bản đó với một số mới; số các kịch bản khác giữ nguyên. Bản gốc đã dàn dựng thì bản sao mang sẵn dàn dựng đó. Dùng được cho mọi kịch bản, kể cả [đã có video]. Dùng khi người dùng muốn một kịch bản giống #N với vài thay đổi: copy_script rồi edit_lines trên bản sao. Trả về số của bản sao.",
     shape: { number: z.number().int().min(1) },
     pending: "Sao chép kịch bản",
     cost: "free",
@@ -1251,7 +1255,7 @@ export const TOOLS = [
         .carryToCopy(host.sessionId, source.id, copy.id)
         .catch((e) => console.warn("[video] copy staging:", e.message));
       const copyNumber = numberOf(await board.orderedScripts(host.sessionId), copy.id);
-      return `Đã tạo bản sao #${copyNumber} của #${number}, giống hệt bản gốc. Sửa trên #${copyNumber}; #${number} giữ nguyên. Số thứ tự các kịch bản sau bản sao đã tăng thêm một.`;
+      return `Đã tạo bản sao #${copyNumber} của #${number}, giống hệt bản gốc. Sửa trên #${copyNumber}; #${number} giữ nguyên.`;
     },
   }),
 
@@ -1682,9 +1686,7 @@ export const TOOLS = [
       const deleted = numbers.filter((_, i) => !kept.includes(scripts[i]?.id ?? ""));
       const keptNumbers = numbers.filter((_, i) => kept.includes(scripts[i]?.id ?? ""));
       return [
-        deleted.length
-          ? `Đã xóa ${list(deleted)}. Số thứ tự các kịch bản còn lại đã thay đổi.`
-          : "",
+        deleted.length ? `Đã xóa ${list(deleted)}.` : "",
         keptNumbers.length
           ? `${list(keptNumbers)} đã có video nên không xóa; người dùng tự xóa trên bảng nếu muốn.`
           : "",

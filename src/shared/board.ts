@@ -8,12 +8,42 @@ const isRecord = (value: unknown): value is StoredBoard =>
 
 export function boardFromFile(stored: unknown): Board {
   const fields = isRecord(stored) ? stored : {};
+  const scripts = Array.isArray(fields.scripts) ? (fields.scripts as Script[]) : [];
+  numberScripts(scripts);
   return {
     ...(fields as Partial<Board>),
     version: 1,
-    scripts: Array.isArray(fields.scripts) ? (fields.scripts as Script[]) : [],
+    scripts,
     messages: Array.isArray(fields.messages) ? (fields.messages as ChatMessage[]) : [],
   };
+}
+
+export const scriptNumber = (script: Pick<Script, "number">): number => script.number ?? 0;
+
+export const numberIn = (scripts: readonly Script[], id: string): number => {
+  const script = scripts.find((s) => s.id === id);
+  return script ? scriptNumber(script) : 0;
+};
+
+export function numberScripts(scripts: Script[]): void {
+  const unnumbered = scripts.filter((s) => !s.number);
+  if (!unnumbered.length) return;
+  let last = Math.max(0, ...scripts.map(scriptNumber));
+  for (const script of [...boardOrder(unnumbered), ...unnumbered.filter((s) => s.deletedAt)]) {
+    last += 1;
+    script.number = last;
+  }
+}
+
+export const scriptByNumber = (scripts: readonly Script[], n: number): Script | undefined =>
+  scripts.find((s) => s.number === n);
+
+export function nearestNumbers(scripts: readonly Script[], n: number, count = 3): Script[] {
+  const distance = (s: Script) => Math.abs(scriptNumber(s) - n);
+  return [...scripts]
+    .sort((a, b) => distance(a) - distance(b) || scriptNumber(a) - scriptNumber(b))
+    .slice(0, count)
+    .sort((a, b) => scriptNumber(a) - scriptNumber(b));
 }
 
 export function settleCutOffReply(message: ChatMessage) {

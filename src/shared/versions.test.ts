@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { numberScripts } from "./board";
 import type { Script } from "./ipc";
 import { appendVersion, copyScript, stacksOf, underIds, versionRoot } from "./versions";
 
@@ -51,6 +52,18 @@ describe("new versions of a script sent to video", () => {
     const fourth = insert(scripts, "a2", "a4");
     expect(fourth).toMatchObject({ versionOf: "a", version: 4 });
     expect(versionRoot(fourth)).toBe("a");
+  });
+
+  it("gives a copy its own number and leaves every other card's number as it was", () => {
+    const scripts = [script("a", { number: 1 }), script("b", { number: 2 })];
+    const copy = insert(scripts, "a", "a2");
+    numberScripts(scripts);
+    expect(scripts.map((s) => [s.id, s.number])).toEqual([
+      ["a", 1],
+      ["a2", 3],
+      ["b", 2],
+    ]);
+    expect(copy.number).toBe(3);
   });
 
   it("leaves no gap after a deleted or undone version", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { numberScripts } from "./board";
 import type { Script } from "./ipc";
 import { AUTO_MODELS } from "./models";
 import {
@@ -48,9 +49,10 @@ describe("which finished videos are offered for saving", () => {
     ["d", job("d", "done", "d.mp4")],
     ["e", job("e", "done", "e.mp4")],
   ]);
+  numberScripts(scripts);
   const videos = exportableVideos(scripts, jobs);
 
-  it("lists only finished videos, numbered like the board, one file each", () => {
+  it("lists only finished videos under their board numbers, one file each", () => {
     expect(videos.map((v) => [v.number, v.title, v.seconds])).toEqual([
       [1, "Ba", 62],
       [3, "Hai", 47],
@@ -90,8 +92,14 @@ describe("selecting videos to save", () => {
 });
 
 describe("file names", () => {
+  const scripts = [
+    script("x", "x"),
+    script("a", 'Trà đạo: rót trà / cho "khách"'),
+    script("b", "Hai"),
+  ];
+  numberScripts(scripts);
   const videos = exportableVideos(
-    [script("x", "x"), script("a", 'Trà đạo: rót trà / cho "khách"'), script("b", "Hai")],
+    scripts,
     new Map([
       ["a", job("a", "done", "a.mp4")],
       ["b", job("b", "done", "b.mp4")],

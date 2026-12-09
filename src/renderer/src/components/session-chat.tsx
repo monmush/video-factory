@@ -1,4 +1,4 @@
-import { boardOrder } from "@shared/board";
+import { boardOrder, numberIn, scriptNumber } from "@shared/board";
 import { formatCost } from "@shared/credits";
 import { foldedRuns } from "@shared/folded-runs";
 import {
@@ -316,7 +316,7 @@ export function SessionChat({ sessionId }: { sessionId: string }) {
             {(script) => (
               <>
                 <span className="text-xs text-muted-foreground tabular-nums">
-                  #{scripts.indexOf(script) + 1}
+                  #{scriptNumber(script)}
                 </span>
                 <span className="truncate">{script.title || "…"}</span>
               </>
@@ -356,7 +356,7 @@ export function SessionChat({ sessionId }: { sessionId: string }) {
                   <RefChip
                     key={script.id}
                     script={script}
-                    number={scripts.indexOf(script) + 1}
+                    number={scriptNumber(script)}
                     onRemove={() =>
                       setView((v) => ({ refs: v.refs.filter((id) => id !== script.id) }))
                     }
@@ -622,7 +622,7 @@ function UserMessage({ message, ctx }: { message: ChatMessage; ctx: MessageConte
       {(refs.length > 0 || message.attachments?.length) && (
         <div className="flex flex-wrap justify-end gap-1">
           {refs.map((script) => (
-            <RefChip key={script.id} script={script} number={ctx.scripts.indexOf(script) + 1} />
+            <RefChip key={script.id} script={script} number={scriptNumber(script)} />
           ))}
           {message.attachments?.map((file) => (
             <FileChip key={file.id} sessionId={ctx.sessionId} file={file} />
@@ -869,7 +869,7 @@ function FixPart({
   ctx: MessageContext;
 }) {
   const job = useVideoJobs(ctx.sessionId)?.jobs.get(part.scriptId);
-  const number = ctx.scripts.findIndex((s) => s.id === part.scriptId) + 1;
+  const number = numberIn(ctx.scripts, part.scriptId);
   const wordLines = part.changes.flatMap((c) => (c.op === "change_words" ? [c.line + 1] : []));
   const title = wordLines.length ? `Đổi lời câu ${wordLines.join(", ")}` : null;
   const scope = part.scenes?.length

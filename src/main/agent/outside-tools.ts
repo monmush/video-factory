@@ -14,6 +14,7 @@ import {
 import {
   type Asset,
   type AssetKind,
+  type Script,
   SERIES_ASSET_FIELD,
   type Series,
   type Session,
@@ -64,6 +65,7 @@ import * as board from "../board";
 import { assetDir, videoFile } from "../media";
 import { dataDir, materialDir, mediaDir } from "../paths";
 import { childPathOrNull } from "../safe-path";
+import { scriptsByNumber } from "../script-numbers";
 import { saveNewSeries, saveSeriesChange, startSession } from "../series-actions";
 import { getWorkspace, recordSessionWork, updateSession } from "../store";
 import * as video from "../video/runner";
@@ -778,9 +780,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
     async run({ session, script, shot }) {
       const { session: found } = await board.findSession(session);
       const ordered = await board.orderedScripts(session);
-      const target = ordered[script - 1];
-      if (!target)
-        throw new Error(`Không có kịch bản #${script}. Bảng có ${ordered.length} kịch bản.`);
+      const [target] = scriptsByNumber(ordered, [script]) as [Script];
       const job = await video.jobFor(session, target.id);
       const planned = job?.shots[shot - 1];
       if (!job || !planned) {

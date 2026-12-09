@@ -3,7 +3,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BrowserWindow } from "electron";
 import { scriptEvents } from "../shared/activity";
-import { boardFromFile, boardOrder, clearMarks, settleCutOffReply } from "../shared/board";
+import {
+  boardFromFile,
+  boardOrder,
+  clearMarks,
+  numberScripts,
+  scriptByNumber,
+  settleCutOffReply,
+} from "../shared/board";
 import { availableFormat } from "../shared/formats";
 import {
   type Board,
@@ -168,6 +175,7 @@ export function mutateBoard<T>(sessionId: string, change: (board: Board) => T): 
     const before = await load(sessionId);
     const board = structuredClone(before);
     const result = change(board);
+    numberScripts(board.scripts);
     await writeJsonAtomic(join(mediaDir(session.seriesId, session.id), FILE), board);
     cache.set(sessionId, board);
     recordScriptChanges(ws, session, before, board);
@@ -428,7 +436,9 @@ async function editScripts(
   say: Say,
 ) {
   const targets =
-    plan.targets === "all" ? ordered : plan.targets.flatMap((n) => ordered[n - 1] ?? []);
+    plan.targets === "all"
+      ? ordered
+      : plan.targets.flatMap((n) => scriptByNumber(ordered, n) ?? []);
   const ready = targets.filter((s) => s.status === "ready");
   if (ready.length === 0) {
     await say({ text: "Chưa có kịch bản nào để sửa." });

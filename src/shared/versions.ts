@@ -17,8 +17,9 @@ export function copyScript(
   const live = chainOf(scripts, source).filter((s) => !s.deletedAt);
   const version = Math.max(1, ...live.map((s) => s.version ?? 1)) + 1;
   const last = live.at(-1) ?? source;
+  const { number: _, ...unnumbered } = structuredClone(source);
   const copy: Script = {
-    ...structuredClone(source),
+    ...unnumbered,
     id: fields.id,
     status: "ready",
     brief: {
