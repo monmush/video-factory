@@ -49,6 +49,10 @@ The operator sets how much one video may cost. The app picks the model and the l
 
   When none fits, it takes the cheapest. Main computes the pick with learned prices (`autoModel`) and saves it. It is picked again when the series length or its models change (`repickBudgetModel`).
 - **`seriesPickedModels(series)`** is what the app makes with. It is the series' hand-picked models, with the budget's model for speech and motion where nothing was picked by hand. A speaking model picked by hand is kept even under a budget.
+- **A new series can have its budget from the start.** The home "Series mới" form has "Ngân sách" beside the models, empty by default, with the same panel as the series page (`NewSeriesBudgetChip` and `BudgetPanel` in `budget-chip.tsx`). Its prices come from the same estimate without series videos (`newSeriesBudgetPrices`). With a budget, the models chip shows Tự động with the budget's model. The draft survives leaving the screen like the other fields.
+  - Creating the series checks the amount and the length with the same rule and refusal text as `setBudget` (`assertBudgetFits`, `budgetAt`), and saves the series with the budget and Tự động's model at once (`saveNewSeries` in `series-actions.ts`).
+  - The length is saved by `setBudget` itself, once the direction has been drafted (`budgetOnceDrafted`), because writing a length earlier would stop the drafting. A length the operator picked in the panel wins; without one, `setBudget` keeps the drafted length when it fits, otherwise the longest that fits. If the operator changes the budget in the meantime, this step is skipped.
+  - From outside, `create_series` takes `budget_usd` (with `target_seconds` as its length) through the same path.
 - **Setting a budget sets the length too.** The series length is kept when it fits the budget; otherwise it becomes the longest length that fits (`lengthForBudget`). The operator can pick another length in the panel. A budget below the shortest video (15 s on the cheapest model) is refused with `Video ngắn nhất 15 giây cần khoảng $X`.
 - **The lengths** are the series "Độ dài" choices (`GUIDE_LENGTH_CHOICES` and `lengthChoices`, 15 s to 3 min 30), one list for both places. "Dài nhất" never says more than 3 min 30.
 - **Activity log:** `budget-set` records the amount, the length, the model and the price per video.
@@ -57,11 +61,13 @@ The operator sets how much one video may cost. The app picks the model and the l
 
 `src/shared/cost/ceiling.ts`; the runner in `src/main/video/runner.ts`.
 
-- **Fixed once, when spending starts** (`spendingStarts`), and stored as `job.ceilingUsd`:
+- **Fixed once, when spending starts or goes on**, and stored as `job.ceilingUsd`. One decision for every start (`startUnderBudget`, `src/shared/cost/budget-start.ts`; the runner's `spendingStarts` for the hold button, "Giữ để tạo hết", orders, `make_videos` and the assistant):
   - normally, the budget × 1.3 (`ceilingOfBudget`, the same 30% room as the batch maximum);
-  - for a video kept over budget (`keptOverBudget`), the larger of the budget and its exact price, × 1.3 (`startingCeilingUsd`).
+  - for a video kept over budget (`keptOverBudget`), the larger of the budget and its price, × 1.3 (`startingCeilingUsd`).
 
-  Changing the budget later does not move the ceiling of a video already started. A video started before its series had a budget has no ceiling.
+  The price counts what the video already spent (`priceWithSpentUsd`: spent, in flight and still to make). Changing the budget later does not move the ceiling of a video that has one.
+- **A video started before its series had a budget** (9 December evening) has no ceiling until it goes on. When it is started again or continued (failed, stopped or paused for review), it gets one by the same rule. If what it spent plus what it still needs is over the budget and it was not kept, it waits for the operator like a staged video over budget. It cannot be staged again without losing what it made, so its card shows only "Giữ nguyên", and the refusal says `Video bắt đầu trước khi có ngân sách và vượt: đã chi $A, tổng khoảng $X trên $Y. Chọn Giữ nguyên để tạo tiếp.` A video the app goes on making after a relaunch also gets its ceiling then (`ceilingOnRelaunch`); the runner holds it there like any other. Finished videos and series without a budget are untouched; fixes by hand keep their own rule.
+- **A video stopped at its ceiling stays held.** A video that has a ceiling, is not being made, and whose spent plus cost to finish passes its ceiling (`cannotGoOnUnderCeiling`) is not counted or started by "Giữ để tạo hết" or `runAll`. Starting it alone holds it again with the price to go on (`heldBeforeGoingOn`, never $0), so its card shows Tiếp tục. From outside, `list_videos` and `read_prices` show it as waiting at its ceiling (`ceilingWait`), and `continue_video` works on it.
 - **The runner holds what would pass it.** Each paid step's price is added to what is spent, in flight, and still being sent (`withinCeiling`; without the last, a fixture run sent all speaking clips at once and passed the ceiling). A step that would pass the ceiling is held; the other steps go on.
   - The comparison has no rounding room: $1.299 spent and a $0.004 step pass a $1.30 ceiling only if they fit exactly (`mayPayUnderCeiling` allows floating-point error only).
   - When only held steps are left, and nothing is busy or in flight, the video stops with `atCeiling = { neededUsd, at }` (`stuckAtCeiling`, `heldAtCeiling`).
@@ -142,10 +148,12 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
   With `amount`, it also gives the longest length each model reaches for that amount.
 - **`set_budget`** (free, chat and outside): `usd` (null clears the budget) and an optional `seconds`. A length no model can make for that amount is refused with the longest one that fits. It waits for a series direction still being drafted. `update_series_direction` saves a new length through the same path as the app, so Tự động picks its model again. It answers with Tự động's model, the price per video and the ceiling.
 - **`fit_to_budget`** (own AI, chat and outside): "Đưa về ngân sách" for the numbers given. It answers what was shortened, what could not be, and what is being staged again; the new price is read with `read_prices`.
-- **`keep_over_budget`** (free, chat and outside): "Giữ nguyên" for one video, only when the operator says so.
+- **`keep_over_budget`** (free, chat and outside): "Giữ nguyên" for one video, only when the operator says so. It also works for a video started before the budget that is over it.
+- **`shorten_scripts`** (own AI, chat and outside): the Kịch bản toolbar's "Rút gọn" for unstaged scripts whose estimate is over the budget (all of them when no numbers are given).
+- **`create_series`** (outside) takes `budget_usd`, checked and saved as on the home form.
 - **Starting an over-budget video that was not kept is refused** in `make_videos` (and left out of an order) with the price, the budget and these two tools. `list_videos` says the same.
 - **`continue_video`** (paid, outside): the card's Tiếp tục. It is quoted at `neededUsd` and started only with the quote, within the daily limit.
-  - `list_videos` names a video waiting at its ceiling and the amount it needs.
+  - `list_videos` names a video waiting at its ceiling with its ceiling, what it spent and the amount it needs; its quote names the new ceiling.
   - `make_videos` refuses it and points to `continue_video`.
   - `stop_video` on it (or without a number) is the card's Dừng.
 - **The ceiling applies to outside agents too.** It belongs to the video, not to whoever started it. `make_videos` says so.
@@ -153,5 +161,7 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 
 ## Not done
 
-- The home "Series mới" form has no budget. It has no length field, and setting the series direction at creation would block the drafting of the direction. The budget is set on the series page.
+- On the home form the panel's length list starts from the series' default length; a length stated in the description is only known after drafting, so it is kept only when the operator did not pick one.
+- A video started before the budget that is over it can only be kept, not brought back to the budget.
+- In fixture mode "Rút gọn" reports a script as shortened without making it shorter, and director limits have no visible effect, so `fit_to_budget` leaves the price as it was.
 - The ceiling counts the app's estimates of each step, not the provider's bill.

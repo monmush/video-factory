@@ -1,5 +1,5 @@
 import { boardOrder } from "@shared/board";
-import { waitsForBudgetChoice } from "@shared/cost/budget-batch";
+import { startUnderBudget } from "@shared/cost/budget-start";
 import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estimate";
 import { estimateText } from "@shared/cost/table";
 import type { Script } from "@shared/ipc";
@@ -81,9 +81,12 @@ export function MakeAll({ sessionId, batch }: { sessionId: string; batch: Batch 
   const ordered = orderOpen(session.order) ? unsettledIds(session.order) : [];
   const stalled = batch.stalled.filter((s) => !ordered.includes(s.id));
   const staged = stalled.filter(isStaged);
-  const waits = (s: Script) =>
-    waitsForBudgetChoice(batch.jobOf(s.id), batch.make.budgetUsd) ||
-    Boolean(batch.jobOf(s.id)?.atCeiling);
+  const waits = (s: Script) => {
+    const job = batch.jobOf(s.id);
+    return Boolean(
+      job && (job.atCeiling || startUnderBudget(job, batch.make.budgetUsd).kind !== "go"),
+    );
+  };
   const ready = staged.filter((s) => !waits(s));
   const leftOver = staged.length - ready.length;
   if (stalled.length <= 1 || ready.length === 0) return null;

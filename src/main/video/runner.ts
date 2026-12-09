@@ -26,12 +26,24 @@ import {
 import { BOOKEND_SLOTS, type BookendSlot } from "../../shared/bookends";
 import { rejectClip, rejectSegmentClip, swapHeard } from "../../shared/clip-check";
 import { copyCarries } from "../../shared/copy-job";
-import { seriesPickedModels, startingCeilingUsd } from "../../shared/cost/budget";
-import { overBudgetRefusal, waitsForBudgetChoice } from "../../shared/cost/budget-batch";
+import { seriesPickedModels } from "../../shared/cost/budget";
 import {
+  mayKeepOverBudget,
+  overBudgetRefusal,
+  priceWithSpentUsd,
+  waitsForBudgetChoice,
+} from "../../shared/cost/budget-batch";
+import {
+  type BudgetStart,
+  ceilingOnRelaunch,
+  startUnderBudget,
+} from "../../shared/cost/budget-start";
+import {
+  ceilingWait,
   continuedPastCeiling,
   heardWithinCeiling,
   heldAtCeiling,
+  heldBeforeGoingOn,
   mayStartSend,
   raisedForWorkByHand,
   redoFits,
@@ -53,7 +65,6 @@ import {
 } from "../../shared/cost/charges";
 import { tighterLimits } from "../../shared/cost/director-limits";
 import {
-  costToFinishUsd,
   frameUsd,
   shotEstimateUsd,
   soundAskUsd,
@@ -850,6 +861,7 @@ export async function startRunner(): Promise<void> {
   void scriptsFollowTheirVideos();
   const resumed = [...jobs.values()].filter(resumesOnStart);
   if (resumed.length) console.log(`[video] resuming ${resumed.length} job(s)`);
+  await ceilingsOnRelaunch(resumed);
   timer ??= setInterval(pump, TICK_MS);
   unwatchBoard ??= onBoardChanged((sessionId, board) => {
     void syncScripts(sessionId, board.scripts);
@@ -859,6 +871,16 @@ export async function startRunner(): Promise<void> {
   });
   schedule();
   noticeMaking();
+}
+
+async function ceilingsOnRelaunch(resumed: readonly VideoJob[]) {
+  const ws = await getWorkspace();
+  for (const job of resumed) {
+    const budgetUsd = ws.series.find((s) => s.id === job.seriesId)?.budget?.usd;
+    if (budgetUsd !== undefined && job.ceilingUsd === undefined) {
+      await update(jobKey(job), (current) => ceilingOnRelaunch(current, budgetUsd));
+    }
+  }
 }
 
 async function wokeUp() {
@@ -1167,11 +1189,10 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
         refused = true;
         return job;
       }
-      if (budgetChoiceWaits(job, series)) return job;
-      return resumeJob(
-        spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
-        nowIso(),
-      );
+      const decision = spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso());
+      if (decision.kind === "over-budget") return job;
+      if (decision.kind === "held") return decision.job;
+      return resumeJob(decision.job, nowIso());
     });
     return refused;
   });
@@ -1179,20 +1200,12 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
   return null;
 }
 
-function budgetChoiceWaits(job: VideoJob | undefined, series: Series | undefined) {
-  if (!job || !series?.budget) return false;
-  return waitsForBudgetChoice(
-    followSeriesModels(job, seriesPickedModels(series)),
-    series.budget.usd,
-  );
-}
-
 function assertWithinBudget(job: VideoJob | undefined, series: Series | undefined) {
-  if (job && series?.budget && budgetChoiceWaits(job, series)) {
-    throw new Error(
-      overBudgetRefusal(followSeriesModels(job, seriesPickedModels(series)), series.budget.usd),
-    );
-  }
+  if (!job || !series?.budget) return;
+  if (spendingStarts(job, series, nowIso()).kind !== "over-budget") return;
+  throw new Error(
+    overBudgetRefusal(followSeriesModels(job, seriesPickedModels(series)), series.budget.usd),
+  );
 }
 
 function assertNotOnlyRefusedLines(job: VideoJob | undefined) {
@@ -1214,14 +1227,10 @@ function narrationUnreadText(job: VideoJob, all: readonly Asset[]): string | nul
   return id ? voiceNotReadText(all.find((a) => a.id === id)?.name ?? "?") : null;
 }
 
-function spendingStarts(job: VideoJob, series: Series | undefined, now: string): VideoJob {
+function spendingStarts(job: VideoJob, series: Series | undefined, now: string): BudgetStart {
   const ready = followSeriesModels(job, series ? seriesPickedModels(series) : undefined);
-  if (ready.status !== "idle") return ready;
-  const first = withFirstPass(ready, now);
-  if (!series?.budget) return first;
-  const exact = costToFinishUsd(first) ?? 0;
-  const kept = Boolean(first.keptOverBudget);
-  return { ...first, ceilingUsd: startingCeilingUsd(series.budget.usd, exact, kept) };
+  const first = ready.status === "idle" ? withFirstPass(ready, now) : ready;
+  return startUnderBudget(first, series?.budget?.usd);
 }
 
 function charged(
@@ -1518,7 +1527,7 @@ export async function keepOverBudget(sessionId: string, scriptId: string): Promi
   await ensureLoaded();
   let kept = false;
   await update(keyOf(sessionId, scriptId), (job) => {
-    if (!stagedToMake(job) || !videoUntouched(job)) return job;
+    if (!mayKeepOverBudget(job)) return job;
     kept = true;
     return { ...job, keptOverBudget: true };
   });
@@ -1538,7 +1547,7 @@ export async function continueAtCeiling(
   await assertRoomFor(1);
   const resumed = await update(key, (job) => {
     if (holdAsShown(job, shownUsd).at !== held.at) throw new Error(PRICE_CHANGED);
-    return continuedPastCeiling(job, nowIso());
+    return continuedPastCeiling(heldBeforeGoingOn(job), nowIso());
   });
   if (!resumed) throw new Error(NOT_HELD);
   return null;
@@ -1548,7 +1557,7 @@ const NOT_HELD = "Video này không chờ thêm tiền";
 const PRICE_CHANGED = "Giá đã đổi, xem giá mới rồi giữ lại";
 
 function holdAsShown(job: VideoJob | undefined, shownUsd: number): AtCeiling {
-  const held = job?.atCeiling;
+  const held = job && ceilingWait(job);
   if (!held) throw new Error(NOT_HELD);
   if (held.neededUsd > shownUsd + SHOWN_PRICE_ROUNDING_USD) throw new Error(PRICE_CHANGED);
   return held;
@@ -1566,7 +1575,7 @@ async function noteOverBudget(key: string, when: "after-staging" | "budget-chang
   if (!job || !budget || !waitsForBudgetChoice(job, budget.usd)) return;
   if (when === "budget-changed" && job.overBudgetNotedUsd === budget.usd) return;
   await update(key, (j) => ({ ...j, overBudgetNotedUsd: budget.usd }));
-  const usd = costToFinishUsd(job) ?? 0;
+  const usd = priceWithSpentUsd(job);
   record({
     name: "video-over-budget",
     sessionId: job.sessionId,
@@ -1811,7 +1820,7 @@ export async function runAll(sessionId: string, only?: readonly string[]): Promi
         script &&
         !job.atCeiling &&
         makeableNow(job, script, placeNow, all) &&
-        !budgetChoiceWaits(job, series),
+        spendingStarts(job, series, nowIso()).kind === "go",
     );
   };
   const committed = committedIds(session, board.scripts).filter(
@@ -1840,14 +1849,11 @@ export async function runAll(sessionId: string, only?: readonly string[]): Promi
       continue;
     }
     await inCurrentPlace(sessionId, (placeNow) =>
-      update(key, (job) =>
-        toMake(scriptId, job, placeNow)
-          ? runThrough(
-              spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
-              nowIso(),
-            )
-          : job,
-      ),
+      update(key, (job) => {
+        if (!toMake(scriptId, job, placeNow)) return job;
+        const decision = spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso());
+        return decision.kind === "go" ? runThrough(decision.job, nowIso()) : job;
+      }),
     );
   }
   if (refusals.size) throw new Error([...refusals].join(". "));

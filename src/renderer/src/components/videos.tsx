@@ -1,6 +1,6 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
 import { seriesPickedModels } from "@shared/cost/budget";
-import { waitsForBudgetChoice } from "@shared/cost/budget-batch";
+import { priceWithSpentUsd, waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { spentUsd } from "@shared/cost/charges";
 import { costToFinishUsd, inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
 import { swapsTheVoice } from "@shared/cost/swap-cost";
@@ -822,6 +822,20 @@ function VideoCard({
         Dừng
       </HoldButton>
     );
+  } else if (job.atCeiling) {
+    cost = shownCost;
+    action = <AtCeilingActions ids={ids} neededUsd={job.atCeiling.neededUsd} run={run} />;
+  } else if (make.budgetUsd !== undefined && waitsForBudgetChoice(job, make.budgetUsd)) {
+    cost = shownCost;
+    action = (
+      <OverBudgetChoices
+        sessionId={sessionId}
+        scriptId={script.id}
+        usd={priceWithSpentUsd(job)}
+        fitted={false}
+        stagesAgain={false}
+      />
+    );
   } else if (job.status === "review") {
     cost = hasPlanTable(job) ? null : shownCost;
     action = (
@@ -837,9 +851,6 @@ function VideoCard({
         Tải xuống
       </Button>
     );
-  } else if (job.atCeiling) {
-    cost = shownCost;
-    action = <AtCeilingActions ids={ids} neededUsd={job.atCeiling.neededUsd} run={run} />;
   } else if (stagingFailedBeforeSpending) {
     action = staging.canStage ? (
       <Button variant="outline" onClick={stageThis}>

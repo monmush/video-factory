@@ -2,6 +2,7 @@ import { segmentEstimateUsd } from "../model-requests";
 import { sentRequests, stepKey } from "../paid-work";
 import { reservedUsd, sendingOf } from "../request-reconcile";
 import {
+  type AtCeiling,
   type JobAction,
   type JobStep,
   resumeJob,
@@ -205,6 +206,25 @@ export function shortfallUsd(job: VideoJob): number {
 }
 
 const centsUp = (usd: number) => Math.ceil(usd * 100 - 1e-9) / 100;
+
+export const cannotGoOnUnderCeiling = (job: VideoJob) =>
+  job.ceilingUsd !== undefined &&
+  !job.atCeiling &&
+  job.status !== "running" &&
+  job.status !== "waiting" &&
+  job.status !== "done" &&
+  !mayPayUnderCeiling(committedUsd(job), costToFinishUsd(job) ?? 0, job.ceilingUsd);
+
+export function ceilingWait(job: VideoJob): AtCeiling | undefined {
+  if (job.atCeiling) return job.atCeiling;
+  if (!cannotGoOnUnderCeiling(job)) return undefined;
+  return { neededUsd: centsUp(shortfallUsd(job)), at: job.updatedAt };
+}
+
+export function heldBeforeGoingOn(job: VideoJob): VideoJob {
+  const wait = ceilingWait(job);
+  return wait && !job.atCeiling ? { ...job, atCeiling: wait } : job;
+}
 
 export function neededToGoOnUsd(job: VideoJob, held: readonly JobAction[]): number {
   if (job.ceilingUsd === undefined || !held.length) return 0;

@@ -1,5 +1,7 @@
 import { formatSeconds } from "@shared/board";
 import {
+  autoModel,
+  type BudgetModelId,
   budgetRows,
   budgetTooSmall,
   lengthFitsBudget,
@@ -11,9 +13,9 @@ import {
 } from "@shared/cost/budget";
 import { formatCost } from "@shared/credits";
 import type { Series } from "@shared/ipc";
-import { modelName } from "@shared/models";
+import { modelName, type SeriesModels } from "@shared/models";
 import { lengthChoices, seriesTargetSec } from "@shared/series-guide";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
@@ -33,42 +35,139 @@ const NO_BUDGET = "Không";
 
 export function BudgetChip({ series }: { series: Series }) {
   const [open, setOpen] = useState(false);
+  const [table, tableError] = usePrices(open, () => api.invoke("series:budget-prices", series.id));
   const usd = series.budget?.usd;
+  const save = async (asked: BudgetAsked | null) => {
+    await api.invoke("series:set-budget", {
+      seriesId: series.id,
+      usd: asked?.usd ?? null,
+      ...(asked ? { seconds: asked.seconds } : {}),
+    });
+    await refreshWorkspace();
+    setOpen(false);
+  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <SettingChip
-            aria-label={BUDGET_LABEL}
-            value={usd === undefined ? NO_BUDGET : formatCost(usd)}
-          />
-        }
-      />
+      <PopoverTrigger render={<SettingChip aria-label={BUDGET_LABEL} value={chipValue(usd)} />} />
       <PopoverPopup side="bottom" className="w-96">
-        {open && <BudgetPanel series={series} onDone={() => setOpen(false)} />}
+        {open && (
+          <BudgetPanel
+            usd={usd}
+            targetSec={seriesTargetSec(series)}
+            byHand={videoPickedByHand(series.models)}
+            table={table}
+            tableError={tableError}
+            onSave={save}
+          />
+        )}
       </PopoverPopup>
     </Popover>
   );
 }
 
-function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void }) {
-  const [table, setTable] = useState<PerSecByModel | null>(null);
-  const [draft, setDraft] = useState(draftOf(series.budget?.usd));
-  const [pickedSec, setPickedSec] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const inputId = useId();
+export interface NewSeriesBudget {
+  usd: number;
+  model: BudgetModelId;
+  seconds?: number;
+}
 
+export function NewSeriesBudgetChip({
+  value,
+  onChange,
+  models,
+  targetSec,
+}: {
+  value: NewSeriesBudget | null;
+  onChange: (value: NewSeriesBudget | null) => void;
+  models: SeriesModels;
+  targetSec: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [table, tableError] = usePrices(open, () => api.invoke("series:new-budget-prices", models));
+  const save = async (asked: BudgetAsked | null) => {
+    onChange(
+      asked && table
+        ? {
+            usd: asked.usd,
+            model: autoModel(asked.usd, asked.seconds, table),
+            ...(asked.picked ? { seconds: asked.seconds } : {}),
+          }
+        : null,
+    );
+    setOpen(false);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={<SettingChip aria-label={BUDGET_LABEL} value={chipValue(value?.usd)} />}
+      />
+      <PopoverPopup side="bottom" className="w-96">
+        {open && (
+          <BudgetPanel
+            usd={value?.usd}
+            targetSec={value?.seconds ?? targetSec}
+            byHand={videoPickedByHand(models)}
+            table={table}
+            tableError={tableError}
+            onSave={save}
+          />
+        )}
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+const chipValue = (usd: number | undefined) => (usd === undefined ? NO_BUDGET : formatCost(usd));
+
+function usePrices(
+  open: boolean,
+  load: () => Promise<PerSecByModel>,
+): [PerSecByModel | null, string | null] {
+  const [table, setTable] = useState<PerSecByModel | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const loader = useRef(load);
+  loader.current = load;
   useEffect(() => {
+    if (!open) return;
     let live = true;
-    api
-      .invoke("series:budget-prices", series.id)
+    setError(null);
+    loader
+      .current()
       .then((prices) => live && setTable(prices))
       .catch((e) => live && setError(errorMessage(e)));
     return () => {
       live = false;
     };
-  }, [series.id]);
+  }, [open]);
+  return [table, error];
+}
+
+interface BudgetAsked {
+  usd: number;
+  seconds: number;
+  picked: boolean;
+}
+
+function BudgetPanel({
+  usd,
+  targetSec,
+  byHand,
+  table,
+  tableError,
+  onSave,
+}: {
+  usd: number | undefined;
+  targetSec: number;
+  byHand: boolean;
+  table: PerSecByModel | null;
+  tableError: string | null;
+  onSave: (asked: BudgetAsked | null) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(draftOf(usd));
+  const [pickedSec, setPickedSec] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputId = useId();
 
   const amount = amountOf(draft);
   const valid = amount > 0;
@@ -77,26 +176,23 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
     table && valid && !tooSmall
       ? pickedSec !== null && lengthFitsBudget(amount, pickedSec, table)
         ? pickedSec
-        : lengthForBudget(amount, seriesTargetSec(series), table)
+        : lengthForBudget(amount, targetSec, table)
       : null;
 
-  const save = async (usd: number | null, sec?: number) => {
+  const save = async (asked: BudgetAsked | null) => {
     setBusy(true);
     setError(null);
     try {
-      await api.invoke("series:set-budget", {
-        seriesId: series.id,
-        usd,
-        ...(sec === undefined ? {} : { seconds: sec }),
-      });
-      await refreshWorkspace();
-      onDone();
+      await onSave(asked);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
+  const saveAmount = () =>
+    seconds !== null &&
+    void save({ usd: amount, seconds, picked: pickedSec !== null && pickedSec === seconds });
 
   return (
     <div className="flex flex-col gap-3">
@@ -113,7 +209,7 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
             autoFocus
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && seconds !== null) void save(amount, seconds);
+              if (e.key === "Enter") saveAmount();
             }}
           />
         </span>
@@ -127,7 +223,7 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
       {table && seconds !== null && (
         <>
           <div className="flex flex-wrap gap-1.5">
-            {lengthChoices(seriesTargetSec(series)).map((sec) => (
+            {lengthChoices(targetSec).map((sec) => (
               <Button
                 key={sec}
                 variant={sec === seconds ? "secondary" : "outline"}
@@ -141,7 +237,7 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
             ))}
           </div>
           <ul className="flex flex-col">
-            {budgetRows(amount, seconds, table, videoPickedByHand(series.models)).map((row) => (
+            {budgetRows(amount, seconds, table, byHand).map((row) => (
               <li
                 key={row.model}
                 className={cn(
@@ -169,18 +265,16 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
           </ul>
         </>
       )}
-      {error && <p className="text-destructive-foreground">{error}</p>}
+      {(error ?? tableError) && (
+        <p className="text-destructive-foreground">{error ?? tableError}</p>
+      )}
       <div className="flex justify-end gap-2">
-        {series.budget && (
+        {usd !== undefined && (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void save(null)}>
             Bỏ ngân sách
           </Button>
         )}
-        <Button
-          size="sm"
-          disabled={busy || seconds === null}
-          onClick={() => seconds !== null && void save(amount, seconds)}
-        >
+        <Button size="sm" disabled={busy || seconds === null} onClick={saveAmount}>
           Lưu
         </Button>
       </div>

@@ -529,7 +529,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
 
   define({
     name: "create_series",
-    description: `Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): ${FORMATS_TEXT}. Trả về series như read_series, kèm việc còn lại.`,
+    description: `Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. budget_usd (tùy chọn) là ngân sách mỗi video, như set_budget: Tự động chọn mô hình tốt nhất vừa ngân sách; target_seconds đi cùng phải vừa ngân sách, bỏ trống thì lấy độ dài dài nhất vừa. Số tiền quá nhỏ hoặc độ dài không vừa thì bị từ chối kèm số cần: báo người dùng, không tự đổi số. Chỉ đặt khi người dùng nêu số tiền; đổi hay bỏ sau bằng set_budget. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): ${FORMATS_TEXT}. Trả về series như read_series, kèm việc còn lại.`,
     shape: {
       name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
       format: z
@@ -539,6 +539,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       direction: DIRECTION.optional(),
       product_mention: PRODUCT_MENTION_ARG.optional(),
       target_seconds: TARGET_SECONDS_ARG.optional(),
+      budget_usd: z.number().positive().max(100).optional().describe("Ngân sách mỗi video (USD)"),
       characters: ITEMS_ARG("Nhân vật").optional(),
       products: ITEMS_ARG("Sản phẩm").optional(),
       places: ITEMS_ARG("Bối cảnh").optional(),
@@ -574,6 +575,12 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
               ...(args.characters_described ? { castMentioned: args.characters_described } : {}),
             }
           : undefined,
+        args.budget_usd === undefined
+          ? undefined
+          : {
+              usd: args.budget_usd,
+              ...(args.target_seconds === undefined ? {} : { seconds: args.target_seconds }),
+            },
       );
       return `Đã tạo series. Người dùng thấy ngay trong M5 Studio.\n\n${await seriesText(series.id)}`;
     },

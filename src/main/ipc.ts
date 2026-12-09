@@ -14,6 +14,7 @@ import {
   type VoiceMakeAsk,
   type VoiceSampleAsk,
 } from "../shared/ipc";
+import { seriesModels } from "../shared/models";
 import { isPictureShape, pictureModelIdOf } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
 import { isStarterKind } from "../shared/starters";
@@ -36,7 +37,15 @@ import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./ass
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
 import { pickBookend, saveSeriesBookends } from "./bookends";
-import { batchBudget, budgetPrices, fitToBudget, setBudget, shortenScripts } from "./budget";
+import {
+  type BudgetAsked,
+  batchBudget,
+  budgetPrices,
+  fitToBudget,
+  newSeriesBudgetPrices,
+  setBudget,
+  shortenScripts,
+} from "./budget";
 import { CHAT_FILE_EXTENSIONS, stageChatFiles } from "./chat/files";
 import { chatInfo, rememberChoice } from "./chat/models";
 import * as chat from "./chat/runtime";
@@ -260,7 +269,9 @@ export function registerIpc() {
   });
 
   handle("workspace:get", getWorkspace);
-  handle("series:create", (input) => saveNewSeries(input));
+  handle("series:create", ({ budget, ...input }) =>
+    saveNewSeries(input, undefined, budgetAsked(budget)),
+  );
   handle("series:draft-guide", draftGuide);
   handle("series:pick-bookend", pickBookend);
   handle("series:answer-guide", answerSeriesQuestion);
@@ -269,6 +280,7 @@ export function registerIpc() {
     return saveSeriesChange(id, () => change);
   });
   handle("series:budget-prices", (seriesId) => budgetPrices(seriesId));
+  handle("series:new-budget-prices", (models) => newSeriesBudgetPrices(seriesModels(models)));
   handle("series:set-budget", ({ seriesId, usd, seconds }) =>
     setBudget(seriesId, typeof usd === "number" ? usd : null, clampTarget(seconds) ?? undefined),
   );
@@ -707,4 +719,12 @@ export function registerIpc() {
     await writeSettings({ textProvider: provider });
     return aiStatus();
   });
+}
+
+function budgetAsked(
+  given: { usd?: unknown; seconds?: unknown } | undefined,
+): BudgetAsked | undefined {
+  if (typeof given?.usd !== "number") return undefined;
+  const seconds = clampTarget(given.seconds);
+  return seconds === null ? { usd: given.usd } : { usd: given.usd, seconds };
 }

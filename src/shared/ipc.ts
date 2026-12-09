@@ -603,7 +603,10 @@ export interface IpcContract {
   "dev:delete-profile": { args: [id: string]; result: DevProfiles | null };
   "theme:set": { args: [preference: ThemePreference]; result: null };
   "workspace:get": { args: []; result: Workspace };
-  "series:create": { args: [input: SeriesInput]; result: Series };
+  "series:create": {
+    args: [input: SeriesInput & { budget?: { usd: number; seconds?: number } }];
+    result: Series;
+  };
   "series:update": {
     args: [input: SeriesUpdate];
     result: Series;
@@ -615,6 +618,7 @@ export interface IpcContract {
   "series:draft-guide": { args: [id: string]; result: Series };
   "series:delete": { args: [id: string]; result: null };
   "series:budget-prices": { args: [seriesId: string]; result: PerSecByModel };
+  "series:new-budget-prices": { args: [models: SeriesModels | undefined]; result: PerSecByModel };
   "series:set-budget": {
     args: [input: { seriesId: string; usd: number | null; seconds?: number }];
     result: BudgetSaved;
@@ -907,6 +911,7 @@ export const IPC_CHANNELS = [
   "series:draft-guide",
   "series:delete",
   "series:budget-prices",
+  "series:new-budget-prices",
   "series:set-budget",
   "series:pick-bookend",
   "notes:update",

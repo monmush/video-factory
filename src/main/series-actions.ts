@@ -1,15 +1,18 @@
 import type { ActivityEvent } from "../shared/activity";
+import { availableFormat } from "../shared/formats";
 import type { Series, Session } from "../shared/ipc";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { record, recordDerived } from "./activity";
-import { repickBudgetModel } from "./budget";
+import { type BudgetAsked, newSeriesBudget, repickBudgetModel, setBudget } from "./budget";
 import * as chat from "./chat/runtime";
-import { draftGuide } from "./series-guide";
+import { draftGuide, draftSettled } from "./series-guide";
 import {
   changeSeries,
   createSeries,
   createSession,
+  getWorkspace,
   type NewSeriesDirection,
+  newSeriesTargetSec,
   type SeriesChange,
 } from "./store";
 import * as video from "./video/runner";
@@ -28,16 +31,44 @@ const seriesSaved = (series: Series, created: boolean): ActivityEvent => ({
   places: series.environmentIds.length,
 });
 
+type NewSeriesInput = Parameters<typeof createSeries>[0];
+
+async function budgetOfNew(
+  asked: BudgetAsked,
+  given: NewSeriesInput,
+  direction: NewSeriesDirection | undefined,
+) {
+  const input = typeof given === "function" ? given(await getWorkspace()) : given;
+  const format = availableFormat(input.format);
+  return newSeriesBudget(asked, input.models, newSeriesTargetSec(format, direction));
+}
+
 export async function saveNewSeries(
-  input: Parameters<typeof createSeries>[0],
+  input: NewSeriesInput,
   direction?: NewSeriesDirection,
+  budget?: BudgetAsked,
 ): Promise<Series> {
-  const series = await createSeries(input, direction);
+  const startingBudget = budget ? await budgetOfNew(budget, input, direction) : undefined;
+  const series = await createSeries(input, direction, startingBudget);
   recordDerived(() => [seriesSaved(series, true)]);
   if (!series.guide) {
     void draftGuide(series.id).catch((e) => console.warn("[series] draft failed:", e.message));
   }
-  return series;
+  if (!budget) return series;
+  const saved = budgetOnceDrafted(series.id, budget);
+  if (!series.guide && series.guidance) {
+    void saved.catch((e) => console.warn("[budget] new series:", e.message));
+    return series;
+  }
+  await saved;
+  return (await getWorkspace()).series.find((s) => s.id === series.id) ?? series;
+}
+
+async function budgetOnceDrafted(seriesId: string, { usd, seconds }: BudgetAsked) {
+  await draftSettled(seriesId);
+  const now = (await getWorkspace()).series.find((s) => s.id === seriesId);
+  if (now?.budget?.usd !== usd) return;
+  await setBudget(seriesId, usd, seconds);
 }
 
 export async function saveSeriesChange(
