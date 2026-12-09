@@ -1,6 +1,6 @@
-import { LayoutGrid, Rows3 } from "lucide-react";
+import { Layers, LayoutGrid, Rows3 } from "lucide-react";
 import type { ReactNode } from "react";
-import { type BoardLayout, preferLayout } from "@/lib/board";
+import { type BoardLayout, preferLayout, preferStackVersions } from "@/lib/board";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 
@@ -30,5 +30,26 @@ export function LayoutToggle({ sessionId, layout }: { sessionId: string; layout:
         </Button>
       ))}
     </fieldset>
+  );
+}
+
+export function StackToggle({ on }: { on: boolean }) {
+  return (
+    <div className="flex rounded-[var(--control-radius)] border p-0.5">
+      <Button
+        variant="ghost-muted"
+        size="icon-xs"
+        className={cn(
+          "rounded-[calc(var(--control-radius)-2px)]",
+          on && "bg-accent text-foreground",
+        )}
+        aria-label="Gộp các bản"
+        title="Gộp các bản"
+        aria-pressed={on}
+        onClick={() => preferStackVersions(!on)}
+      >
+        <Layers />
+      </Button>
+    </div>
   );
 }
