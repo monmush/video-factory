@@ -4,27 +4,32 @@ export interface Release {
   changes: string[];
 }
 
-export const nextBuildChanges: string[] = [
-  "Chọn sản phẩm cho kịch bản mới ngay ở ô nhập yêu cầu. Kịch bản mới luôn có sản phẩm của series, trừ khi bạn chọn không có sản phẩm.",
-  "Khung chat không còn quay mãi ở một bước bị ngắt khi app tắt giữa chừng.",
-  "Các bản của cùng một kịch bản gộp thành một chồng thẻ, bản bạn chọn nằm trên cùng và chỉ bản đó được đưa đi làm video.",
-  'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
-  "Trang chủ mới: chọn thể loại video rồi mô tả series ngay tại đó. Kịch bản và cách dựng cảnh đi theo thể loại đã chọn.",
-  "Có sẵn ba nhân vật mẫu, kèm ảnh và giọng, để bắt đầu series ngay mà không phải tạo nhân vật.",
-  "Thêm hai thể loại: Kể chuyện có giọng đọc và Video không lộ mặt.",
-  "Chọn thể loại sẽ điền sẵn một mô tả mẫu để bạn sửa lại.",
-  "Có sẵn bốn bối cảnh mẫu để dùng ngay cho series mới.",
-  "Trang chủ có lựa chọn Tự do khi bạn không theo thể loại nào.",
-  "Đổi bối cảnh của series không còn làm đổi cảnh của video đang tạo.",
-  "Video tạo riêng chỉ dừng để nghe và xem cảnh chính khi series chưa có video nào đã tải về.",
-  "Ở bước Kịch bản, giữ một nút để tạo hết video: ứng dụng tự dàn dựng rồi tạo video.",
-  "Thiết lập của series hiện ngay trên trang series: đổi độ dài, thêm sản phẩm hay sửa định hướng là lưu luôn.",
-  "Mất mạng hoặc tắt app giữa chừng không còn làm một bước bị tính tiền hai lần.",
-  "Thêm mô hình video Happy Wan và Happy Wan Prime, mô hình ảnh Nano Banana 3; FLUX 3 được thay bằng FLUX 3.1.",
-  "Video mới dùng Happy Wan khi để mô hình Tự động, thay cho Wan 3.0.",
-];
+export const nextBuildChanges: string[] = [];
 
 const RELEASES: Release[] = [
+  {
+    date: "2026-12-09",
+    version: "0.5.0",
+    changes: [
+      "Chọn sản phẩm cho kịch bản mới ngay ở ô nhập yêu cầu. Kịch bản mới luôn có sản phẩm của series, trừ khi bạn chọn không có sản phẩm.",
+      "Khung chat không còn quay mãi ở một bước bị ngắt khi app tắt giữa chừng.",
+      "Các bản của cùng một kịch bản gộp thành một chồng thẻ, bản bạn chọn nằm trên cùng và chỉ bản đó được đưa đi làm video.",
+      'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
+      "Trang chủ mới: chọn thể loại video rồi mô tả series ngay tại đó. Kịch bản và cách dựng cảnh đi theo thể loại đã chọn.",
+      "Có sẵn ba nhân vật mẫu, kèm ảnh và giọng, để bắt đầu series ngay mà không phải tạo nhân vật.",
+      "Thêm hai thể loại: Kể chuyện có giọng đọc và Video không lộ mặt.",
+      "Chọn thể loại sẽ điền sẵn một mô tả mẫu để bạn sửa lại.",
+      "Có sẵn bốn bối cảnh mẫu để dùng ngay cho series mới.",
+      "Trang chủ có lựa chọn Tự do khi bạn không theo thể loại nào.",
+      "Đổi bối cảnh của series không còn làm đổi cảnh của video đang tạo.",
+      "Video tạo riêng chỉ dừng để nghe và xem cảnh chính khi series chưa có video nào đã tải về.",
+      "Ở bước Kịch bản, giữ một nút để tạo hết video: ứng dụng tự dàn dựng rồi tạo video.",
+      "Thiết lập của series hiện ngay trên trang series: đổi độ dài, thêm sản phẩm hay sửa định hướng là lưu luôn.",
+      "Mất mạng hoặc tắt app giữa chừng không còn làm một bước bị tính tiền hai lần.",
+      "Thêm mô hình video Happy Wan và Happy Wan Prime, mô hình ảnh Nano Banana 3; FLUX 3 được thay bằng FLUX 3.1.",
+      "Video mới dùng Happy Wan khi để mô hình Tự động, thay cho Wan 3.0.",
+    ],
+  },
   {
     date: "2026-12-08",
     version: "0.4.0",
