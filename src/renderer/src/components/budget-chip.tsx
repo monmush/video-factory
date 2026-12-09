@@ -237,8 +237,7 @@ function BudgetPanel({
     table && valid && !tooSmall
       ? pickedSec !== null && lengthFitsBudget(amount, pickedSec, table)
         ? pickedSec
-        : (lengthForBudget(amount, targetSec, table, picked) ??
-          lengthForBudget(amount, targetSec, table))
+        : lengthForBudget(amount, targetSec, table)
       : null;
   const priceUsd = table && seconds !== null ? priceInEffect(table, picked, amount, seconds) : null;
   const over = priceUsd !== null && !fitsBudget(priceUsd, amount);

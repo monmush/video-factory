@@ -1,3 +1,4 @@
+import { lengthForBudget } from "@shared/cost/budget";
 import {
   availableFormat,
   byHandAfterPicking,
@@ -128,7 +129,12 @@ export function HomePage() {
   const newTargetSec = seriesTargetSec({ format: chosen?.kind });
   const budgetAt =
     budget && prices
-      ? { table: prices, usd: budget.usd, seconds: budget.seconds ?? newTargetSec }
+      ? {
+          table: prices,
+          usd: budget.usd,
+          seconds:
+            budget.seconds ?? lengthForBudget(budget.usd, newTargetSec, prices) ?? newTargetSec,
+        }
       : null;
 
   const create = async () => {

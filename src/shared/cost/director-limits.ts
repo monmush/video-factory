@@ -1,7 +1,12 @@
 import { imageModel } from "../image-models";
 import type { JobModels } from "../models";
 import type { DirectorLimits, VideoJob } from "../video-job";
-import { type Pricing, TYPICAL_SHAPE_PER_PLANNED_SEC, unitUsdOf } from "./before-staging";
+import {
+  type Pricing,
+  TYPICAL_SHAPE_PER_PLANNED_SEC,
+  typicalReadingUsdPerSec,
+  unitUsdOf,
+} from "./before-staging";
 import { costToFinishUsd, frameUsd, shotToMakeUsd, takenFromMaterial } from "./estimate";
 
 const FEWEST_PICTURES = 1;
@@ -19,7 +24,10 @@ export function limitsFromBudget(
   const speakingUsd = speaks
     ? promisedSec * shape.speakingClipSec * unitUsdOf("speech", models)
     : 0;
-  const fixedUsd = speakingUsd + promisedSec * shape.sounds * unitUsdOf("sound", models);
+  const fixedUsd =
+    speakingUsd +
+    promisedSec * shape.sounds * unitUsdOf("sound", models) +
+    promisedSec * typicalReadingUsdPerSec(speaks);
   const room = Math.max(0, budgetUsd - fixedUsd);
   const pictures = Math.max(
     FEWEST_PICTURES,

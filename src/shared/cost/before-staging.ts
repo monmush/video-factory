@@ -82,7 +82,8 @@ const DEAREST_READING_USD_PER_SEC = Math.max(
 export const typicalUsdPerSecOf = (kind: ModelKind, models: JobModels): number =>
   TYPICAL_UNITS_PER_SEC[kind] * unitUsdOf(kind, models);
 
-const typicalReadingUsdPerSec = (speaks: boolean) => (speaks ? 0 : DEAREST_READING_USD_PER_SEC);
+export const typicalReadingUsdPerSec = (speaks: boolean) =>
+  speaks ? 0 : DEAREST_READING_USD_PER_SEC;
 
 export const typicalUsdPerSec = (models: JobModels, speaks = true): number =>
   kindsMade(speaks).reduce((n, kind) => n + typicalUsdPerSecOf(kind, models), 0) +

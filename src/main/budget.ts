@@ -151,10 +151,10 @@ function budgetAt(
   currentSec: number,
   table: BudgetPrices,
 ): { budget: SeriesBudget; targetSec: number } {
-  const targetSec = seconds ?? lengthForBudget(usd, currentSec, table, picked);
-  if (targetSec === null) {
-    const longest = longestLengthWithin(usd, table) ?? currentSec;
-    throw new Error(lengthTooLongText(usd, table, picked, longest));
+  const targetSec = seconds ?? lengthForBudget(usd, currentSec, table);
+  if (targetSec === null) throw new Error(budgetTooSmallText(table));
+  if (!picksFit(table, picked, usd, targetSec)) {
+    throw new Error(picksOverText(table, picked, usd, targetSec));
   }
   return {
     budget: { usd, autoModels: autoUnderBudget(table, picked, usd, targetSec) },
