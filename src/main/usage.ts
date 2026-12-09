@@ -17,8 +17,39 @@ async function appendLineDurably(name: string, entry: Record<string, unknown>) {
   }
 }
 
-export async function logUsage(entry: Omit<UsageEntry, "at"> & Record<string, unknown>) {
+let requestsLogged: Promise<Set<string>> | null = null;
+
+const loggedRequestIds = () => {
+  requestsLogged ??= readFile(dataFile(LOG), "utf8")
+    .catch(() => "")
+    .then(
+      (text) =>
+        new Set(
+          parseLines<{ requestId?: unknown }>(text).flatMap((u) =>
+            typeof u.requestId === "string" ? [u.requestId] : [],
+          ),
+        ),
+    );
+  return requestsLogged;
+};
+
+type UsageLine = Omit<UsageEntry, "at"> & Record<string, unknown>;
+
+export async function logUsage(entry: UsageLine) {
   await appendLineDurably(LOG, entry);
+  if (typeof entry.requestId === "string") (await loggedRequestIds()).add(entry.requestId);
+}
+
+export async function logRequestUsageOnce(entry: UsageLine & { requestId: string }) {
+  const logged = await loggedRequestIds();
+  if (logged.has(entry.requestId)) return;
+  logged.add(entry.requestId);
+  try {
+    await appendLineDurably(LOG, entry);
+  } catch (error) {
+    logged.delete(entry.requestId);
+    throw error;
+  }
 }
 
 export async function recordSubmitted(

@@ -21,7 +21,7 @@ import {
 import { type PaidQueue, submitPaid } from "./paid-submit";
 import { type falClient, getKey } from "./providers";
 import { closeAttempt, openAttempt } from "./submit-attempts";
-import { logUsage, recordFailed, recordSubmitted } from "./usage";
+import { logRequestUsageOnce, recordFailed, recordSubmitted } from "./usage";
 
 export type Fal = Awaited<ReturnType<typeof falClient>>;
 
@@ -134,7 +134,7 @@ export async function collectResult<T>(
   const result = await fetchResult(endpoint, requestId);
   const data = result.data as T;
   const charged = await costOf(endpoint, cost(data), result.billedUnits);
-  await logUsage({
+  await logRequestUsageOnce({
     provider: "fal",
     endpoint,
     purpose,
@@ -268,7 +268,7 @@ export async function falPoll<T>(
   const { cost, purpose, keep, ...extra } = log;
   const charged = await costOf(endpoint, cost(data), result.billedUnits);
   const logCharge = async () => {
-    await logUsage({
+    await logRequestUsageOnce({
       provider: "fal",
       endpoint,
       purpose,
