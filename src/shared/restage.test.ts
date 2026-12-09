@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ScriptLine } from "./ipc";
-import { basisFits, classifyScriptEdit, restagePlan, untouchedChanged } from "./restage";
+import {
+  basisFits,
+  basisInPlace,
+  classifyScriptEdit,
+  restagePlan,
+  untouchedChanged,
+} from "./restage";
 import { readShotList, type ShotListAnswer, shotListAnswer } from "./shot-list";
 import { answer, CTX, LINES } from "./shot-list.fixture";
 import { applyCorrection } from "./shot-list-correction";
@@ -92,6 +98,14 @@ describe("whether an earlier staging may be carried", () => {
     expect(basisFits({ productIds: ["p"], placeId: "room" }, script, "garden")).toBe(false);
     expect(basisFits({ productIds: ["p"] }, script, "room")).toBe(false);
     expect(basisFits({ productIds: ["q"], placeId: "room" }, script, "room")).toBe(false);
+  });
+
+  it("is dropped when the place written to the new staging is not the one it was checked against", () => {
+    const fromRoom = { ...basis(), productIds: [], placeId: "room" };
+    expect(basisFits(fromRoom, { productIds: [] }, "room")).toBe(true);
+    expect(basisInPlace(fromRoom, "garden")).toBeUndefined();
+    expect(basisInPlace(fromRoom, null)).toBeUndefined();
+    expect(basisInPlace(fromRoom, "room")).toBe(fromRoom);
   });
 });
 

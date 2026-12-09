@@ -131,6 +131,7 @@ import {
 import { reconcileJob, withSending } from "../../shared/request-reconcile";
 import {
   basisFits,
+  basisInPlace,
   classifyScriptEdit,
   listFitsPlan,
   type RestageBasis,
@@ -932,7 +933,8 @@ async function createJob(
   if (status) job.status = status;
   job.productIds = [...script.productIds];
   if (direction?.length) job.direction = direction;
-  if (carried.restageFrom) job.restageFrom = carried.restageFrom;
+  const restageFrom = basisInPlace(carried.restageFrom, placeId);
+  if (restageFrom) job.restageFrom = restageFrom;
   if (carried.rewordedFrom) job.rewordedFrom = carried.rewordedFrom;
   if (test && !(await readLook(job.seriesId))) job.pause = true;
   await mkdir(jobDir(job), { recursive: true });
@@ -1116,11 +1118,11 @@ export async function carryToCopy(
       : undefined;
   const carried = copyCarries(source, copy.lines, basis, ownModels);
   if (!carried) return;
-  await createJob(sessionId, copyId, true, "idle", carried.direction, freeToReplace, {
+  const made = await createJob(sessionId, copyId, true, "idle", carried.direction, freeToReplace, {
     restageFrom: carried.restageFrom,
     ownModels: carried.ownModels,
   });
-  if (carried.restageFrom) await beginStaging(keyOf(sessionId, copyId));
+  if (made.restageFrom) await beginStaging(keyOf(sessionId, copyId));
 }
 
 const stagings = new Map<string, AbortController>();

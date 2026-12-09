@@ -114,6 +114,11 @@ export interface RestageBasis {
   list: ShotList;
 }
 
+export const basisInPlace = (
+  basis: RestageBasis | undefined,
+  placeId: string | null,
+): RestageBasis | undefined => (basis && (basis.placeId ?? null) === placeId ? basis : undefined);
+
 export const basisFits = (
   basis: Pick<RestageBasis, "productIds" | "placeId">,
   script: { productIds: string[] },
