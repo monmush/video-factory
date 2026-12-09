@@ -157,7 +157,7 @@ function limitsOf(job: VideoJob, series: Series | undefined): DirectorLimits | n
   if (job.budgetLimits) return job.budgetLimits;
   const promised = promisedSec(job);
   return series?.budget && promised
-    ? limitsFromBudget(modelsOf(job), promised, series.budget.usd)
+    ? limitsFromBudget(modelsOf(job), promised, series.budget.usd, !job.speechReadOnly)
     : null;
 }
 

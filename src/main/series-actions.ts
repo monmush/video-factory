@@ -7,7 +7,7 @@ import {
   type BudgetAsked,
   budgetChecked,
   newSeriesBudget,
-  repickBudgetModel,
+  repickAutoModels,
   setBudget,
 } from "./budget";
 import * as chat from "./chat/runtime";
@@ -46,7 +46,7 @@ async function budgetOfNew(
 ) {
   const input = typeof given === "function" ? given(await getWorkspace()) : given;
   const format = availableFormat(input.format);
-  return newSeriesBudget(asked, input.models, newSeriesTargetSec(format, direction));
+  return newSeriesBudget(asked, input.models, input.format, newSeriesTargetSec(format, direction));
 }
 
 export async function saveNewSeries(
@@ -70,11 +70,11 @@ export async function saveNewSeries(
   return (await getWorkspace()).series.find((s) => s.id === series.id) ?? series;
 }
 
-async function budgetOnceDrafted(seriesId: string, { usd, seconds, model }: BudgetAsked) {
+async function budgetOnceDrafted(seriesId: string, { usd, seconds }: BudgetAsked) {
   await draftSettled(seriesId);
   const now = (await getWorkspace()).series.find((s) => s.id === seriesId);
   if (now?.budget?.usd !== usd) return;
-  await setBudget(seriesId, usd, seconds, model);
+  await setBudget(seriesId, usd, seconds);
 }
 
 export async function saveSeriesChange(
@@ -91,7 +91,7 @@ export async function saveSeriesChange(
     void video.followModels(series.id).catch((e) => console.warn("[video] models:", e.message));
   }
   if (series.budget && (asked.models !== undefined || asked.guide?.targetSec !== undefined)) {
-    void repickBudgetModel(series.id).catch((e) => console.warn("[budget] repick:", e.message));
+    void repickAutoModels(series.id).catch((e) => console.warn("[budget] repick:", e.message));
   }
   return series;
 }

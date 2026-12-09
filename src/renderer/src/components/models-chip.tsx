@@ -2,16 +2,16 @@ import {
   AUTO_LABEL,
   AUTO_MODELS,
   type JobModels,
+  MODEL_KIND_ORDER,
   MODEL_KINDS,
   type ModelKind,
   modelName,
-  pickedLabel,
   type SeriesModels,
   unitPriceLabel,
   withModel,
 } from "@shared/models";
 import { AudioLines, Clapperboard, Image, type LucideIcon, MessagesSquare } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import {
   Menu,
@@ -39,6 +39,12 @@ const KIND_ICON: Record<ModelKind, LucideIcon> = {
 
 export type PriceOf = (kind: ModelKind, id: string) => string;
 
+export interface KindPricing {
+  priceOf: PriceOf;
+  autoPriceOf: (kind: ModelKind) => string;
+  allowed: (kind: ModelKind, id: string) => boolean;
+}
+
 export function PickerRow({ name, note, price }: { name: string; note?: string; price?: string }) {
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-3">
@@ -62,6 +68,7 @@ export function KindChoices({
   followLabel,
   followed,
   priceOf = unitPriceLabel,
+  pricing,
 }: {
   kind: ModelKind;
   value: string | undefined;
@@ -69,8 +76,10 @@ export function KindChoices({
   followLabel: string;
   followed: string;
   priceOf?: PriceOf;
+  pricing?: KindPricing | undefined;
 }) {
   const models = MODEL_KINDS.find((k) => k.kind === kind)?.models ?? [];
+  const price = pricing?.priceOf ?? priceOf;
   return (
     <MenuRadioGroup
       value={value ?? FOLLOW}
@@ -80,21 +89,20 @@ export function KindChoices({
         <PickerRow
           name={followLabel}
           note={modelName(kind, followed)}
-          price={priceOf(kind, followed)}
+          price={pricing ? pricing.autoPriceOf(kind) : price(kind, followed)}
         />
       </MenuRadioItem>
       {models.map((model) => (
-        <MenuRadioItem key={model.id} value={model.id}>
-          <PickerRow name={model.name} price={priceOf(kind, model.id)} />
+        <MenuRadioItem
+          key={model.id}
+          value={model.id}
+          disabled={pricing ? !pricing.allowed(kind, model.id) : false}
+        >
+          <PickerRow name={model.name} price={price(kind, model.id)} />
         </MenuRadioItem>
       ))}
     </MenuRadioGroup>
   );
-}
-
-export interface SpeechInBudget {
-  model: string;
-  onOpen: () => void;
 }
 
 export function ModelRows({
@@ -105,7 +113,8 @@ export function ModelRows({
   clearLabel,
   followed,
   priceOf,
-  budget,
+  pricing,
+  kinds = MODEL_KIND_ORDER,
 }: {
   value: SeriesModels | undefined;
   onPick: (kind: ModelKind, id: string | null) => void;
@@ -114,26 +123,17 @@ export function ModelRows({
   clearLabel: string;
   followed: JobModels;
   priceOf?: PriceOf;
-  budget?: SpeechInBudget | undefined;
+  pricing?: KindPricing | undefined;
+  kinds?: readonly ModelKind[];
 }) {
-  const picked = MODEL_KINDS.some(({ kind }) => value?.[kind]);
+  const shown = MODEL_KINDS.filter(({ kind }) => kinds.includes(kind));
+  const picked = shown.some(({ kind }) => value?.[kind]);
   return (
     <>
-      {MODEL_KINDS.map(({ kind, label }) => {
+      {shown.map(({ kind, label }) => {
         const Icon = KIND_ICON[kind];
         const id = value?.[kind];
-        if (kind === "speech" && budget) {
-          return (
-            <MenuItem key={kind} onClick={budget.onOpen}>
-              <Icon aria-hidden />
-              <span className="flex-1 pr-3">{label}</span>
-              <span className="max-w-40 truncate text-xs font-medium text-foreground">
-                {modelName(kind, budget.model)}
-              </span>
-            </MenuItem>
-          );
-        }
-        const shownFollowed = budget && followed[kind] !== AUTO_MODELS[kind];
+        const shownFollowed = followed[kind] !== AUTO_MODELS[kind];
         return (
           <MenuSub key={kind}>
             <MenuSubTrigger>
@@ -160,6 +160,7 @@ export function ModelRows({
                 followLabel={followLabel}
                 followed={followed[kind]}
                 priceOf={priceOf}
+                pricing={pricing}
               />
             </MenuPopup>
           </MenuSub>
@@ -175,39 +176,29 @@ export function ModelRows({
   );
 }
 
-function budgetModelsLabel(value: SeriesModels | undefined, speech: string): string {
-  const others = MODEL_KINDS.filter(({ kind }) => kind !== "speech" && value?.[kind]).length;
-  const name = modelName("speech", speech);
-  return others ? `${name} +${others}` : name;
+export function modelsInUseLabel(
+  value: SeriesModels | undefined,
+  followed: JobModels,
+  kinds: readonly ModelKind[] = MODEL_KIND_ORDER,
+): string {
+  const names = kinds.flatMap((kind) => {
+    const id = value?.[kind] ?? (followed[kind] !== AUTO_MODELS[kind] ? followed[kind] : null);
+    return id ? [modelName(kind, id)] : [];
+  });
+  const [first] = names;
+  if (!first) return AUTO_LABEL;
+  return names.length > 1 ? `${first} +${names.length - 1}` : first;
 }
 
 export function ModelsMenu({
   trigger,
   ...rows
 }: Parameters<typeof ModelRows>[0] & { trigger: ReactNode }) {
-  const budgetAfterClose = useRef(false);
-  const { budget } = rows;
   return (
-    <Menu
-      onOpenChangeComplete={(open) => {
-        if (open || !budgetAfterClose.current) return;
-        budgetAfterClose.current = false;
-        budget?.onOpen();
-      }}
-    >
+    <Menu>
       {trigger}
       <MenuPopup align="start" className="min-w-72">
-        <ModelRows
-          {...rows}
-          budget={
-            budget && {
-              ...budget,
-              onOpen: () => {
-                budgetAfterClose.current = true;
-              },
-            }
-          }
-        />
+        <ModelRows {...rows} />
       </MenuPopup>
     </Menu>
   );
@@ -218,13 +209,15 @@ export function ModelsChip({
   onChange,
   labelled = true,
   followed = AUTO_MODELS,
-  budget,
+  pricing,
+  kinds = MODEL_KIND_ORDER,
 }: {
   value: SeriesModels | undefined;
   onChange: (next: SeriesModels) => void;
   labelled?: boolean;
   followed?: JobModels;
-  budget?: SpeechInBudget | undefined;
+  pricing?: KindPricing | undefined;
+  kinds?: readonly ModelKind[];
 }) {
   return (
     <ModelsMenu
@@ -233,18 +226,19 @@ export function ModelsChip({
           render={
             <SettingChip
               {...(labelled ? { label: MODELS_LABEL } : { "aria-label": MODELS_LABEL })}
-              value={budget ? budgetModelsLabel(value, budget.model) : pickedLabel(value)}
+              value={modelsInUseLabel(value, followed, kinds)}
             />
           }
         />
       }
-      budget={budget}
       value={value}
       onPick={(kind, id) => onChange(withModel(value, kind, id))}
       onClear={() => onChange({})}
       followLabel={AUTO_LABEL}
       clearLabel="Dùng mặc định"
       followed={followed}
+      pricing={pricing}
+      kinds={kinds}
     />
   );
 }

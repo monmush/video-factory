@@ -96,7 +96,7 @@ export type ActivityEvent =
       seriesId: string;
       usd: number | null;
       targetSec: number;
-      model?: string;
+      models?: JobModels;
       videoUsd?: number;
     }
   | {

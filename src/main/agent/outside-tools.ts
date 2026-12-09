@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { nativeImage } from "electron";
 import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
+import { kindsMade } from "../../shared/cost/before-staging";
 import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
 import { formatCost } from "../../shared/credits";
 import {
   AVAILABLE_FORMAT_KINDS,
   AVAILABLE_FORMATS,
   availableFormat,
+  isSpeakerUnseen,
   pictureNeeded,
 } from "../../shared/formats";
 import {
@@ -20,13 +22,7 @@ import {
   type Session,
   type Workspace,
 } from "../../shared/ipc";
-import {
-  AUTO_LABEL,
-  KIND_LABEL,
-  MODEL_KIND_ORDER,
-  modelName,
-  resolvedModels,
-} from "../../shared/models";
+import { AUTO_LABEL, KIND_LABEL, modelName, resolvedModels } from "../../shared/models";
 import { NOTE_AREA_LABEL, type Note } from "../../shared/notes";
 import {
   liveProductChoice,
@@ -391,19 +387,19 @@ const notesText = (notes: Note[] | undefined) =>
 
 function modelsText(series: Series): string {
   const chosen = resolvedModels(seriesPickedModels(series));
-  const kinds = MODEL_KIND_ORDER.map((kind) => {
+  const kinds = kindsMade(!isSpeakerUnseen(series.format)).map((kind) => {
     const name = modelName(kind, chosen[kind]);
-    if (kind === "speech" && series.budget) {
-      return `- ${KIND_LABEL[kind]}: ${name}, ${series.budget.auto ? "Tự động chọn theo ngân sách" : "người dùng chọn trong ô Ngân sách"} (đổi bằng set_budget với model)`;
-    }
-    return `- ${KIND_LABEL[kind]}: ${series.models?.[kind] ? name : `${AUTO_LABEL} (${name})`}`;
+    const auto = series.budget ? `${AUTO_LABEL} theo ngân sách` : AUTO_LABEL;
+    return `- ${KIND_LABEL[kind]}: ${series.models?.[kind] ? name : `${auto} (${name})`}`;
   });
   const budget = series.budget
     ? [
         `- Ngân sách mỗi video: ${formatCost(series.budget.usd)} (trần khi tạo ${formatCost(ceilingOfBudget(series.budget.usd))})`,
       ]
     : [];
-  return [...kinds, ...budget].join("\n");
+  return [...kinds, ...budget, "(đổi mô hình bằng set_models, ngân sách bằng set_budget)"].join(
+    "\n",
+  );
 }
 
 async function sessionLine(sessionId: string) {

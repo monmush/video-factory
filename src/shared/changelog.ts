@@ -9,6 +9,7 @@ export const nextBuildChanges: string[] = [
   'Trong bảng chi phí, "Ảnh trượt" nay gọi là "Ảnh tĩnh".',
   "Đặt ngân sách cho mỗi video trong cài đặt series: ứng dụng chọn mô hình và độ dài vừa tiền, và video không tự chi quá mức đó.",
   "Đặt ngân sách ngay khi tạo series mới ở trang chủ.",
+  "Mô hình chỉ chọn ở ô Mô hình; khi có ngân sách, mỗi mô hình hiện giá một video.",
   "Thêm độ dài video 20 giây.",
   "Trang series gọn hơn: video gần đây ở trên cùng, cài đặt, ghi nhớ và tư liệu chia thành ba thẻ.",
   "Ngân sách gọn trong một ô trên thanh công cụ; bấm vào để xem và xử lý các video vượt.",

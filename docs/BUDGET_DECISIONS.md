@@ -2,22 +2,25 @@
 
 Built 9 December 2026 on branch `t3/budget-first`, checked in fixture mode only. No budgeted video has been made with real providers.
 
-The operator sets how much one video may cost. The app picks the model and the length that fit. Each price shown before a video is made comes from what finished videos really cost. While a video is made, it never spends past its ceiling by itself.
+The operator sets how much one video may cost and how long it is. Models are chosen in "Mô hình", with or without a budget; under a budget, kinds left on Tự động take the best models the amount affords. Each price shown before a video is made comes from what finished videos really cost. While a video is made, it never spends past its ceiling by itself.
 
 ## The price before dàn dựng
 
 `src/shared/cost/before-staging.ts`.
 
-- **Before dàn dựng**, the price of a video is the price per promised second × the script's length. The price per second is the sum of four parts, each learned on its own (`usdPerSec`, `MadeBefore`):
+- **Before dàn dựng**, the price of a video is the price per promised second × the script's length. The price per second is the sum of the parts the series' format makes, each learned on its own (`kindUsdPerSec`, `readingUsdPerSec`, `MadeBefore`):
   - pictures, by the picture model;
-  - speaking clips (with the voice steps), by the speaking model;
+  - talking clips (with their replaced voice), by the talking-video model, only for formats whose speaker is seen;
   - moving clips, by the motion model;
-  - sounds, by the sound model.
+  - sounds, by the sound model;
+  - the voice-over read by a voice model ("Lồng tiếng": the narrator's lines and character voice samples), whatever the models. The voice is chosen on the character, so it has no model in "Mô hình".
+
+  Which parts a format makes is `kindsMade` (`src/shared/cost/before-staging.ts`): "Kể chuyện có giọng đọc" and "Video không lộ mặt" (`speakerUnseen`) make pictures, moving clips, sound and the voice-over, never a talking clip; the other formats and a series without a format make all four model kinds. Videos made the other way (`job.speechReadOnly` differs) are never learned from, so dialogue videos do not teach a narrated series.
 
   Each part is learned, in this order:
   1. from the series' own finished videos made with that part's model;
   2. from every finished video in the data folder made with that part's model;
-  3. only when neither has any, from the typical shape for that part.
+  3. only when neither has any, from the typical shape for that part. The voice-over's typical price is 16 characters a second at the dearest voice model's rate; it is 0 for formats whose speaker is seen. No narrated or faceless video has been finished yet, so their first estimate uses the dialogue shape for pictures, moving clips and sounds; it is not measured.
 
   Before 9 December evening a video counted only when all four models matched. Finished Omni Flash videos had an older motion model than Tự động picks now, so none matched, and the panel showed Omni Flash about twice too high.
 - **Which videos count**: only finished videos (`done`) with recorded charges and a known length. Failed, stopped and unstarted videos are left out. Each part takes the **median** over the videos, so one odd video does not pull it.
@@ -40,24 +43,34 @@ The operator sets how much one video may cost. The app picks the model and the l
 
 ## Where the budget lives
 
-- **`series.budget = { usd, model, auto }`** in the saved series (`src/shared/cost/budget.ts`, validated by `seriesBudget`). There is no budget field on a session or a video. Old series have none and behave as before.
-- **`model` is Tự động's pick**: the best model in `BUDGET_MODEL_ORDER` whose price at the series length fits the budget:
-  1. Happy Wan
-  2. MiniMax H3 Max Turbo
-  3. Veo 3.1 Lite
-  4. Gemini Omni Flash
+Rebuilt 9 December 2026, late, on branch `t3/format-aware-model-budget`. Before, the budget held the talking-video model and the panel listed four models to pick from, while "Mô hình" offered fourteen for the same kind and opened the budget panel instead; a narrated series was offered talking-video models it never uses. Now: **the budget panel is how much and how long; "Mô hình" is which models.**
 
-  When none fits, it takes the cheapest. Main computes the pick with learned prices (`autoModel`) and saves it. It is picked again when the series length or its models change (`repickBudgetModel`).
-- **Or the operator's pick** (`auto: false`, since 9 December evening): in the budget panel the operator picks Tự động or one model that fits the amount at the series length. A model that does not fit cannot be picked. Under a budget the speaking model is chosen only there: in the "Mô hình" menu, "Video nhân vật nói" has no list and opens the budget panel. The chips name the model really used. `read_prices` and the tools say whether the model is Tự động's or picked.
-- **`seriesPickedModels(series)`** is what the app makes with. Under a budget the speaking model is always the budget's model; the motion model is the series' own pick, or the budget's model when there is none. The other kinds keep the series' picks.
-- **A new series can have its budget from the start.** The home "Series mới" form has "Ngân sách" beside the models, empty by default, with the same panel as the series page (`NewSeriesBudgetChip` and `BudgetPanel` in `budget-chip.tsx`). Its prices come from the same estimate without series videos (`newSeriesBudgetPrices`). With a budget, the models chip shows Tự động with the budget's model. The draft survives leaving the screen like the other fields.
-  - Creating the series checks the amount and the length with the same rule and refusal text as `setBudget` (`assertBudgetFits`, `budgetAt`), and saves the series with the budget and Tự động's model at once (`saveNewSeries` in `series-actions.ts`).
+- **`series.budget = { usd, autoModels }`** (`src/shared/cost/budget.ts`, validated by `seriesBudget`). `usd` is the amount for one video. `autoModels` is what Tự động follows under that amount for the kinds the operator left on Tự động; main computes it (`autoUnderBudget`) and saves it, and picks it again when the amount, the length, the picks or the learned prices change (`setBudget`, `budgetChecked`, `repickAutoModels`, and `repickAllAutoModels` at start). Models picked by hand live in `series.models`, per kind, as before the budget existed.
+- **`seriesPickedModels(series)`**, the one rule: a kind picked by hand uses its pick; a kind on Tự động uses the budget's `autoModels` when there is a budget, otherwise the default.
+- **Saved series are moved on load** (`withoutOldSeriesFields`): an old budget `{ usd, model, auto: false }` becomes the amount plus `speech: model` picked in the series' models; `auto: true` leaves nothing picked. Both start with `autoModels` on the old model until they are picked again at start.
+- **Tự động under a budget** works on the kinds the format makes. Each kind has a quality order (`AUTO_ORDER`):
+  - talking clips and moving clips: Happy Wan, MiniMax H3 Max Turbo, Veo 3.1 Lite, Gemini Omni Flash 1.2 (the order agreed for the budget; it was already applied to moving clips when the budget held one model for both);
+  - pictures and sound: no agreed order, so Tự động keeps the default (GPT Image 2.6, Sound Effects v3).
+
+  It keeps the best quality the amount affords at the series length, stepping down first in the kind that costs most for this series (measured at the top model of each kind), and only when that kind reaches the end of its order does the next kind step down. Kinds picked by hand stay as picked. When nothing fits, it takes the cheapest combination.
+
+  | Budget, length, format | Tự động picks | Price |
+  |---|---|---|
+  | $2.50, 20 s, dialogue (the series measured below) | MiniMax H3 Max Turbo talking, Happy Wan moving | $2.39 |
+  | $3.00, 20 s, same series | Happy Wan talking and moving | $2.61 |
+  | $2.50, 20 s, same series, Gemini Omni Flash 1.2 picked | Omni Flash talking (picked), Happy Wan moving | $1.45 |
+  | $1.50, 45 s, narrated, no finished videos | GPT Image 2.6, Happy Wan moving, Sound Effects v3 | $1.48 |
+
+- **A length fits** when Tự động on every kind can fit it (`lengthFitsBudget`). The models in effect at a length are the picks plus Tự động (`modelsInEffect`, `priceInEffect`).
+- **Picks that break the budget are never silent.** Setting a budget keeps the series length when Tự động fits it, otherwise the longest length that does (`lengthForBudget`); it never shortens the video to make a pick fit. If the picks then put the video over the amount, `setBudget` refuses with `Mô hình đã chọn (X) làm video N giây khoảng $P, trên ngân sách $B. Dùng Tự động hoặc chọn mô hình khác ở Mô hình`. Picking a model, or changing the length, that would put the video over the budget is refused with the same sentence (`budgetChecked`); setting a kind back to Tự động is never refused.
+- **A new series can have its budget from the start.** The home "Series mới" form has "Ngân sách" beside "Mô hình", with the same panel; its prices come from `newSeriesBudgetPrices(format)` (no series videos). The models chip there shows the format's kinds and prices one video under the budget, like the series page. Creating the series checks the amount, the length and the picks with the same rules and saves the budget with Tự động's models at once (`saveNewSeries`).
   - The length is saved by `setBudget` itself, once the direction has been drafted (`budgetOnceDrafted`), because writing a length earlier would stop the drafting. A length the operator picked in the panel wins; without one, `setBudget` keeps the drafted length when it fits, otherwise the longest that fits. If the operator changes the budget in the meantime, this step is skipped.
   - From outside, `create_series` takes `budget_usd` (with `target_seconds` as its length) through the same path.
-- **Setting a budget sets the length too.** The series length is kept when it fits the budget; otherwise it becomes the longest length that fits (`lengthForBudget`). The operator can pick another length in the panel. A budget below the shortest video (15 s on the cheapest model) is refused with `Video ngắn nhất 15 giây cần khoảng $X`.
-- **A budget belongs to the series.** `set_budget` and `read_prices` work with a series id alone, from outside and in the chat (`series`, otherwise the session's series). Without a session, `read_prices` gives only the budget and the price per model and length. Tools that offer this have `withoutSession` in `src/main/chat/tools.ts`; outside, their `session` argument is then optional.
-- **The lengths** are the series "Độ dài" choices (`GUIDE_LENGTH_CHOICES` and `lengthChoices`: 15, 20, 30, 45 s, then 1 min to 3 min 30), one list for the series page, the home form and the budget panel. 20 s was added on 9 December: operators make 20-second videos, and with about $2.50 a video the gap between 15 and 30 s hid the length that fits. "Dài nhất" never says more than 3 min 30.
-- **Activity log:** `budget-set` records the amount, the length, the model and the price per video.
+- **A budget below the shortest video** (15 s on the cheapest models Tự động reaches) is refused with `Video ngắn nhất 15 giây cần khoảng $X`.
+- **A budget belongs to the series.** `set_budget`, `set_models` and `read_prices` work with a series id alone, from outside and in the chat. Tools that offer this have `withoutSession` in `src/main/chat/tools.ts`; outside, their `session` argument is then optional.
+- **The lengths** are the series "Độ dài" choices (`GUIDE_LENGTH_CHOICES` and `lengthChoices`), one list for the series page, the home form and the budget panel.
+- **Activity log:** `budget-set` records the amount, the length, the models in effect and the price per video.
+- **Known limit, for a product decision.** Under a budget the estimate assumes the director gets only the pictures and moving seconds the amount leaves (`limitsFromBudget`). For a format without talking clips nearly everything is pictures and moving clips, so every length "fits": at $1.50 a narrated video of 3 min 30 is priced $1.50 with about seven pictures. For the same reason every moving-clip model shows the same price under a tight budget: the model changes how many seconds move, not the price. Whether a format needs a minimum number of pictures per second, and whether the menu should say how many seconds move, is not decided.
 
 ## A video's ceiling
 
@@ -117,13 +130,13 @@ The operator sets how much one video may cost. The app picks the model and the l
 
 All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 
-- **Series settings**, Video section: the row "Ngân sách". The chip shows "Không" or the amount. Its panel has:
+- **Series settings**, Video section: "Ngân sách", "Độ dài", "Mô hình". The budget chip shows "Không" or the amount. Its panel has:
   - "Mỗi video" with a "$" field, and the too-small line;
-  - the length buttons "{N} giây"; a length that cannot fit is disabled;
-  - one row per model: "Tự động chọn", "dài nhất N giây", and the price at the chosen length; a model that does not fit is dimmed, with its price;
+  - the length buttons; a length that cannot fit even with Tự động on every kind is dimmed and cannot be picked;
+  - one line for the chosen length with the models in effect: "Khoảng $X", and the names of the models picked by hand, if any. When the picks put the video over the amount, the price is red with one action, "Dùng Tự động", which sets the kinds that break the budget back to Tự động (`kindsOverBudget`); "Lưu" is disabled until it fits;
   - "Bỏ ngân sách" (outline) and "Lưu" (primary).
-
-  The models chip shows the model Tự động follows.
+- **"Mô hình"** (series page, home form, the Video page's chip) is the only place models are chosen, with its full list per kind, and shows only the kinds the format makes (a narrated series has no "Video nhân vật nói"). With a budget, each row shows the price of one video at the series length with that model, the other kinds as they would then be (Tự động picks again); a model that would put the video over the budget is dimmed with its price and cannot be picked; Tự động is always there and names the model it follows. Without a budget the rows show the unit prices as before. The chip names the models really used: those picked and those Tự động moved off the default.
+- Before 9 December late, the panel listed four talking-video models with "dài nhất N giây", and under a budget "Video nhân vật nói" in "Mô hình" opened the panel.
 - **The budget meter** (`BudgetMeter` in `budget-bar.tsx`) is the only budget item in the toolbar of Kịch bản, Dàn dựng and Video, in the same place: "$X / $Y" over a thin bar, muted within the budget and red over it. In a narrow column the "/ $Y" part is hidden. A red count sits beside it when videos are over the budget or waiting at their ceiling. Without a budget there is no meter and the toolbar is as before.
 - **Tapping the meter** opens the exceptions. First one sentence on what the number is made of, leaving out parts that are zero. Then one row per exception (number, title, red price and that step's actions), and the "all" action once at the top when there are two or more. Focus stays on the meter unless the popover was opened from the keyboard, so Enter cannot stop or restage a video by accident. The list scrolls when long.
   - **Kịch bản**: "Ước tính N kịch bản chưa gửi làm video" (or "Giá" when all are staged), counted by `batchTotal`. An unstaged script over the budget: "Khoảng $X" with "Rút gọn"; "Rút gọn cả N" at the top. "Rút gọn" rewrites on the operator's own Claude to fit the series length, keeping the main idea and the closing line. With paid text chosen in Settings, it and "Đưa về ngân sách" refuse with `Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản`; they never pay for text. A staged script over the budget shows the Dàn dựng actions.
@@ -148,15 +161,17 @@ Before 9 December evening the toolbar showed only what was spent ("Đã chi"), w
 ## Chat and outside agents
 
 - **`read_prices`** (free, chat and outside) gives:
-  - the budget and the ceiling;
+  - the budget and the ceiling, and whether the format has talking clips;
+  - the models in effect per kind, Tự động or picked;
   - each script's price, marked as the exact price after dàn dựng or an estimate from its length;
   - for each script, whether it is over budget or kept, whether it waits for a choice (and whether it was already brought toward the budget), for a started video, what was spent, what is underway and what is still to make, its ceiling, and whether it waits at the ceiling;
-  - the batch total of the scripts sent to Video, as the Video toolbar counts it (spent, underway, still to make, total against the cap), and the total of the scripts not sent yet, as the Kịch bản toolbar counts it;
-  - the price of one video for every model at each length.
+  - the batch total of the scripts sent to Video, as the Video toolbar counts it, and the total of the scripts not sent yet, as the Kịch bản toolbar counts it;
+  - the price of one video at each length with the models in effect;
+  - for each kind the format makes, the price of one video at the series length with each model, marked "(vượt)" when it would break the budget.
 
-  With `amount`, it also gives the longest length each model reaches for that amount.
-- **`set_budget`** (free, chat and outside): `usd` (null clears the budget), an optional `seconds` and an optional `series`; no session is needed. A length no model can make for that amount is refused with the longest one that fits. It waits for a series direction still being drafted. `update_series_direction` saves a new length through the same path as the app, so Tự động picks its model again. It answers with Tự động's model, the price per video and the ceiling.
-  - Without `model`, a series that had no budget gets Tự động; a series speaking model chosen before the budget is not a pick (`choiceAfterBudget`). A budget whose model was picked keeps the pick when it still fits the new amount and length; otherwise it goes back to Tự động and the answer says so. The same rule holds for the app's panel (which opens on Tự động for a series without a budget) and for every caller of `setBudget`.
+  With `amount`, it also gives the longest length that amount reaches and the models Tự động would use.
+- **`set_budget`** (free, chat and outside): `usd` (null clears the budget), an optional `seconds` and an optional `series`; no session is needed, no model. It keeps hand-picked models and refuses, with the price, a budget they would break. It waits for a series direction still being drafted. It answers with the models in effect, the price per video and the ceiling.
+- **`set_models`** (free, chat and outside): `kind` (image, speech, motion, sound), `model` (`auto` or a model id) and an optional `series`; the "Mô hình" menu's choice, through the same save as the app (`saveSeriesChange`). It refuses a kind the format does not make and, under a budget, a model that breaks it, naming its price and the budget.
 - **`fit_to_budget`** (own AI, chat and outside): "Đưa về ngân sách" for the numbers given. It answers what was shortened, what could not be, and what is being staged again; the new price is read with `read_prices`.
 - **`keep_over_budget`** (free, chat and outside): "Giữ nguyên" for one video, only when the operator says so. It also works for a video started before the budget that is over it.
 - **`shorten_scripts`** (own AI, chat and outside): the Kịch bản toolbar's "Rút gọn" for unstaged scripts whose estimate is over the budget (all of them when no numbers are given).
@@ -167,7 +182,7 @@ Before 9 December evening the toolbar showed only what was spent ("Đã chi"), w
   - `make_videos` refuses it and points to `continue_video`.
   - `stop_video` on it (or without a number) is the card's Dừng.
 - **The ceiling applies to outside agents too.** It belongs to the video, not to whoever started it. `make_videos` says so.
-- **Chat rules and the server instructions** say to read prices first, offer 2–3 priced choices with `offer_choices`, and use `set_budget` when one is picked. The assistant never says it cannot see the price.
+- **Chat rules and the server instructions** say to read prices first, offer 2–3 priced choices with `offer_choices`, and use `set_budget` for an amount or length and `set_models` for a model. The assistant never says it cannot see the price.
 
 ## Tried with a real Claude (9 December evening)
 
@@ -234,6 +249,15 @@ Fixture providers, the operator's own Claude, a clone of the 13:22 data, budget 
 - Dàn dựng: "Giữ nguyên" removed the row; "Đưa về ngân sách" on a 29 s script shortened it to 20 s and restaged it within the budget; "Đưa cả 2 về ngân sách" brought one in ($1.46) and left one at "Vẫn vượt, $1.54".
 - Video: a running video whose ceiling was lowered while the app was stopped waited at it after relaunch ("Cần thêm $2.58"). "Dừng" cleared the wait; starting it alone held it again; "Tiếp tục" raised the ceiling to $2.93 and it finished.
 - "Hoàn tác" in the folded assistant log answered "Đã hoàn tác."
+
+## Clicked in the built app (9 December, late, models out of the budget)
+
+Fixture providers, a clone of the 13:22 data, the dialogue series "Vợ Tươi Chồng Ghen" and a narrated series made on the home form.
+
+- Dialogue, $2.50 at 20 s: one line "Khoảng $2.39"; "Mô hình" shows Tự động on MiniMax H3 Max Turbo for talking clips; the talking list shows all thirteen models with the price of one video: Gemini Omni Flash 1.2 $1.45 (finished 20 s videos cost $1.31 and $1.46), Happy Wan $2.61 dimmed, Seedance 2.5 $11.89 dimmed.
+- Happy Wan picked under $3.00, then $2.50 typed in the panel: "Khoảng $2.61" in red with "Dùng Tự động", "Lưu" disabled; "Dùng Tự động" brought it to $2.39. `series:update`, `set_budget` and `set_models` refused the same pick with the same sentence.
+- Narrated, $1.50 on the home form: no "Video nhân vật nói" in "Mô hình"; 45 s about $1.48, built from pictures $1.26 (18 pictures, the director's limit), sound $0.14, the voice-over $0.07 and no moving seconds left; no talking clip. Without a budget the same video is estimated at $4.00.
+- The first try showed every cheap moving-clip model a cent over $1.50: the director's limits left no room for the voice-over. They now count it (`limitsFromBudget`).
 
 ## Not done
 

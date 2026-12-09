@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
-import { AUTO_MODELS } from "../models";
-import { speechChosenInBudget } from "../saved-series";
+import type { ModelKind } from "../models";
+import { withoutOldSeriesFields } from "../saved-series";
 import { followSeriesModels } from "../video-job";
 import {
-  autoModel,
-  type BudgetModelId,
-  type BudgetPrices,
+  autoUnderBudget,
+  budgetPricesOf,
   budgetTooSmall,
-  choiceAfterBudget,
-  choiceThatFits,
+  kindRows,
+  kindsOverBudget,
   lengthForBudget,
+  modelsInEffect,
+  priceInEffect,
+  type SeriesBudget,
   seriesPickedModels,
   shortestVideoUsd,
   startingCeilingUsd,
@@ -19,109 +21,109 @@ import { batchTotal, waitsForBudgetChoice } from "./budget-batch";
 import { tighterLimits } from "./director-limits";
 import { costToFinishUsd, takenFromMaterial } from "./estimate";
 
-const speakingOnly = (speech: number) => ({
-  models: AUTO_MODELS,
-  perSec: { image: 0, speech, motion: 0, sound: 0 },
-});
+type PerSec = Partial<Record<ModelKind, Record<string, number>>>;
 
-const TABLE: BudgetPrices = {
-  "happy-wan": speakingOnly(0.22),
-  "minimax-h3-max-turbo": speakingOnly(0.14),
-  "veo-3-1-lite": speakingOnly(0.11),
-  "gemini-omni-flash": speakingOnly(0.07),
+const pricesOf = (speaks: boolean, perSec: PerSec) =>
+  budgetPricesOf(speaks, (kind, models) => perSec[kind]?.[models[kind]] ?? 0, 0);
+
+const SPEAKING_COSTS_MOST: PerSec = {
+  speech: {
+    "happy-wan": 0.45,
+    "minimax-h3-max-turbo": 0.3,
+    "veo-3-1-lite": 0.2,
+    "gemini-omni-flash": 0.1,
+  },
+  motion: {
+    "happy-wan": 0.05,
+    "minimax-h3-max-turbo": 0.04,
+    "veo-3-1-lite": 0.03,
+    "gemini-omni-flash": 0.02,
+  },
 };
 
+const TALKING = pricesOf(true, SPEAKING_COSTS_MOST);
+const NARRATED = pricesOf(false, SPEAKING_COSTS_MOST);
+
 describe("Tự động under a budget", () => {
-  it("takes the best model whose price at the series length fits", () => {
-    expect(autoModel(4, 20, TABLE)).toBe("minimax-h3-max-turbo");
-    expect(autoModel(2, 25, TABLE)).toBe("gemini-omni-flash");
-    expect(autoModel(10, 30, TABLE)).toBe("happy-wan");
-  });
-
-  it("takes the cheapest when none fits", () => {
-    expect(autoModel(0.5, 30, TABLE)).toBe("gemini-omni-flash");
-  });
-});
-
-describe("the speaking model after the amount changes", () => {
-  it("is Tự động when no model is given, whatever the series had before", () => {
-    expect(choiceAfterBudget(undefined, undefined, 4, 20, TABLE)).toEqual({
-      choice: null,
-      droppedPick: null,
-    });
-    expect(
-      choiceAfterBudget(undefined, { model: "happy-wan", auto: true }, 10, 20, TABLE).choice,
-    ).toBeNull();
-  });
-
-  it("keeps a model picked by hand while it still fits", () => {
-    const picked = { model: "veo-3-1-lite" as const, auto: false };
-    expect(choiceAfterBudget(undefined, picked, 3, 20, TABLE)).toEqual({
-      choice: "veo-3-1-lite",
-      droppedPick: null,
-    });
-  });
-
-  it("falls back to Tự động and names the dropped pick when it no longer fits", () => {
-    const picked = { model: "happy-wan" as const, auto: false };
-    expect(choiceAfterBudget(undefined, picked, 2, 20, TABLE)).toEqual({
-      choice: null,
-      droppedPick: "happy-wan",
-    });
-  });
-
-  it("takes an explicit model or Tự động as given", () => {
-    const picked = { model: "happy-wan" as const, auto: false };
-    expect(choiceAfterBudget(null, picked, 10, 20, TABLE).choice).toBeNull();
-    expect(choiceAfterBudget("gemini-omni-flash", undefined, 10, 20, TABLE).choice).toBe(
-      "gemini-omni-flash",
-    );
-  });
-});
-
-describe("the speaking model under a budget", () => {
-  it("is the budget's model, whatever else was picked by hand", () => {
-    const series = {
-      models: { image: "gpt-image" as const },
-      budget: { usd: 2, model: "gemini-omni-flash" as BudgetModelId },
-    };
-    expect(seriesPickedModels(series)).toEqual({
+  it("steps down the kind that costs most first and keeps the best of the others", () => {
+    expect(autoUnderBudget(TALKING, {}, 8, 20)).toEqual({
       image: "gpt-image",
+      speech: "minimax-h3-max-turbo",
+      motion: "happy-wan",
+      sound: "sound-effects-v3",
+    });
+    expect(modelsInEffect(TALKING, {}, 30, 20).speech).toBe("happy-wan");
+  });
+
+  it("moves only the kinds on Tự động and keeps what was picked by hand", () => {
+    const picked = { speech: "happy-wan" as const };
+    expect(modelsInEffect(TALKING, picked, 8, 20).speech).toBe("happy-wan");
+    expect(priceInEffect(TALKING, picked, 8, 20)).toBeGreaterThan(8);
+    expect(kindsOverBudget(TALKING, picked, 8, 20)).toEqual(["speech"]);
+  });
+
+  it("dims a model that would put the video over budget and always offers Tự động", () => {
+    const rows = kindRows(TALKING, {}, "speech", 8, 20);
+    const fits = Object.fromEntries(rows.models.map((r) => [r.id, r.fits]));
+    expect(fits["happy-wan"]).toBe(false);
+    expect(fits["gemini-omni-flash"]).toBe(true);
+    expect(rows.auto).toMatchObject({ id: "minimax-h3-max-turbo", fits: true });
+  });
+});
+
+describe("a format without talking clips", () => {
+  it("leaves the talking-video model out of the price and the choices", () => {
+    expect(priceInEffect(NARRATED, { speech: "happy-wan" }, 8, 20)).toBeCloseTo(20 * 0.05);
+    expect(kindRows(NARRATED, {}, "speech", 8, 20).models).toEqual([]);
+    expect(kindsOverBudget(NARRATED, { speech: "happy-wan" }, 0.5, 20)).toEqual([]);
+  });
+});
+
+describe("a series saved while the budget held the talking-video model", () => {
+  const saved = (budget: object) =>
+    withoutOldSeriesFields({
+      id: "s",
+      models: { image: "nano-banana-pro" },
+      budget: budget as SeriesBudget,
+    });
+
+  it("keeps a model picked in the budget panel as picked in the series' models", () => {
+    const series = saved({ usd: 2.5, model: "veo-3-1-lite", auto: false });
+    expect(series.models).toEqual({ image: "nano-banana-pro", speech: "veo-3-1-lite" });
+    expect(series.budget?.usd).toBe(2.5);
+    expect(seriesPickedModels(series)).toMatchObject({
+      image: "nano-banana-pro",
+      speech: "veo-3-1-lite",
+    });
+  });
+
+  it("leaves a budget on Tự động with nothing picked, following its last pick until repicked", () => {
+    const series = saved({ usd: 2.5, model: "gemini-omni-flash", auto: true });
+    expect(series.models).toEqual({ image: "nano-banana-pro" });
+    expect(seriesPickedModels(series)).toEqual({
+      image: "nano-banana-pro",
       speech: "gemini-omni-flash",
       motion: "gemini-omni-flash",
     });
   });
 
-  it("moves an old hand pick into the budget instead of letting it override the budget", () => {
-    const budget = { usd: 2.5, model: "gemini-omni-flash" as BudgetModelId, auto: true };
-    expect(speechChosenInBudget(budget, { speech: "happy-wan", image: "gpt-image" })).toEqual({
-      budget: { ...budget, model: "happy-wan", auto: false },
-      picked: { image: "gpt-image" },
-    });
-    expect(speechChosenInBudget(budget, { speech: "wan-3" })).toEqual({
-      budget,
-      picked: undefined,
-    });
-  });
-
-  it("falls back to Tự động when the model picked no longer fits", () => {
-    expect(choiceThatFits("happy-wan", 4, 15, TABLE)).toBe("happy-wan");
-    expect(choiceThatFits("happy-wan", 4, 20, TABLE)).toBeNull();
+  it("reads a budget saved the new way back unchanged", () => {
+    const budget = { usd: 3, autoModels: { speech: "veo-3-1-lite" } };
+    expect(saved(budget).budget).toEqual(budget);
   });
 });
 
 describe("what a budget allows", () => {
-  it("refuses a budget below the shortest video on the cheapest model", () => {
-    expect(shortestVideoUsd(TABLE)).toBeCloseTo(15 * 0.07);
-    expect(budgetTooSmall(1, TABLE)).toBe(true);
-    expect(budgetTooSmall(1.1, TABLE)).toBe(false);
+  it("refuses a budget below the shortest video on the cheapest models Tự động reaches", () => {
+    expect(shortestVideoUsd(TALKING)).toBeCloseTo(15 * 0.1);
+    expect(budgetTooSmall(1.4, TALKING)).toBe(true);
+    expect(budgetTooSmall(2, TALKING)).toBe(false);
   });
 
   it("keeps the series length when it fits, else the longest length that does", () => {
-    expect(lengthForBudget(2, 25, TABLE)).toBe(25);
-    expect(lengthForBudget(2, 45, TABLE)).toBe(20);
-    expect(lengthForBudget(10, 210, TABLE)).toBe(120);
-    expect(lengthForBudget(15, 30, TABLE)).toBe(30);
+    expect(lengthForBudget(3, 20, TALKING)).toBe(20);
+    expect(lengthForBudget(3, 45, TALKING)).toBe(20);
+    expect(lengthForBudget(3, 20, TALKING, { speech: "happy-wan" })).toBeNull();
   });
 
   it("starts a video kept over budget from its own price", () => {

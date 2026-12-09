@@ -9,13 +9,8 @@ import {
   numberIn,
   scriptNumber,
 } from "../../shared/board";
-import {
-  BUDGET_MODEL_ORDER,
-  type BudgetChoice,
-  type BudgetModelId,
-  ceilingOfBudget,
-  seriesPickedModels,
-} from "../../shared/cost/budget";
+import { kindsMade } from "../../shared/cost/before-staging";
+import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
 import {
   fitsByStagingAgain,
   priceWithSpentUsd,
@@ -34,11 +29,19 @@ import { moneyText, paidSoFar } from "../../shared/cost/table";
 import { formatCost } from "../../shared/credits";
 import { directionAt } from "../../shared/direction";
 import { failedUnpaid } from "../../shared/edit-in-place";
+import { isSpeakerUnseen } from "../../shared/formats";
 import type { Asset, ChatPart, Script, Series } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
 import { scenesText, waitingDrafts } from "../../shared/line-words";
 import { type LeftOutWhy, orderOpen, unsettledIds, type VideoOrder } from "../../shared/make-order";
-import { modelName } from "../../shared/models";
+import {
+  isModel,
+  KIND_LABEL,
+  MODEL_KIND_ORDER,
+  MODEL_KINDS,
+  type ModelKind,
+  withModel,
+} from "../../shared/models";
 import { MAX_NOTES, NOTE_AREAS, type Note } from "../../shared/notes";
 import {
   fasterThanBrisk,
@@ -104,7 +107,10 @@ import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
 import {
   batchBudget,
+  budgetOf,
+  budgetPrices,
   fitToBudget,
+  modelsInEffectText,
   pricesText,
   seriesPricesText,
   setBudget,
@@ -518,30 +524,40 @@ async function seriesRef(ref: string): Promise<Series> {
   return findOne((await getWorkspace()).series, ref, SERIES_WORDS);
 }
 
-const BUDGET_MODEL_ARG = z
-  .enum(["auto", ...BUDGET_MODEL_ORDER] as [string, ...string[]])
-  .describe(
-    `Mô hình video nhân vật nói: auto (Tự động chọn mô hình tốt nhất vừa ngân sách) hoặc một trong ${BUDGET_MODEL_ORDER.join(", ")}`,
-  );
-
-const budgetChoiceOf = (model: string | undefined): BudgetChoice | undefined =>
-  model === undefined ? undefined : model === "auto" ? null : (model as BudgetModelId);
-
 async function budgetSetText(
   seriesId: string,
   usd: number | null,
   seconds: number | undefined,
-  model: string | undefined,
 ): Promise<string> {
-  const saved = await setBudget(seriesId, usd, seconds, budgetChoiceOf(model));
+  const saved = await setBudget(seriesId, usd, seconds);
+  const models = modelsInEffectText(await budgetPrices(seriesId), saved);
   if (!saved.budget) {
-    return `Đã bỏ ngân sách. Video không còn trần theo ngân sách.${saved.modelName ? ` Video nhân vật nói giữ ${saved.modelName}.` : ""}`;
+    return `Đã bỏ ngân sách. Video không còn trần theo ngân sách. Mô hình: ${models}.`;
   }
-  const how = saved.budget.auto ? "Tự động chọn" : "người dùng chọn";
-  const dropped = saved.droppedPick
-    ? `${modelName("speech", saved.droppedPick)} người dùng chọn không còn vừa ngân sách ở độ dài này nên đã về Tự động; báo người dùng. `
-    : "";
-  return `${dropped}Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Video nhân vật nói: ${saved.modelName} (${how}), khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+  return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Mô hình: ${models}. Khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+}
+
+const AUTO_ARG = "auto";
+
+const MODEL_IDS_TEXT = MODEL_KINDS.map(
+  ({ kind, models }) => `${kind}: ${models.map((m) => m.id).join(", ")}`,
+).join("; ");
+
+async function modelsSetText(seriesId: string, kind: ModelKind, model: string): Promise<string> {
+  const id = model === AUTO_ARG ? null : model;
+  if (id !== null && !isModel(kind, id)) {
+    throw new Error(`Không có mô hình ${model} cho ${KIND_LABEL[kind]}.`);
+  }
+  const series = await saveSeriesChange(seriesId, (current) => {
+    if (!kindsMade(!isSpeakerUnseen(current.format)).includes(kind)) {
+      throw new Error(`Thể loại của series này không dùng ${KIND_LABEL[kind]}.`);
+    }
+    return { models: withModel(current.models, kind, id) };
+  });
+  const saved = await budgetOf(series.id);
+  const models = modelsInEffectText(await budgetPrices(series.id), saved);
+  const price = saved.videoUsd === null ? "" : ` Khoảng ${formatCost(saved.videoUsd)} một video.`;
+  return `Đã đổi. Mô hình: ${models}.${price} Video đã bắt đầu tạo giữ mô hình cũ.`;
 }
 
 async function seriesOf(sessionId: string) {
@@ -1299,7 +1315,7 @@ export const TOOLS = [
   define({
     name: "read_prices",
     description:
-      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, và giá một video theo mô hình và độ dài. amount: số tiền một video để biết mỗi mô hình làm được dài nhất bao nhiêu giây. series: id hoặc tên series khác (list_series); khi đó chỉ có ngân sách và giá theo mô hình và độ dài của series đó, không cần phiên. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
+      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, mô hình đang dùng, giá một video theo độ dài với mô hình đang dùng, và với mỗi loại mô hình thể loại này dùng, giá một video theo từng mô hình. amount: số tiền một video để biết làm được dài nhất bao nhiêu giây và với mô hình nào. series: id hoặc tên series khác (list_series); khi đó chỉ có ngân sách và giá theo mô hình và độ dài của series đó, không cần phiên. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
     shape: {
       amount: z.number().positive().max(100).optional(),
       series: SERIES_REF_ARG.optional(),
@@ -1323,24 +1339,45 @@ export const TOOLS = [
 
   define({
     name: "set_budget",
-    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series. Miễn phí. usd null là bỏ ngân sách (video nhân vật nói giữ mô hình đang dùng). seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. model (tùy chọn): mô hình video nhân vật nói, chọn ở đây và chỉ ở đây khi có ngân sách; auto là Tự động chọn mô hình tốt nhất vừa ngân sách; bỏ trống thì giữ lựa chọn hiện tại nếu còn vừa, không thì Tự động. Mô hình không vừa ngân sách ở độ dài đó bị từ chối kèm độ dài dài nhất nó làm được. series: id hoặc tên series (list_series), bỏ trống là series của phiên này; ngân sách thuộc series nên không cần phiên. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình, Tự động hay người dùng chọn, và giá một video.`,
+    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series: số tiền và độ dài, không chọn mô hình (mô hình đổi bằng set_models). Miễn phí. usd null là bỏ ngân sách (loại để Tự động về mô hình mặc định). seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. Với ngân sách, loại để Tự động lấy mô hình tốt nhất vừa ngân sách; mô hình người dùng đã chọn giữ nguyên, và nếu chúng làm video vượt ngân sách ở độ dài đó thì bị từ chối kèm giá: báo người dùng, hỏi có muốn để Tự động (set_models với auto) không. series: id hoặc tên series (list_series), bỏ trống là series của phiên này; ngân sách thuộc series nên không cần phiên. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình đang dùng (Tự động hay người dùng chọn) và giá một video.`,
     shape: {
       usd: z.number().positive().max(100).nullable(),
       seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
-      model: BUDGET_MODEL_ARG.optional(),
       series: SERIES_REF_ARG.optional(),
     },
     pending: "Đặt ngân sách",
     cost: "free",
     destructive: true,
     reach: "chat-and-outside",
-    async run({ usd, seconds, model, series }, host) {
+    async run({ usd, seconds, series }, host) {
       const target = series ? await seriesRef(series) : (await seriesOf(host.sessionId)).series;
       host.label(usd === null ? "Bỏ ngân sách" : `Ngân sách ${formatCost(usd)}`);
-      return budgetSetText(target.id, usd, seconds, model);
+      return budgetSetText(target.id, usd, seconds);
     },
-    async withoutSession({ usd, seconds, model, series }) {
-      return budgetSetText((await seriesRef(needSeries(series))).id, usd, seconds, model);
+    async withoutSession({ usd, seconds, series }) {
+      return budgetSetText((await seriesRef(needSeries(series))).id, usd, seconds);
+    },
+  }),
+
+  define({
+    name: "set_models",
+    description: `Chọn mô hình của series cho một loại, như menu Mô hình ở trang series. Miễn phí. kind: image (Hình ảnh), speech (Video nhân vật nói), motion (Video cảnh quay), sound (Hiệu ứng âm thanh); thể loại không có nhân vật nói trên hình (kể chuyện có giọng đọc, video không lộ mặt) không dùng speech. model: auto (Tự động: không có ngân sách là mô hình mặc định, có ngân sách là mô hình tốt nhất vừa ngân sách) hoặc id mô hình (${MODEL_IDS_TEXT}). Series có ngân sách thì mô hình làm video vượt ngân sách bị từ chối kèm giá và ngân sách; giá từng mô hình xem bằng read_prices. Chỉ đổi khi người dùng chọn. Video đã bắt đầu tạo giữ mô hình cũ. series: id hoặc tên series, bỏ trống là series của phiên này.`,
+    shape: {
+      kind: z.enum(MODEL_KIND_ORDER as [ModelKind, ...ModelKind[]]),
+      model: z.string().min(1),
+      series: SERIES_REF_ARG.optional(),
+    },
+    pending: "Đổi mô hình",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
+    async run({ kind, model, series }, host) {
+      const target = series ? await seriesRef(series) : (await seriesOf(host.sessionId)).series;
+      host.label("Đổi mô hình");
+      return modelsSetText(target.id, kind, model);
+    },
+    async withoutSession({ kind, model, series }) {
+      return modelsSetText((await seriesRef(needSeries(series))).id, kind, model);
     },
   }),
 

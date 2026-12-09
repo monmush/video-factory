@@ -1,26 +1,22 @@
 import { formatSeconds } from "@shared/board";
 import {
-  autoModel,
-  type BudgetChoice,
-  type BudgetModelId,
   type BudgetPrices,
-  budgetRows,
   budgetTooSmall,
-  choiceOf,
-  choiceThatFits,
+  fitsBudget,
+  kindsOf,
+  kindsOverBudget,
   lengthFitsBudget,
   lengthForBudget,
-  modelOfChoice,
-  priceAtUsd,
+  priceInEffect,
   SHORTEST_BUDGET_SEC,
   shortestVideoUsd,
 } from "@shared/cost/budget";
 import { formatCost } from "@shared/credits";
+import type { AvailableFormatKind } from "@shared/formats";
 import type { Series } from "@shared/ipc";
-import { AUTO_LABEL, modelName, type SeriesModels } from "@shared/models";
+import { type ModelKind, modelName, type SeriesModels, withModel } from "@shared/models";
 import { lengthChoices, seriesTargetSec } from "@shared/series-guide";
-import { Check } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
@@ -38,8 +34,11 @@ const draftOf = (usd: number | undefined) => (usd === undefined ? "" : String(us
 
 const NO_BUDGET = "Không";
 
-export const seriesBudgetChoice = (series: Pick<Series, "budget">): BudgetChoice =>
-  series.budget ? choiceOf(series.budget) : null;
+export const withoutKinds = (
+  picked: SeriesModels | undefined,
+  kinds: readonly ModelKind[],
+): SeriesModels =>
+  kinds.reduce<SeriesModels>((next, kind) => withModel(next, kind, null), picked ?? {});
 
 export interface Openable {
   open: boolean;
@@ -52,19 +51,27 @@ function SeriesBudgetPanel({ series, onDone }: { series: Series; onDone: () => v
     await api.invoke("series:set-budget", {
       seriesId: series.id,
       usd: asked?.usd ?? null,
-      ...(asked ? { seconds: asked.seconds, model: asked.choice } : {}),
+      ...(asked ? { seconds: asked.seconds } : {}),
     });
     await refreshWorkspace();
     onDone();
+  };
+  const autoForKinds = async (kinds: readonly ModelKind[]) => {
+    await api.invoke("series:update", {
+      id: series.id,
+      models: withoutKinds(series.models, kinds),
+    });
+    await refreshWorkspace();
   };
   return (
     <BudgetPanel
       usd={series.budget?.usd}
       targetSec={seriesTargetSec(series)}
-      choice={seriesBudgetChoice(series)}
+      picked={series.models}
       table={table}
       tableError={tableError}
       onSave={save}
+      onUseAuto={autoForKinds}
     />
   );
 }
@@ -82,25 +89,8 @@ export function BudgetChip({ series, open, onOpenChange }: { series: Series } & 
   );
 }
 
-export function BudgetPopover({
-  series,
-  open,
-  onOpenChange,
-  anchor,
-}: { series: Series; anchor: Element | null } & Openable) {
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverPopup side="bottom" className="w-96" anchor={anchor}>
-        {open && <SeriesBudgetPanel series={series} onDone={() => onOpenChange(false)} />}
-      </PopoverPopup>
-    </Popover>
-  );
-}
-
 export interface NewSeriesBudget {
   usd: number;
-  model: BudgetModelId;
-  auto: boolean;
   seconds?: number;
 }
 
@@ -108,6 +98,8 @@ export function NewSeriesBudgetChip({
   value,
   onChange,
   models,
+  onModels,
+  table,
   targetSec,
   open,
   onOpenChange,
@@ -115,6 +107,8 @@ export function NewSeriesBudgetChip({
   value: NewSeriesBudget | null;
   onChange: (value: NewSeriesBudget | null) => void;
   models: SeriesModels;
+  onModels: (models: SeriesModels) => void;
+  table: BudgetPrices | null;
   targetSec: number;
 } & Openable) {
   return (
@@ -124,54 +118,25 @@ export function NewSeriesBudgetChip({
       />
       <PopoverPopup side="bottom" className="w-96">
         {open && (
-          <NewSeriesBudgetPanel
-            value={value}
-            onChange={(next) => {
-              onChange(next);
+          <BudgetPanel
+            usd={value?.usd}
+            targetSec={value?.seconds ?? targetSec}
+            picked={models}
+            table={table}
+            tableError={null}
+            onSave={async (asked) => {
+              onChange(
+                asked
+                  ? { usd: asked.usd, ...(asked.picked ? { seconds: asked.seconds } : {}) }
+                  : null,
+              );
               onOpenChange(false);
             }}
-            models={models}
-            targetSec={targetSec}
+            onUseAuto={async (kinds) => onModels(withoutKinds(models, kinds))}
           />
         )}
       </PopoverPopup>
     </Popover>
-  );
-}
-
-function NewSeriesBudgetPanel({
-  value,
-  onChange,
-  models,
-  targetSec,
-}: {
-  value: NewSeriesBudget | null;
-  onChange: (value: NewSeriesBudget | null) => void;
-  models: SeriesModels;
-  targetSec: number;
-}) {
-  const [table, tableError] = usePrices(() => api.invoke("series:new-budget-prices", models));
-  const save = async (asked: BudgetAsked | null) => {
-    onChange(
-      asked && table
-        ? {
-            usd: asked.usd,
-            model: modelOfChoice(asked.choice, asked.usd, asked.seconds, table),
-            auto: asked.choice === null,
-            ...(asked.picked ? { seconds: asked.seconds } : {}),
-          }
-        : null,
-    );
-  };
-  return (
-    <BudgetPanel
-      usd={value?.usd}
-      targetSec={value?.seconds ?? targetSec}
-      choice={value && !value.auto ? value.model : null}
-      table={table}
-      tableError={tableError}
-      onSave={save}
-    />
   );
 }
 
@@ -215,31 +180,52 @@ export function useSeriesBudgetPrices(series: Series | undefined): BudgetPrices 
   return table;
 }
 
+export function useNewSeriesPrices(format: AvailableFormatKind | null): BudgetPrices | null {
+  const [table, setTable] = useState<BudgetPrices | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .invoke("series:new-budget-prices", format)
+      .then((prices) => live && setTable(prices))
+      .catch(() => live && setTable(null));
+    return () => {
+      live = false;
+    };
+  }, [format]);
+  return table;
+}
+
 interface BudgetAsked {
   usd: number;
   seconds: number;
   picked: boolean;
-  choice: BudgetChoice;
 }
+
+const pickedNames = (table: BudgetPrices, picked: SeriesModels | undefined) =>
+  kindsOf(table).flatMap((kind) => {
+    const id = picked?.[kind];
+    return id ? [modelName(kind, id)] : [];
+  });
 
 function BudgetPanel({
   usd,
   targetSec,
-  choice,
+  picked,
   table,
   tableError,
   onSave,
+  onUseAuto,
 }: {
   usd: number | undefined;
   targetSec: number;
-  choice: BudgetChoice;
+  picked: SeriesModels | undefined;
   table: BudgetPrices | null;
   tableError: string | null;
   onSave: (asked: BudgetAsked | null) => Promise<void>;
+  onUseAuto: (kinds: readonly ModelKind[]) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(draftOf(usd));
   const [pickedSec, setPickedSec] = useState<number | null>(null);
-  const [selected, setSelected] = useState<BudgetChoice>(choice);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputId = useId();
@@ -253,27 +239,30 @@ function BudgetPanel({
         ? pickedSec
         : lengthForBudget(amount, targetSec, table)
       : null;
-  const shown = table && seconds !== null ? choiceThatFits(selected, amount, seconds, table) : null;
+  const priceUsd = table && seconds !== null ? priceInEffect(table, picked, amount, seconds) : null;
+  const over = priceUsd !== null && !fitsBudget(priceUsd, amount);
+  const names = table ? pickedNames(table, picked) : [];
 
-  const save = async (asked: BudgetAsked | null) => {
+  const act = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      await onSave(asked);
+      await action();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
+  const save = (asked: BudgetAsked | null) => act(() => onSave(asked));
   const saveAmount = () =>
     seconds !== null &&
-    void save({
-      usd: amount,
-      seconds,
-      picked: pickedSec !== null && pickedSec === seconds,
-      choice: shown,
-    });
+    !over &&
+    void save({ usd: amount, seconds, picked: pickedSec !== null && pickedSec === seconds });
+  const backToAuto = () =>
+    table &&
+    seconds !== null &&
+    void act(() => onUseAuto(kindsOverBudget(table, picked, amount, seconds)));
 
   return (
     <div className="flex flex-col gap-3">
@@ -301,7 +290,7 @@ function BudgetPanel({
           {formatCost(shortestVideoUsd(table))}
         </p>
       )}
-      {table && seconds !== null && (
+      {table && seconds !== null && priceUsd !== null && (
         <>
           <div className="flex flex-wrap gap-1.5">
             {lengthChoices(targetSec).map((sec) => (
@@ -318,13 +307,20 @@ function BudgetPanel({
               </Button>
             ))}
           </div>
-          <ModelChoices
-            usd={amount}
-            seconds={seconds}
-            table={table}
-            selected={shown}
-            onSelect={setSelected}
-          />
+          <div className="flex min-h-7 items-center justify-between gap-3">
+            <span className={cn("shrink-0 tabular-nums", over && "text-destructive-foreground")}>
+              Khoảng {formatCost(priceUsd)}
+            </span>
+            {over ? (
+              <Button variant="outline" size="xs" disabled={busy} onClick={backToAuto}>
+                Dùng Tự động
+              </Button>
+            ) : (
+              names.length > 0 && (
+                <span className="min-w-0 truncate text-muted-foreground">{names.join(", ")}</span>
+              )
+            )}
+          </div>
         </>
       )}
       {(error ?? tableError) && (
@@ -336,100 +332,10 @@ function BudgetPanel({
             Bỏ ngân sách
           </Button>
         )}
-        <Button size="sm" disabled={busy || seconds === null} onClick={saveAmount}>
+        <Button size="sm" disabled={busy || seconds === null || over} onClick={saveAmount}>
           Lưu
         </Button>
       </div>
     </div>
-  );
-}
-
-function ModelChoices({
-  usd,
-  seconds,
-  table,
-  selected,
-  onSelect,
-}: {
-  usd: number;
-  seconds: number;
-  table: BudgetPrices;
-  selected: BudgetChoice;
-  onSelect: (choice: BudgetChoice) => void;
-}) {
-  const followed = autoModel(usd, seconds, table);
-  const group = useId();
-  return (
-    <fieldset className="flex flex-col">
-      <legend className="sr-only">Video nhân vật nói</legend>
-      <ChoiceRow
-        group={group}
-        checked={selected === null}
-        fits
-        onSelect={() => onSelect(null)}
-        name={AUTO_LABEL}
-        note={modelName("speech", followed)}
-        price={formatCost(priceAtUsd(seconds, followed, table, usd))}
-      />
-      {budgetRows(usd, seconds, table).map((row) => (
-        <ChoiceRow
-          key={row.model}
-          group={group}
-          checked={selected === row.model}
-          fits={row.fits}
-          onSelect={() => onSelect(row.model)}
-          name={modelName("speech", row.model)}
-          note={
-            !row.fits && row.longestSec >= SHORTEST_BUDGET_SEC
-              ? `dài nhất ${formatSeconds(row.longestSec)}`
-              : undefined
-          }
-          price={formatCost(row.priceUsd)}
-        />
-      ))}
-    </fieldset>
-  );
-}
-
-function ChoiceRow({
-  group,
-  checked,
-  fits,
-  onSelect,
-  name,
-  note,
-  price,
-}: {
-  group: string;
-  checked: boolean;
-  fits: boolean;
-  onSelect: () => void;
-  name: string;
-  note?: string | undefined;
-  price: ReactNode;
-}) {
-  return (
-    <label
-      className={cn(
-        "flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset",
-        checked ? "bg-accent" : "cursor-pointer hover:bg-accent/50",
-        !fits && "cursor-default text-muted-foreground hover:bg-transparent",
-      )}
-    >
-      <input
-        type="radio"
-        name={group}
-        className="sr-only"
-        checked={checked}
-        disabled={!fits}
-        onChange={onSelect}
-      />
-      <Check aria-hidden className={cn("size-3.5 shrink-0", !checked && "invisible")} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <span className={cn("truncate", fits && "font-medium")}>{name}</span>
-        {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
-      </span>
-      <span className="shrink-0 tabular-nums">{price}</span>
-    </label>
   );
 }

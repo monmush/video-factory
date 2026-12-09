@@ -1,4 +1,5 @@
 import { formatClock, formatSeconds, scriptNumber } from "@shared/board";
+import { kindsMade } from "@shared/cost/before-staging";
 import { priceWithSpentUsd, waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { spentUsd } from "@shared/cost/charges";
 import { costToFinishUsd, inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
@@ -37,6 +38,7 @@ import {
 } from "@shared/redo-targets";
 import { lineBlocked, refusedLines, refusedLineText } from "@shared/refused-words";
 import { sceneNotes } from "@shared/scene-notes";
+import { seriesTargetSec as targetSecOf } from "@shared/series-guide";
 import { READ_LABEL } from "@shared/speech-reading";
 import { OUTDATED_TEXT, readyToMake } from "@shared/staging-status";
 import { finishedLength, jobTempo } from "@shared/tempo";
@@ -117,7 +119,7 @@ import {
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { AtCeilingActions, OverBudgetChoices, scriptsOf, VideosBudget } from "./budget-bar";
-import { BudgetPopover } from "./budget-chip";
+import { useSeriesBudgetPrices } from "./budget-chip";
 import { type Fact, Facts } from "./facts";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
@@ -156,7 +158,7 @@ import { Tabs, TabsList, TabsTab } from "./ui/tabs";
 import { Textarea } from "./ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
-import { modelsFollowingBudget } from "./video-model-menu";
+import { seriesModelsView } from "./video-model-menu";
 
 const STOP_HOLD_MS = 1200;
 
@@ -239,38 +241,27 @@ function SeriesModelsChip({ sessionId }: { sessionId: string }) {
   const { error, run } = useAction();
   const session = sessions.find((s) => s.id === sessionId);
   const current = series.find((s) => s.id === session?.seriesId);
-  const [budgetOpen, setBudgetOpen] = useState(false);
-  const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
+  const prices = useSeriesBudgetPrices(current);
   if (!current) return null;
   const save = (models: SeriesModels) =>
     run(async () => {
       await api.invoke("series:update", { id: current.id, models });
       await refreshWorkspace();
     });
-  const model = current.budget?.model;
+  const budgetAt =
+    current.budget && prices
+      ? { table: prices, usd: current.budget.usd, seconds: targetSecOf(current) }
+      : null;
+  const view = seriesModelsView(current.format, current.models, budgetAt);
   return (
-    <span ref={setAnchor} className="flex items-center gap-2">
+    <span className="flex items-center gap-2">
       <ModelsChip
         value={current.models}
         onChange={save}
-        {...(model
-          ? {
-              followed: modelsFollowingBudget(current.models, model),
-              budget: {
-                model,
-                onOpen: () => setBudgetOpen(true),
-              },
-            }
-          : {})}
+        followed={view.followed}
+        kinds={view.kinds}
+        pricing={view.pricing}
       />
-      {model && (
-        <BudgetPopover
-          series={current}
-          open={budgetOpen}
-          onOpenChange={setBudgetOpen}
-          anchor={anchor}
-        />
-      )}
       {error && <span className="text-destructive-foreground">{error}</span>}
     </span>
   );
@@ -468,6 +459,7 @@ function ModelsRow({
           clearLabel="Theo series"
           followed={followed}
           priceOf={priceOf}
+          kinds={kindsMade(!job?.speechReadOnly)}
         />
       ) : (
         <Menu>

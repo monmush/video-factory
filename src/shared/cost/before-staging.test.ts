@@ -276,3 +276,56 @@ describe("the price before staging under a budget", () => {
     expect(priceBeforeStagingUsd(pricing, seconds)).toBeGreaterThan(limited);
   });
 });
+
+describe("the price of a format whose speaker is never seen", () => {
+  const talking = finished(OMNI_PAID, OMNI_NOW, "talking");
+  const narrated = (readingPerSec: number): VideoJob => {
+    const job: VideoJob = {
+      ...finished({ ...OMNI_PAID, speech: 0 }, OMNI_NOW, "story"),
+      speechReadOnly: true,
+    };
+    const sec = promisedSec(job) as number;
+    return {
+      ...job,
+      charges: [...(job.charges ?? []), charge("voice", "segment:r", readingPerSec * sec)],
+    };
+  };
+
+  it("has no talking clips, whatever the talking-video model", () => {
+    const { perSec } = pricingOf(OMNI_NOW, { seriesJobs: [], allJobs: [talking] }, false);
+    expect(perSec.speech).toBe(0);
+    expect(perSec.reading).toBeGreaterThan(0);
+  });
+
+  it("learns only from videos made the same way", () => {
+    const story = narrated(0.004);
+    const { perSec } = pricingOf(OMNI_NOW, { seriesJobs: [], allJobs: [talking, story] }, false);
+    expect(perSec.reading).toBeCloseTo(0.004);
+    expect(perSec.image).toBeCloseTo(OMNI_PAID.picture);
+    const spoken = pricingOf(OMNI_NOW, { seriesJobs: [], allJobs: [talking, story] }).perSec;
+    expect(spoken.speech).toBeCloseTo(OMNI_PAID.speech);
+    expect(spoken.reading).toBe(0);
+  });
+
+  it("keeps a replaced voice with the talking clip it belongs to", () => {
+    const swapped: VideoJob = {
+      ...talking,
+      charges: [
+        ...(talking.charges ?? []),
+        charge("voice", "swap:a", 0.01 * (promisedSec(talking) as number)),
+      ],
+    };
+    const { perSec } = pricingOf(OMNI_NOW, { seriesJobs: [swapped], allJobs: [] });
+    expect(perSec.speech).toBeCloseTo(OMNI_PAID.speech + 0.01);
+    expect(perSec.reading).toBe(0);
+  });
+});
+
+describe("the price before staging under a budget, without talking clips", () => {
+  it("leaves room for the voice-over so a cheaper moving-clip model never lands over the budget", () => {
+    for (const motion of ["happy-wan", "minimax-h3-max-turbo", "gemini-omni-flash"] as const) {
+      const pricing = pricingOf({ ...AUTO_MODELS, motion }, { seriesJobs: [], allJobs: [] }, false);
+      expect(priceBeforeStagingUsd(pricing, 30, 1.5)).toBeLessThanOrEqual(1.5);
+    }
+  });
+});
