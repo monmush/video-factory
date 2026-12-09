@@ -1,10 +1,11 @@
 import { daysUntilPacked } from "@shared/archive";
 import { boardOrder } from "@shared/board";
 import { availableFormat } from "@shared/formats";
-import type { Session } from "@shared/ipc";
+import type { Series, Session } from "@shared/ipc";
+import type { MaterialItem } from "@shared/material";
 import { Link, useParams } from "@tanstack/react-router";
 import { Ellipsis, LoaderCircle, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ArchivedGroup } from "@/components/archived-group";
 import { Composer } from "@/components/composer";
 import { DeleteSeriesDialog } from "@/components/delete-series-dialog";
@@ -13,20 +14,27 @@ import { NotesList } from "@/components/notes-list";
 import { Page } from "@/components/page";
 import { ProductChoiceChip } from "@/components/product-choice-chip";
 import { SeriesMaterial } from "@/components/series-material";
-import { SeriesNameField, SeriesSettings, useSeriesSaver } from "@/components/series-settings";
+import {
+  SeriesNameField,
+  type SeriesSaver,
+  SeriesSettings,
+  useSeriesSaver,
+} from "@/components/series-settings";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { useCreateActions } from "@/lib/actions";
 import { useBoard } from "@/lib/board";
 import { useDraft } from "@/lib/drafts";
 import { errorMessage } from "@/lib/errors";
 import { useMaterial } from "@/lib/material";
 import { onSeriesFocusRequest, takeSeriesFocus } from "@/lib/series-focus";
+import { usePersistentChoice } from "@/lib/shell-state";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/lib/workspace";
 import { NotFound } from "./not-found";
 
-const VISIBLE_SESSIONS = 8;
+const VISIBLE_SESSIONS = 3;
 
 export function SeriesPage() {
   const { seriesId } = useParams({ from: "/series/$seriesId" });
@@ -53,9 +61,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
   const saver = useSeriesSaver(seriesId);
   const series = workspace.series.find((s) => s.id === seriesId);
   const material = useMaterial(seriesId);
-  const hasMaterial = material.length > 0;
-  const [chosenTab, setTab] = useDraft<SeriesTab>(`series-tab:${seriesId}`, "recent");
-  const tab = hasMaterial ? chosenTab : "recent";
+  const [tab, setTab] = usePersistentChoice(`series-tab:${seriesId}`, SERIES_TABS, "settings");
   const mention = useProductMention({
     text: request,
     caret,
@@ -107,40 +113,9 @@ function SeriesView({ seriesId }: { seriesId: string }) {
         </Menu>
       </div>
 
-      <SeriesSettings series={series} saver={saver} />
+      <RecentSessions seriesId={series.id} sessions={sessions} />
 
-      <div className="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 empty:hidden @4xl:grid-cols-2">
-        {series.notes?.length ? (
-          <section className="min-w-0">
-            <h2 className="mb-1 px-3 font-semibold">Ghi nhớ</h2>
-            <NotesList notes={series.notes} />
-          </section>
-        ) : null}
-
-        {hasMaterial && (
-          <section className="min-w-0">
-            <SeriesTabs seriesId={series.id} tab={tab} onTab={setTab} />
-            <div
-              role="tabpanel"
-              id={`${seriesId}-${tab}`}
-              aria-labelledby={`${seriesId}-${tab}-tab`}
-            >
-              {tab === "recent" ? (
-                <RecentSessions seriesId={series.id} sessions={sessions} />
-              ) : (
-                <SeriesMaterial series={series} items={material} />
-              )}
-            </div>
-          </section>
-        )}
-
-        {!hasMaterial && sessions.length > 0 && (
-          <section className="min-w-0">
-            <h2 className="mb-1 px-3 font-semibold">Gần đây</h2>
-            <RecentSessions seriesId={series.id} sessions={sessions} />
-          </section>
-        )}
-      </div>
+      <SeriesSections series={series} saver={saver} material={material} tab={tab} onTab={setTab} />
 
       <div className="pointer-events-none sticky bottom-0 z-10 mt-auto bg-linear-to-t from-background from-60% to-transparent pt-8 pb-4">
         <div className="pointer-events-auto relative mx-auto w-full max-w-3xl">
@@ -170,101 +145,108 @@ function SeriesView({ seriesId }: { seriesId: string }) {
   );
 }
 
-type SeriesTab = "recent" | "material";
+const SERIES_TABS = ["settings", "notes", "material"] as const;
 
-const SERIES_TABS: { id: SeriesTab; label: string }[] = [
-  { id: "recent", label: "Gần đây" },
-  { id: "material", label: "Tư liệu" },
-];
+type SeriesTab = (typeof SERIES_TABS)[number];
 
-function SeriesTabs({
-  seriesId,
+function SeriesSections({
+  series,
+  saver,
+  material,
   tab,
   onTab,
 }: {
-  seriesId: string;
+  series: Series;
+  saver: SeriesSaver;
+  material: MaterialItem[];
   tab: SeriesTab;
   onTab: (tab: SeriesTab) => void;
 }) {
-  const list = useRef<HTMLDivElement>(null);
-  const switchTab = () => {
-    const other: SeriesTab = tab === "recent" ? "material" : "recent";
-    onTab(other);
-    list.current
-      ?.querySelector<HTMLButtonElement>(`#${CSS.escape(`${seriesId}-${other}-tab`)}`)
-      ?.focus();
-  };
+  const notes = series.notes ?? [];
   return (
-    <div
-      ref={list}
-      role="tablist"
-      className="mb-1 flex gap-4 px-3"
-      onKeyDown={(e) => {
-        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-        switchTab();
-        e.preventDefault();
-      }}
-    >
-      {SERIES_TABS.map(({ id, label }) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          id={`${seriesId}-${id}-tab`}
-          aria-selected={tab === id}
-          aria-controls={`${seriesId}-${id}`}
-          tabIndex={tab === id ? 0 : -1}
-          className={cn(
-            "cursor-pointer rounded-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            tab === id ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-          onClick={() => onTab(id)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <Tabs value={tab} onValueChange={(value: SeriesTab) => onTab(value)}>
+      <TabsList activateOnFocus className="mb-6">
+        <TabsTab value="settings">Cài đặt</TabsTab>
+        <TabsTab value="notes" className="gap-1.5">
+          Ghi nhớ
+          {notes.length > 0 && <span className="text-muted-foreground">{notes.length}</span>}
+        </TabsTab>
+        <TabsTab value="material">Tư liệu</TabsTab>
+      </TabsList>
+      <TabsPanel value="settings" keepMounted>
+        <SeriesSettings series={series} saver={saver} />
+      </TabsPanel>
+      <TabsPanel value="notes" keepMounted>
+        {notes.length > 0 ? (
+          <div className="-mx-3">
+            <NotesList notes={notes} />
+          </div>
+        ) : (
+          <p className="text-muted-foreground">Chưa có ghi nhớ.</p>
+        )}
+      </TabsPanel>
+      <TabsPanel value="material">
+        {material.length > 0 ? (
+          <div className="-mx-3">
+            <SeriesMaterial series={series} items={material} />
+          </div>
+        ) : (
+          <p className="text-muted-foreground">Chưa có tư liệu.</p>
+        )}
+      </TabsPanel>
+    </Tabs>
   );
 }
 
 function RecentSessions({ seriesId, sessions: all }: { seriesId: string; sessions: Session[] }) {
+  const headingId = useId();
   const [showAll, setShowAll] = useState(false);
+  if (all.length === 0) return null;
   const sessions = all.filter((s) => !s.archivedAt);
   const archived = all.filter((s) => s.archivedAt);
   const visible = showAll ? sessions : sessions.slice(0, VISIBLE_SESSIONS);
+  const hasMore = sessions.length > VISIBLE_SESSIONS || archived.length > 0;
   return (
-    <>
-      {visible.map((session, i) => (
-        <SessionRow
-          key={session.id}
-          session={session}
-          showDate={dayLabel(visible[i - 1]?.createdAt) !== dayLabel(session.createdAt)}
-        />
-      ))}
-      {sessions.length > VISIBLE_SESSIONS && (
-        <button
-          type="button"
-          className="cursor-pointer px-3 py-2.5 text-muted-foreground hover:text-foreground"
-          onClick={() => setShowAll(!showAll)}
-        >
-          {showAll ? "Thu gọn" : "Xem thêm"}
-        </button>
-      )}
-      {archived.length > 0 && (
-        <ArchivedGroup
-          storageKey={`archived-open:${seriesId}`}
-          className="px-3 py-2.5 text-muted-foreground hover:text-foreground"
-        >
-          {archived.map((session, i) => (
-            <SessionRow
-              key={session.id}
-              session={session}
-              showDate={dayLabel(archived[i - 1]?.createdAt) !== dayLabel(session.createdAt)}
-            />
-          ))}
-        </ArchivedGroup>
-      )}
-    </>
+    <section aria-labelledby={headingId} className="mb-8">
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <h2 id={headingId} className="text-xs font-medium">
+          Gần đây
+        </h2>
+        {hasMore && (
+          <button
+            type="button"
+            aria-expanded={showAll}
+            className="cursor-pointer rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll ? "Thu gọn" : `Xem tất cả ${all.length}`}
+          </button>
+        )}
+      </div>
+      <div className="-mx-3 flex flex-col">
+        {visible.map((session, i) => (
+          <SessionRow
+            key={session.id}
+            session={session}
+            showDate={dayLabel(visible[i - 1]?.createdAt) !== dayLabel(session.createdAt)}
+          />
+        ))}
+        {showAll && archived.length > 0 && (
+          <ArchivedGroup
+            storageKey={`archived-open:${seriesId}`}
+            className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+          >
+            {archived.map((session, i) => (
+              <SessionRow
+                key={session.id}
+                session={session}
+                showDate={dayLabel(archived[i - 1]?.createdAt) !== dayLabel(session.createdAt)}
+              />
+            ))}
+          </ArchivedGroup>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -300,7 +282,7 @@ function SessionRow({ session, showDate }: { session: Session; showDate: boolean
     <Link
       to="/sessions/$sessionId"
       params={{ sessionId: session.id }}
-      className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-lg px-3 py-2.5 hover:bg-accent"
+      className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-lg px-3 py-1.5 hover:bg-accent"
     >
       <span className="text-xs text-muted-foreground">
         {showDate && dayLabel(session.createdAt)}

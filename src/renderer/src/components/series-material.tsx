@@ -114,7 +114,7 @@ export function SeriesMaterial({ series, items }: { series: Series; items: Mater
         )}
         <ReuseSwitch series={series} />
       </div>
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-4 gap-2 @3xl:grid-cols-6 @5xl:grid-cols-8">
         {visible.map((moment, i) => (
           <Tile
             key={moment.key}
