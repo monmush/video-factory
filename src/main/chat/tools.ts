@@ -1904,7 +1904,7 @@ export const TOOLS = [
   define({
     name: "stop_video",
     description:
-      "Dừng một video đang tạo hoặc đang chờ, như nút Dừng trong M5 Studio; không có number thì dừng tất cả, cả lượt đang dàn dựng (như nút Dừng tất cả). Miễn phí; phần đã gửi đi có thể vẫn bị tính. Tạo tiếp sau bằng make_videos.",
+      "Dừng một video đang tạo, đang chờ, hoặc đang chờ ở trần ngân sách, như nút Dừng trong M5 Studio; không có number thì dừng tất cả, cả lượt đang dàn dựng (như nút Dừng tất cả). Miễn phí; phần đã gửi đi có thể vẫn bị tính. Tạo tiếp sau bằng make_videos.",
     shape: { number: z.number().int().min(1).optional() },
     pending: "Dừng video",
     cost: "free",
@@ -1920,6 +1920,10 @@ export const TOOLS = [
       const script = scripts[0] as Script;
       host.label(`Dừng video #${number}`);
       const job = await video.jobFor(host.sessionId, script.id);
+      if (job?.atCeiling) {
+        await video.stopAtCeiling(host.sessionId, script.id);
+        return `Đã dừng #${number}; video không chi thêm.`;
+      }
       if (!job || !makingVideo(job)) return `Video #${number} không đang tạo.`;
       const owed = inFlightUsd(job);
       await video.stop(host.sessionId, script.id);

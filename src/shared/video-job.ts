@@ -313,6 +313,7 @@ export interface VideoJob {
   keptOverBudget?: true;
   atCeiling?: AtCeiling;
   reservedUsd?: Record<string, number>;
+  overBudgetNotedUsd?: number;
   budgetLimits?: DirectorLimits;
   fitToBudget?: true;
 }

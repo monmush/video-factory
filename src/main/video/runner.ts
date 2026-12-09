@@ -237,6 +237,7 @@ import {
   rewordsRefusedLines,
 } from "../../shared/video-fix";
 import {
+  type AtCeiling,
   actionKey,
   applyLivePlan,
   applyPlan,
@@ -1390,7 +1391,7 @@ async function finishStaging(key: string, planning: VideoJob | null, staging: Ab
   }
   if (planning) await syncScripts(planning.sessionId, (await getBoard(planning.sessionId)).scripts);
   await followVoicesOf(key, await assets());
-  if (planning) await noteOverBudget(key);
+  if (planning) await noteOverBudget(key, "after-staging");
 }
 
 export async function stage(sessionId: string, scriptIds: string[], again = false): Promise<null> {
@@ -1501,7 +1502,7 @@ export async function fitBudget(
 export async function noteOverBudgetInSeries(seriesId: string): Promise<void> {
   await ensureLoaded();
   for (const job of [...jobs.values()]) {
-    if (job.seriesId === seriesId) await noteOverBudget(jobKey(job));
+    if (job.seriesId === seriesId) await noteOverBudget(jobKey(job), "budget-changed");
   }
 }
 
@@ -1532,14 +1533,25 @@ export async function continueAtCeiling(
   shownUsd: number,
 ): Promise<null> {
   await ensureLoaded();
-  const held = jobs.get(keyOf(sessionId, scriptId))?.atCeiling;
-  if (!held) throw new Error("Video này không chờ thêm tiền");
-  if (held.neededUsd > shownUsd + SHOWN_PRICE_ROUNDING_USD) {
-    throw new Error("Giá đã đổi, xem giá mới rồi giữ lại");
-  }
+  const key = keyOf(sessionId, scriptId);
+  const held = holdAsShown(jobs.get(key), shownUsd);
   await assertRoomFor(1);
-  await update(keyOf(sessionId, scriptId), (job) => continuedPastCeiling(job, nowIso()));
+  const resumed = await update(key, (job) => {
+    if (holdAsShown(job, shownUsd).at !== held.at) throw new Error(PRICE_CHANGED);
+    return continuedPastCeiling(job, nowIso());
+  });
+  if (!resumed) throw new Error(NOT_HELD);
   return null;
+}
+
+const NOT_HELD = "Video này không chờ thêm tiền";
+const PRICE_CHANGED = "Giá đã đổi, xem giá mới rồi giữ lại";
+
+function holdAsShown(job: VideoJob | undefined, shownUsd: number): AtCeiling {
+  const held = job?.atCeiling;
+  if (!held) throw new Error(NOT_HELD);
+  if (held.neededUsd > shownUsd + SHOWN_PRICE_ROUNDING_USD) throw new Error(PRICE_CHANGED);
+  return held;
 }
 
 export async function stopAtCeiling(sessionId: string, scriptId: string): Promise<null> {
@@ -1548,10 +1560,12 @@ export async function stopAtCeiling(sessionId: string, scriptId: string): Promis
   return null;
 }
 
-async function noteOverBudget(key: string) {
+async function noteOverBudget(key: string, when: "after-staging" | "budget-changed") {
   const job = jobs.get(key);
   const budget = job ? await seriesBudgetOf(job.sessionId) : null;
   if (!job || !budget || !waitsForBudgetChoice(job, budget.usd)) return;
+  if (when === "budget-changed" && job.overBudgetNotedUsd === budget.usd) return;
+  await update(key, (j) => ({ ...j, overBudgetNotedUsd: budget.usd }));
   const usd = costToFinishUsd(job) ?? 0;
   record({
     name: "video-over-budget",
@@ -2012,6 +2026,8 @@ export async function stop(sessionId: string, scriptId: string): Promise<null> {
 
 export async function stopAll(sessionId: string): Promise<null> {
   await ensureLoaded();
+  const waiting = [...jobs.values()].filter((job) => job.sessionId === sessionId && job.atCeiling);
+  for (const job of waiting) await update(jobKey(job), stoppedAtCeiling);
   const making = [...jobs.values()].filter(
     (job) => job.sessionId === sessionId && makingVideo(job),
   );
