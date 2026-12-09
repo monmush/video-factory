@@ -3,11 +3,11 @@ import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estim
 import { estimateText } from "@shared/cost/table";
 import type { Script } from "@shared/ipc";
 import { committedIds, finishedScripts } from "@shared/ready-check";
-import { readyToMake } from "@shared/staging-status";
+import { makeableNow } from "@shared/staging-status";
 import { followSeriesModels, type VideoJob } from "@shared/video-job";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
-import { stagingOf } from "@/lib/staging";
+import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
@@ -32,9 +32,11 @@ export function priceOfThisHold(job: VideoJob): string {
 
 export function useBatch(sessionId: string) {
   const board = useBoard(sessionId);
-  const session = useWorkspace().sessions.find((s) => s.id === sessionId);
+  const { sessions, assets } = useWorkspace();
+  const session = sessions.find((s) => s.id === sessionId);
   const state = useVideoJobs(sessionId);
   const make = useMakeVideos({ sessionId });
+  const placeId = useSeriesPlaceId(sessionId);
   if (!board || !session || !state) return null;
   const order = boardOrder(board.scripts);
   const committed = committedIds(session, board.scripts);
@@ -44,8 +46,8 @@ export function useBatch(sessionId: string) {
     const job = state.jobs.get(scriptId);
     return job && followSeriesModels(job, make.models);
   };
-  const staged = (s: Script) => readyToMake(jobOf(s.id), s);
-  const stagingOfScript = (s: Script) => stagingOf(jobOf(s.id), s);
+  const staged = (s: Script) => makeableNow(jobOf(s.id), s, placeId, assets);
+  const stagingOfScript = (s: Script) => stagingOf(jobOf(s.id), s, placeId);
   const sum = (list: Script[]) => batchToMake(list.map((s) => jobOf(s.id))).usd;
   const stalled = sentVideosBatchAlsoFinishes(sent, state.jobs);
   return {

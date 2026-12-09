@@ -254,6 +254,8 @@ export interface VideoJob {
   voiceChars?: number;
   lineSpans?: { start: number; end: number }[];
   useEnvironment: boolean;
+  placeId?: string;
+  placeUnknown?: true;
   frames: JobFrame[];
   shots: JobShot[];
   sounds?: JobSound[];
@@ -346,6 +348,7 @@ export function newJob(input: {
   lines: ScriptLine[];
   pace?: number;
   useEnvironment: boolean;
+  placeId?: string;
   models: JobModels;
   speechReadOnly?: boolean;
   now: string;
@@ -363,6 +366,7 @@ export function newJob(input: {
     lines: spokenLines(input.lines).map((l) => ({ ...l, text: l.text.trim() })),
     ...(input.pace === undefined ? {} : { pace: input.pace }),
     useEnvironment: input.useEnvironment,
+    ...(input.placeId ? { placeId: input.placeId } : {}),
     models: input.models,
     ...(input.speechReadOnly ? { speechReadOnly: true as const } : {}),
     frames: [],
@@ -646,7 +650,8 @@ export function withJobSounds(job: VideoJob): VideoJob {
   return { ...job, sounds, soundSource: source.id };
 }
 
-const framesToMake = (job: VideoJob) => job.frames.filter((f) => !f.file && isGenerated(job));
+export const framesToMake = (job: VideoJob) =>
+  job.frames.filter((f) => !f.file && isGenerated(job));
 
 const previewStillToMake = (job: VideoJob) => job.frames.some((f) => !f.file);
 
@@ -767,9 +772,6 @@ function withoutOldModelFields(job: SavedJob): VideoJob {
 
 const startedToPay = (job: Pick<VideoJob, "status" | "dialogue" | "charges">) =>
   job.status !== "idle" || Boolean(job.dialogue) || Boolean(job.charges?.length);
-
-export const inProduction = (job: Pick<VideoJob, "status" | "dialogue" | "charges" | "recut">) =>
-  (job.status !== "done" && startedToPay(job)) || Boolean(job.recut);
 
 function nativeJob(job: SavedJob): VideoJob {
   const video = LEVELS_THAT_SPOKE_WITH_MINIMAX.includes(job.level ?? "")

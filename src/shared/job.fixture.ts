@@ -46,6 +46,7 @@ export function plannedJob(
     title: "t",
     lines: LINES,
     useEnvironment: true,
+    placeId: "room",
     models,
     now: NOW,
   });

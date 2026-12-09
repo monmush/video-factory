@@ -16,7 +16,7 @@ import { DIRECTOR_AREAS, notesBlock } from "../../shared/notes";
 import { productPhotos } from "../../shared/product-photos";
 import { builtinRecipe } from "../../shared/recipe";
 import { restagePlan } from "../../shared/restage";
-import { NO_PLACE } from "../../shared/series-place";
+import { NO_PLACE, placeOfVideo } from "../../shared/series-place";
 import {
   readShotList,
   rulesShotList,
@@ -173,9 +173,7 @@ export async function directJob(
   const products = (job.productIds ?? script?.productIds ?? [])
     .map((id) => asset(id))
     .filter((a): a is Asset => Boolean(a));
-  const place = series?.environmentIds
-    .map((id) => asset(id))
-    .find((a): a is Asset => Boolean(a?.images.length));
+  const place = placeOfVideo(job, ws.assets);
   const ctx: PlanContext = {
     lines: job.lines,
     cast: cast.map((c) => ({ id: c.id, name: c.name })),

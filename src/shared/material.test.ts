@@ -3,6 +3,7 @@ import type { LiveDirection } from "./live-plan";
 import {
   filedSignature,
   type MaterialItem,
+  madeInPlace,
   materialOfVideo,
   materialState,
   reuseSavings,
@@ -64,6 +65,7 @@ const finished = (patch: Partial<VideoJob> = {}): VideoJob => ({
   title: "T",
   lines: [],
   useEnvironment: true,
+  placeId: "room",
   live,
   final: "final.mp4",
   frames: [frame("close")],
@@ -88,10 +90,9 @@ const ASSETS = [
   { id: "a", images: [{ id: "a1" }, { id: "a2" }, { id: "a3" }, { id: "a4" }] },
   { id: "room", images: [{ id: "r1" }, { id: "r2" }, { id: "r3" }] },
 ];
-const PLACE = ASSETS[1];
 
 const filed = (job: VideoJob) =>
-  materialOfVideo(job, PICTURES, PLACE, ASSETS).map((d) => `${d.kind}:${d.source.file}`);
+  materialOfVideo(job, PICTURES, ASSETS).map((d) => `${d.kind}:${d.source.file}`);
 
 describe("materialOfVideo", () => {
   it("files a generated picture and its silent moving clip", () => {
@@ -139,7 +140,7 @@ describe("materialOfVideo", () => {
       props: [{ name: "teapot", where: "on the table" }],
     } as unknown as ShotPlan;
     const frames = [frame("wide", { kind: "wide", material: "K" }), frame("close")];
-    const [master, close] = materialOfVideo(finished({ plan, frames }), PICTURES, PLACE, ASSETS);
+    const [master, close] = materialOfVideo(finished({ plan, frames }), PICTURES, ASSETS);
     expect(master).toMatchObject({ role: "scene", key: "K" });
     expect(master?.scene).toEqual({
       seats: [{ characterId: "a", side: "centre", looks: "camera", behind: "a wall" }],
@@ -149,11 +150,36 @@ describe("materialOfVideo", () => {
   });
 
   it("records the reference photos a picture was made from", () => {
-    const [picture] = materialOfVideo(finished(), PICTURES, PLACE, ASSETS);
+    const [picture] = materialOfVideo(finished(), PICTURES, ASSETS);
     expect(picture?.madeFrom).toEqual([
       { assetId: "a", imageIds: ["a1", "a2", "a3"] },
       { assetId: "room", imageIds: ["r1", "r2"] },
     ]);
+  });
+});
+
+describe("the place an item belongs to", () => {
+  it("is only a place recorded on it, never a guess from its cast", () => {
+    const castOnly = { madeFrom: [{ assetId: "a", imageIds: ["a1"] }] };
+    expect(madeInPlace(castOnly, "room")).toBe(false);
+    expect(madeInPlace(castOnly, undefined)).toBe(false);
+    const inRoom = { madeFrom: [...castOnly.madeFrom, { assetId: "room", imageIds: ["r1"] }] };
+    expect(madeInPlace(inRoom, "room")).toBe(true);
+    expect(madeInPlace(inRoom, "garden")).toBe(false);
+  });
+
+  it("is the video's own place even when that place has left the library, which outdates it", () => {
+    const [draft] = materialOfVideo(finished(), PICTURES, [ASSETS[0] as (typeof ASSETS)[0]]);
+    expect(draft?.madeFrom).toContainEqual({ assetId: "room", imageIds: [] });
+    const filed = {
+      ...draft,
+      id: "p",
+      file: "p.png",
+      kept: false,
+      reusable: true,
+      uses: [],
+    } as unknown as MaterialItem;
+    expect(materialState(filed, [ASSETS[0] as (typeof ASSETS)[0]])).toBe("outdated");
   });
 });
 
@@ -195,7 +221,7 @@ describe("supersededItems", () => {
       shots: [],
       frames: [frame("close", { file: "close-2.png", material: "k" })],
     });
-    const drafts = materialOfVideo(redoing, PICTURES, PLACE, ASSETS);
+    const drafts = materialOfVideo(redoing, PICTURES, ASSETS);
     const redone = item({ id: "k" });
     const notMadeYet = item({ id: "far", source: { ...item().source, file: "far.png" } });
     expect(supersededItems([redone, notMadeYet], drafts, false)).toEqual([redone]);

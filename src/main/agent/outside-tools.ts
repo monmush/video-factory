@@ -41,6 +41,7 @@ import {
   seriesTargetSec,
   summaryLine,
 } from "../../shared/series-guide";
+import { seriesPlaceId } from "../../shared/series-place";
 import { sessionSteps } from "../../shared/session-steps";
 import {
   PERIODS,
@@ -212,17 +213,9 @@ const NAME_ARG = z.string().trim().min(1);
 const ITEMS_ARG = (what: string) =>
   z.array(z.string().min(1)).describe(`${what}: id, @handle hoặc tên từ list_library`);
 
-async function refusePlaceChangeWhileMaking(series: Readonly<Series>) {
-  if (await video.seriesInProduction(series.id)) {
-    throw new Error(
-      `Series ${series.name} đang có video làm dở, nên chưa đổi bối cảnh từ ngoài được. Hỏi người dùng: họ đổi ở Sửa series khi video xong, hoặc tự đổi ngay nếu chấp nhận khung hình sau dùng bối cảnh mới.`,
-    );
-  }
-}
-
 const afterChange = (placesChanged: boolean) =>
   placesChanged
-    ? "Video đã xong, kịch bản và dàn dựng đã có không đổi. Video đã dàn dựng mà chưa tạo sẽ vẽ khung hình ở bối cảnh mới."
+    ? "Video đã xong và video đang tạo giữ bối cảnh cũ. Video đã dàn dựng mà chưa tạo cần dàn dựng lại (stage_scripts) rồi mới tạo được."
     : "Video đã xong, kịch bản và dàn dựng đã có không đổi. Video tạo sau theo series mới.";
 
 function libraryItems(ws: Readonly<Workspace>, refs: readonly string[], kind?: AssetKind): Asset[] {
@@ -373,10 +366,11 @@ function modelsText(series: Series): string {
 }
 
 async function sessionLine(sessionId: string) {
-  const { session } = await board.findSession(sessionId);
+  const { ws, session } = await board.findSession(sessionId);
   const scripts = (await board.getBoard(sessionId)).scripts;
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, j]));
-  const steps = sessionSteps(session, scripts, jobs);
+  const series = ws.series.find((s) => s.id === session.seriesId);
+  const steps = sessionSteps(session, scripts, jobs, seriesPlaceId(series, ws.assets));
   const state = [
     `${steps.scripts} kịch bản`,
     steps.staged ? `${steps.staged} đã dàn dựng` : "",
@@ -545,7 +539,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "update_series",
     description:
-      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Không đổi được bối cảnh khi series có video đang làm dở. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
+      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Video đang tạo giữ bối cảnh của nó. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
     shape: {
       series: z.string().min(1).describe("id hoặc tên series"),
       name: NAME_ARG.optional().describe("Tên mới"),
@@ -561,18 +555,15 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
       const touchesItems = Boolean(args.add?.length || args.remove?.length);
       if (!args.name && !edit && !touchesItems) throw new Error("Chưa có gì để sửa.");
-      const seen: { before?: Series } = {};
+      const seen: { before?: Series; assets?: Workspace["assets"] } = {};
       const saved = await saveSeriesChange(target.id, async (current, ws) => {
         seen.before = current;
+        seen.assets = ws.assets;
         const add = libraryItems(ws, args.add ?? []);
         const remove = libraryItems(ws, args.remove ?? []);
         const both = add.find((a) => remove.some((r) => r.id === a.id));
         if (both) throw new Error(`${both.name} vừa thêm vừa bỏ.`);
         const items = withItems(current, add, remove);
-        const places = items.environmentIds;
-        if (places && places.join() !== current.environmentIds.join()) {
-          await refusePlaceChangeWhileMaking(current);
-        }
         return {
           ...(args.name ? { name: args.name } : {}),
           ...(edit ? { guide: edit } : {}),
@@ -584,7 +575,8 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       if (!before || !changed.length) {
         return `Series ${saved.name} đã đúng như vậy, không có gì đổi.`;
       }
-      const placesChanged = before.environmentIds.join() !== saved.environmentIds.join();
+      const placesChanged =
+        seriesPlaceId(before, seen.assets ?? []) !== seriesPlaceId(saved, seen.assets ?? []);
       return `Đã sửa series ${saved.name}. Người dùng đổi lại được ở Sửa series.\n${afterChange(placesChanged)}\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
     },
   }),

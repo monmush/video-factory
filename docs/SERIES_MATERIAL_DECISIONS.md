@@ -67,6 +67,7 @@ A series has a **scene** per seating: the master picture, what is behind each se
 - The scene is known from the first *plan*, before anything is paid, so the videos of a first batch share it too. When a seating has no scene yet, its first staging goes alone and the others wait for it.
 - **The video that sets the scene is told to make a neutral one**: the cast at rest, hands empty, only what belongs to the place, both in the master and in the list of props. What its own story adds goes in other pictures. Found on real data: the first video of a test series had the character holding a phone in the master, which would have put a phone in every later video.
 - A new scene is made when the cast, the seating or the place's photos change, or when the operator switches the scene's picture off in "Tư liệu" ("Không dùng lại"). A button of its own for this is not built.
+- **The place is the video's own** (9 December 2026). A filed item belongs to the place its video was pinned to, recorded even when that place has since left Thư viện (the item then shows as out of date). It is reused only in videos of that place. An item with no place recorded stays visible in "Tư liệu" and is never reused automatically. A key filed in any place is never offered as planned, and planned masters and pictures are shared only between stagings of the same place.
 
 ### The director chooses, code limits
 
@@ -133,6 +134,7 @@ Code: `src/shared/material.ts` (what a video files, when an item is current), `s
 
 - **Keys.** Every planned picture carries a key. A picture that stands for an existing or planned one carries that one's key; a new picture gets its own. The store files a generated picture under its key, so "the store has it" is a lookup, not a judgement.
 - **Prices.** A picture or clip the store holds right now is free in the estimate, the hold price and the cost table; it is linked into the video's folder when its turn comes. Checked again at that moment, so an item removed or switched off meanwhile is simply generated.
+- **Place.** Filing records the video's pin (`madeFromOf` in `src/shared/material.ts`); items filed before keep their `madeFrom`. One test, `madeInPlace`, decides for the offer, the price links and retrieval when a video is made. Planned masters and pictures come only from stagings of the same place (`plannedScene`, `plannedPictures`).
 - **A fix makes fresh.** "Làm lại" on a reused picture or clip, or "Tạo mới" on a scene in "Dàn dựng", marks the picture as fresh for that video; it is then generated and filed under a new key.
 
 Driven on a copy of the second user test's data, media in fixture mode, the director real (the user's own AI), no paid call:

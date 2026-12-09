@@ -89,6 +89,9 @@ export function materialState(item: MaterialItem, assets: readonly AssetPhotos[]
 export const canBeReused = (item: MaterialItem, assets: readonly AssetPhotos[]) =>
   materialState(item, assets) === "current";
 
+export const madeInPlace = (item: Pick<MaterialItem, "madeFrom">, placeId: string | undefined) =>
+  placeId !== undefined && item.madeFrom.some((from) => from.assetId === placeId);
+
 type DraftOf<T> = Omit<T, "id" | "file" | "kept" | "reusable" | "uses" | "pictureId">;
 
 export type PictureDraft = DraftOf<MaterialItem> & { kind: "picture"; key?: string };
@@ -112,19 +115,30 @@ export const finishedVideo = (job: Pick<VideoJob, "status" | "final">) =>
 const firstImageIds = (asset: AssetPhotos, count: number) =>
   asset.images.slice(0, count).map((i) => i.id);
 
+function pinnedPlace(
+  job: Pick<VideoJob, "useEnvironment" | "placeId">,
+  assets: readonly AssetPhotos[],
+): MadeFrom[] {
+  if (!job.useEnvironment || !job.placeId) return [];
+  const place = assets.find((a) => a.id === job.placeId);
+  return [
+    {
+      assetId: job.placeId,
+      imageIds: place ? firstImageIds(place, MASTER_PLACE_PHOTOS) : [],
+    },
+  ];
+}
+
 function madeFromOf(
+  job: Pick<VideoJob, "useEnvironment" | "placeId">,
   people: readonly string[],
-  place: AssetPhotos | undefined,
   assets: readonly AssetPhotos[],
 ): MadeFrom[] {
   const cast = people
     .map((id) => assets.find((a) => a.id === id))
     .filter((a): a is AssetPhotos => a !== undefined)
     .map((a) => ({ assetId: a.id, imageIds: firstImageIds(a, PHOTOS_OFFERED_PER_PERSON) }));
-  const setting = place
-    ? [{ assetId: place.id, imageIds: firstImageIds(place, MASTER_PLACE_PHOTOS) }]
-    : [];
-  return [...cast, ...setting];
+  return [...cast, ...pinnedPlace(job, assets)];
 }
 
 const capturedFrame = (frame: JobFrame) =>
@@ -161,7 +175,6 @@ function pictureDraft(
   job: VideoJob,
   frame: JobFrame,
   pictures: readonly Picture[],
-  place: AssetPhotos | undefined,
   assets: readonly AssetPhotos[],
 ): PictureDraft {
   const picture = pictures.find((p) => p.id === frame.keyframe);
@@ -177,7 +190,7 @@ function pictureDraft(
     description: picture?.description ?? "",
     caption: job.shots.find((s) => s.keyframe === frame.keyframe)?.brief ?? "",
     people,
-    madeFrom: madeFromOf(people, place, assets),
+    madeFrom: madeFromOf(job, people, assets),
     costUsd: frame.costUsd ?? null,
     source: sourceOf(job, frame.file as string),
   };
@@ -214,7 +227,6 @@ function clipDraft(job: VideoJob, shot: JobShot, picture: PictureDraft): ClipDra
 export function materialOfVideo(
   job: VideoJob,
   pictures: readonly Picture[],
-  place: AssetPhotos | undefined,
   assets: readonly AssetPhotos[],
 ): MaterialDraft[] {
   if (!job.live) return [];
@@ -222,7 +234,7 @@ export function materialOfVideo(
   const pictureByFile = new Map<string, PictureDraft>();
   for (const frame of captured) {
     if (!pictureByFile.has(frame.file as string)) {
-      pictureByFile.set(frame.file as string, pictureDraft(job, frame, pictures, place, assets));
+      pictureByFile.set(frame.file as string, pictureDraft(job, frame, pictures, assets));
     }
   }
   const pictureOfShot = (shot: JobShot) => {

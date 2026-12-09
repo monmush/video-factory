@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { BrowserWindow } from "electron";
-import { type Asset, MAX_CHARACTER_IMAGES, type Workspace } from "../shared/ipc";
+import { type Asset, MAX_CHARACTER_IMAGES } from "../shared/ipc";
 import {
   type ClipDraft,
   filedSignature,
@@ -145,12 +145,6 @@ async function picturesOf(folder: string): Promise<Picture[]> {
   }
 }
 
-const placeOf = (ws: Workspace, seriesId: string) =>
-  ws.series
-    .find((s) => s.id === seriesId)
-    ?.environmentIds.map((id) => ws.assets.find((a) => a.id === id))
-    .find((a): a is Asset => Boolean(a?.images.length));
-
 const fromVideo = (job: Pick<VideoJob, "sessionId" | "scriptId">) => (item: MaterialItem) =>
   item.source.sessionId === job.sessionId && item.source.scriptId === job.scriptId;
 
@@ -203,12 +197,7 @@ export function syncVideoMaterial(job: VideoJob, folder: string): Promise<void> 
   if (job.packedAt || (!finishedVideo(job) && !filedSignature(job))) return Promise.resolve();
   return editMaterial(job.seriesId, async (edit) => {
     const ws = await getWorkspace();
-    const drafts = materialOfVideo(
-      job,
-      await picturesOf(folder),
-      placeOf(ws, job.seriesId),
-      ws.assets,
-    );
+    const drafts = materialOfVideo(job, await picturesOf(folder), ws.assets);
     removeItems(
       edit,
       supersededItems(edit.material.items.filter(fromVideo(job)), drafts, finishedVideo(job)),
