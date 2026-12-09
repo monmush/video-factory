@@ -694,7 +694,7 @@ export interface IpcContract {
   "ai:open-terminal": { args: [action: ClaudeTerminalAction]; result: null };
   "board:variant": {
     args: [input: { sessionId: string; scriptId: string; direction?: string }];
-    result: null;
+    result: string;
   };
   "board:retry": { args: [input: { sessionId: string; scriptId: string }]; result: null };
   "board:copy": { args: [input: { sessionId: string; scriptId: string }]; result: string };

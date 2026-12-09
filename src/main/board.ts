@@ -582,7 +582,7 @@ export async function variant(
   sessionId: string,
   scriptId: string,
   direction?: string,
-): Promise<null> {
+): Promise<string> {
   const { ws, session } = await findSession(sessionId);
   const series = ws.series.find((s) => s.id === session.seriesId);
   const fallbackSec = seriesTargetSec(series ?? {});
@@ -611,7 +611,7 @@ export async function variant(
     throw error;
   }
   void writeCard(sessionId, card.id);
-  return null;
+  return card.id;
 }
 
 export async function retry(sessionId: string, scriptId: string): Promise<null> {

@@ -20,7 +20,7 @@ import {
 } from "../video-job";
 import { motionSide } from "../video-models";
 import { STEP } from "./charges";
-import { SPEAKING_SCENES } from "./group-names";
+import { SCENE_PICTURES, SPEAKING_SCENES } from "./group-names";
 import { COST_PARTS } from "./parts";
 import { VOICE_SAMPLE_USD } from "./rates";
 import { voiceFilesToMake, voicesToMakeUsd } from "./voice-cost";
@@ -175,7 +175,7 @@ function frameSteps(job: VideoJob): StepEstimate[] {
       f.kind === "product" && !planned ? "Ảnh sản phẩm" : `Khung hình ${f.keyframe ?? f.id}`;
     const still: StepEstimate = {
       key: STEP.frame(f.id),
-      group: label === "Ảnh sản phẩm" ? label : "Khung hình",
+      group: label === "Ảnh sản phẩm" ? label : SCENE_PICTURES,
       label,
       quantity: generated ? "1 ảnh" : "",
       usd: free ? 0 : frameUsd(job, f),

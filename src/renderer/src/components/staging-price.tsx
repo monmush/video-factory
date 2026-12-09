@@ -8,7 +8,7 @@ import { overBudgetOnCard } from "./budget-bar";
 import { CostBreakdown, costHeadline, unknownMark } from "./live-plan";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 
-function priceText(job: VideoJob): string | null {
+export function priceText(job: VideoJob): string | null {
   const costs = costPanel(job);
   if (costs) {
     return job.status === "idle"

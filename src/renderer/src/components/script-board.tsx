@@ -1,4 +1,4 @@
-import { boardOrder, formatSeconds, formatSecondsShort, numberIn } from "@shared/board";
+import { boardOrder, formatSeconds, numberIn } from "@shared/board";
 import { formatCost } from "@shared/credits";
 import { editsInPlace } from "@shared/edit-in-place";
 import type { Script } from "@shared/ipc";
@@ -10,16 +10,13 @@ import { hasVideo } from "@shared/session-steps";
 import { type Stack, stackOf } from "@shared/versions";
 import { wordsChangeable } from "@shared/video-fix";
 import type { VideoJob } from "@shared/video-job";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
-  ChevronLeft,
-  ChevronRight,
   Clapperboard,
   Copy,
   CopyPlus,
-  GripVertical,
+  Ellipsis,
   LoaderCircle,
-  Maximize2,
   MessageSquare,
   MessageSquarePlus,
   Pencil,
@@ -30,6 +27,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import {
+  type ComponentType,
   type CSSProperties,
   type DragEvent,
   Fragment,
@@ -40,7 +38,6 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -48,7 +45,6 @@ import { lineOf, overBudgetOnCard, useBatchBudget } from "@/components/budget-ba
 import { api } from "@/lib/api";
 import {
   addRefs,
-  boardLayout,
   editAsNewVersion,
   pickVersion,
   requestCardFocus,
@@ -57,8 +53,8 @@ import {
   toggleRef,
   useBoard,
   useBoardView,
-  usePreferredLayout,
   useStacks,
+  watchNewScript,
 } from "@/lib/board";
 import {
   type LineSaved,
@@ -92,23 +88,23 @@ import {
   ContextMenuTrigger,
 } from "./ui/context-menu";
 import { Input } from "./ui/input";
-import { MenuItem } from "./ui/menu";
-
-const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
-const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
-const PREVIOUS_VERSION = "Bản trước";
-const NEXT_VERSION = "Bản sau";
-
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
+import {
+  BackToList,
+  type ListPlace,
+  NUMBER_CELL,
+  placeIn,
+  returnToRow,
+  StepThrough,
+  VersionControl,
+  type VideoColumn,
+  VideoRow,
+  VideoTable,
+  WIDE_CELL,
+} from "./video-table";
 
 interface FocusRequest {
   id: string;
-  control?: string;
-}
-
-interface VersionPlace {
-  index: number;
-  count: number;
 }
 
 interface CardActions {
@@ -148,6 +144,29 @@ function isCardClick(e: MouseEvent) {
   return !window.getSelection()?.toString();
 }
 
+let returnTo: string | null = null;
+
+function useOpenedScript(sessionId: string) {
+  const navigate = useNavigate();
+  const opened = useSearch({ from: "/sessions/$sessionId/scripts" }).script ?? null;
+  const show = (scriptId: string | null, replace = false) =>
+    void navigate({
+      to: "/sessions/$sessionId/scripts",
+      params: { sessionId },
+      search: scriptId ? { script: scriptId } : {},
+      replace,
+    });
+  return {
+    opened,
+    open: (scriptId: string) => show(scriptId),
+    follow: (scriptId: string) => show(scriptId, true),
+    back: (scriptId: string) => {
+      returnTo = scriptId;
+      show(null);
+    },
+  };
+}
+
 const SELECTABLE_TEXT_OR_CONTROL =
   "dl, [data-staging], [data-shot-brief], button, input, textarea, form";
 const NOT_EMPTY_BOARD_SPACE = "[data-card], [data-reader], button, a, input, textarea, form";
@@ -156,7 +175,10 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
   const budget = useBatchBudget(sessionId);
   const [view, setView] = useBoardView(sessionId);
-  const preferredLayout = usePreferredLayout();
+  const route = useOpenedScript(sessionId);
+  const live = board ? boardOrder(board.scripts) : [];
+  const onlyScript = live.length === 1 && !view.tableAsked ? live[0] : undefined;
+  const opened = route.opened ?? onlyScript?.id ?? null;
   const { sessions, series } = useWorkspace();
   const session = sessions.find((s) => s.id === sessionId);
   const askedFocus = view.focusId;
@@ -174,37 +196,45 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const navigate = useNavigate();
   const placeReady = useHasPlace(sessionId);
 
+  const follow = route.follow;
+  const onlyId = onlyScript?.id;
+  useEffect(() => {
+    if (onlyId && !route.opened) follow(onlyId);
+  }, [onlyId, route.opened, follow]);
   useEffect(() => {
     if (!askedFocus) return;
-    setFocus({ id: askedFocus });
+    if (opened && opened !== askedFocus) follow(askedFocus);
+    else setFocus({ id: askedFocus });
     setView({ focusId: null });
-  }, [askedFocus, setView]);
+  }, [askedFocus, opened, follow, setView]);
 
   useEffect(() => {
     if (!focus) return;
     const id = CSS.escape(focus.id);
-    const card = root.current?.querySelector<HTMLElement>(`[data-card][data-script-id="${id}"]`);
-    const control = focus.control
-      ? root.current?.querySelector<HTMLElement>(
-          `:is([data-card][data-script-id="${id}"], [data-reader="${id}"]) [aria-label="${focus.control}"]`,
-        )
-      : null;
-    const target = control ?? card;
+    const target = root.current?.querySelector<HTMLElement>(`[data-video-open="${id}"]`);
     if (!target) return;
     setFocus(null);
     target.scrollIntoView({ block: "nearest", behavior: "smooth" });
     target.focus({ preventScroll: true });
   });
 
-  const handledActiveId = useRef(view.activeId);
+  const handledOpened = useRef(opened);
   useEffect(() => {
-    const askedActive = view.activeId !== handledActiveId.current ? view.activeId : null;
-    handledActiveId.current = view.activeId;
-    for (const id of [focus?.id, askedActive]) {
+    const newlyOpened = opened !== handledOpened.current ? opened : null;
+    handledOpened.current = opened;
+    if (newlyOpened) root.current?.scrollIntoView({ block: "start" });
+    for (const id of [focus?.id, newlyOpened]) {
       const stack = id && hidden.has(id) ? stackOf(stacks, id) : undefined;
       if (id && stack) pickVersion(sessionId, stack.root, id);
     }
-  }, [focus, view.activeId, hidden, stacks, sessionId]);
+  }, [focus, opened, hidden, stacks, sessionId]);
+
+  const ready = Boolean(board && session);
+  useEffect(() => {
+    if (!ready || opened || !returnTo) return;
+    returnToRow(returnTo);
+    returnTo = null;
+  }, [ready, opened]);
 
   useEffect(() => {
     if (!selection.some((id) => hidden.has(id))) return;
@@ -218,31 +248,25 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const pending = board.messages.some((m) => m.pending);
   const refs = view.refs.filter((id) => scripts.some((s) => s.id === id));
   const selected = selection.filter((id) => !hidden.has(id) && scripts.some((s) => s.id === id));
-  const layout = boardLayout(view, scripts.length, preferredLayout);
   const entries: Stack[] = stacked
     ? stacks
     : scripts.map((script) => ({ root: script.id, top: script, members: [script] }));
   const numberOf = (id: string) => numberIn(scripts, id);
-  const versionsOf = (id: string): VersionPlace | null => {
-    const stack = stacked ? stackOf(stacks, id) : undefined;
-    if (!stack || stack.members.length < 2 || stack.top.id !== id) return null;
-    return { index: stack.members.indexOf(stack.top), count: stack.members.length };
-  };
-  const stepVersion = (id: string, step: 1 | -1, control?: string) => {
+  const stepVersion = (id: string, step: 1 | -1) => {
     const stack = stackOf(stacks, id);
-    if (!stack) return;
+    if (!stack || stack.members.length < 2) return;
     const count = stack.members.length;
-    const next = stack.members[(stack.members.indexOf(stack.top) + step + count) % count];
-    if (!next || next === stack.top) return;
+    const at = stack.members.findIndex((member) => member.id === id);
+    const next = stack.members[(at + step + count) % count];
+    if (!next) return;
     pickVersion(sessionId, stack.root, next.id);
-    if (layout === "list") setView({ activeId: next.id });
-    setFocus({ id: next.id, control });
+    setFocus({ id: next.id });
   };
 
   const run = action.run;
   const followCopy = (saved: LineSaved) => {
     if (!saved.copied) return;
-    if (layout === "list") setView({ activeId: saved.scriptId });
+    if (opened) follow(saved.scriptId);
     else setFocus({ id: saved.scriptId });
   };
 
@@ -252,10 +276,24 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
         const copies = await api.invoke("board:duplicate", { sessionId, scriptIds: ids });
         setSelection([]);
         const [only] = copies;
-        if (copies.length === 1 && only) requestCardFocus(sessionId, only);
+        const [source] = ids;
+        if (copies.length !== 1 || !only || !source) {
+          setNotice({ text: `Đã nhân bản ${copies.length} kịch bản` });
+          return;
+        }
+        requestCardFocus(sessionId, only);
+        const from = numberOf(source);
+        setNotice({
+          text: `Đã nhân bản từ #${from}`,
+          go: { label: `Về #${from}`, scriptId: source },
+        });
       }),
     variant: (id, direction) =>
-      run(() => api.invoke("board:variant", { sessionId, scriptId: id, direction })),
+      run(async () => {
+        const made = await api.invoke("board:variant", { sessionId, scriptId: id, direction });
+        watchNewScript(sessionId, made);
+        if (!opened) requestCardFocus(sessionId, made);
+      }),
     pin: (id, pinned) => run(() => api.invoke("board:pin", { sessionId, scriptId: id, pinned })),
     remove: (id) => actions.removeMany([id]),
     removeMany: (ids) =>
@@ -282,7 +320,7 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
         setSelection([]);
       }),
     customise: (id) => {
-      if (layout === "list") setView({ activeId: id });
+      if (!opened) route.open(id);
       setCustomiseId(id);
     },
     retry: (id) => run(() => api.invoke("board:retry", { sessionId, scriptId: id })),
@@ -324,17 +362,18 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     toggleRef: (id) => {
       if (toggleRef(sessionId, id)) requestChatFocus(sessionId);
     },
-    open: (id) => setView({ layout: "list", activeId: id }),
+    open: route.open,
   };
 
   const onCardKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
-    if (e.target !== e.currentTarget) return;
-    if ((e.key === "[" || e.key === "]") && versionsOf(id)) {
+    const onOpenControl = (e.target as HTMLElement).dataset.videoOpen === id;
+    if (e.target !== e.currentTarget && !onOpenControl) return;
+    if (e.key === "[" || e.key === "]") {
       e.preventDefault();
       stepVersion(id, e.key === "]" ? 1 : -1);
       return;
     }
-    if (moveFocusInGallery(e)) return;
+    if (moveFocusInTable(e)) return;
     if (e.key === "Enter") {
       e.preventDefault();
       actions.open(id);
@@ -344,12 +383,14 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     }
   };
 
-  const onSelectClick = (e: MouseEvent, id: string) => {
-    if (!(e.metaKey || e.ctrlKey || e.shiftKey) || !isCardClick(e)) return false;
-    e.preventDefault();
+  const toggleSelected = (id: string) =>
     setSelection((current) =>
       current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
     );
+  const onSelectClick = (e: MouseEvent, id: string) => {
+    if (!(e.metaKey || e.ctrlKey || e.shiftKey) || !isCardClick(e)) return false;
+    e.preventDefault();
+    toggleSelected(id);
     return true;
   };
 
@@ -411,6 +452,11 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     e.preventDefault();
   };
 
+  const openedScript = opened ? scripts.find((s) => s.id === opened) : undefined;
+  const back = (scriptId: string) => {
+    setView({ tableAsked: true });
+    route.back(scriptId);
+  };
   const sessionSeries = series.find((x) => x.id === session.seriesId);
   const seriesProductIds = sessionSeries?.productIds ?? [];
   const shared: SharedProps = {
@@ -428,11 +474,10 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     onCardKey,
     selected,
     onSelectClick,
+    toggleSelected,
     dragProps,
     customiseId,
     clearCustomise: () => setCustomiseId(null),
-    versionsOf,
-    stepVersion,
   };
 
   return (
@@ -452,35 +497,31 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
           style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
         />
       )}
-      {scripts.length === 0 ? (
+      {openedScript ? (
+        <div className="mx-auto max-w-6xl">
+          <ScriptCard
+            key={openedScript.id}
+            script={openedScript}
+            number={numberOf(openedScript.id)}
+            place={placeIn(
+              entries.map((entry) => entry.top),
+              openedScript.id,
+              follow,
+              () => back(openedScript.id),
+            )}
+            {...shared}
+          />
+        </div>
+      ) : scripts.length === 0 ? (
         pending ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-4">
-            {[0, 1].map((i) => (
-              <div key={i} className="rounded-xl border bg-card p-4">
-                <Bars count={5} />
-              </div>
-            ))}
+          <div className="mx-auto max-w-6xl rounded-xl border bg-card p-4">
+            <Bars count={5} />
           </div>
         ) : (
           <p className="px-1 pt-2 text-muted-foreground">Chưa có kịch bản.</p>
         )
-      ) : layout === "list" ? (
-        <ListView
-          entries={entries}
-          numberOf={numberOf}
-          stacked={stacked}
-          activeId={view.activeId}
-          setView={setView}
-          {...shared}
-        />
       ) : (
-        <Gallery
-          entries={entries}
-          scripts={scripts}
-          numberOf={numberOf}
-          stacked={stacked}
-          {...shared}
-        />
+        <ScriptRows entries={entries} numberOf={numberOf} {...shared} />
       )}
 
       <BoardToast sessionId={sessionId} error={action.error} onClearError={action.clear} />
@@ -507,6 +548,7 @@ interface SharedProps {
   onCardKey: (e: KeyboardEvent<HTMLElement>, id: string) => void;
   selected: string[];
   onSelectClick: (e: MouseEvent, id: string) => boolean;
+  toggleSelected: (id: string) => void;
   dragProps: (
     script: Script,
     number: number,
@@ -516,8 +558,6 @@ interface SharedProps {
   };
   customiseId: string | null;
   clearCustomise: () => void;
-  versionsOf: (id: string) => VersionPlace | null;
-  stepVersion: (id: string, step: 1 | -1, control?: string) => void;
 }
 
 function moveFocus(
@@ -527,7 +567,7 @@ function moveFocus(
 ): boolean {
   const step = keys.next.includes(e.key) ? 1 : keys.prev.includes(e.key) ? -1 : 0;
   if (!step) return false;
-  const cards = [...container.querySelectorAll<HTMLElement>("[data-card]")];
+  const cards = [...container.querySelectorAll<HTMLElement>("[data-video-open]")];
   const current = cards.indexOf(document.activeElement as HTMLElement);
   if (current < 0) return false;
   e.preventDefault();
@@ -535,256 +575,123 @@ function moveFocus(
   return true;
 }
 
-function moveFocusInGallery(e: KeyboardEvent<HTMLElement>): boolean {
-  const gallery = e.currentTarget.closest("[data-gallery]");
-  if (!gallery) return false;
-  return moveFocus(e, gallery, {
-    prev: ["ArrowLeft", "ArrowUp"],
-    next: ["ArrowRight", "ArrowDown"],
-  });
+function moveFocusInTable(e: KeyboardEvent<HTMLElement>): boolean {
+  const table = e.currentTarget.closest("[data-script-table]");
+  if (!table) return false;
+  return moveFocus(e, table, { prev: ["ArrowUp"], next: ["ArrowDown"] });
 }
 
-function Gallery({
-  entries,
-  scripts,
-  numberOf,
-  stacked,
-  ...shared
-}: SharedProps & {
-  entries: Stack[];
-  scripts: Script[];
-  numberOf: (id: string) => number;
-  stacked: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useFlip(ref, scripts);
-  return (
-    <div
-      ref={ref}
-      data-gallery
-      className={cn(
-        "relative isolate grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-4",
-        stacked && "pt-3.5",
-      )}
-    >
-      {entries.map((entry) =>
-        entry.members.length > 1 ? (
-          <StackEntry
-            key={stackKey(entry)}
-            entry={entry}
-            number={numberOf(entry.top.id)}
-            {...shared}
-          />
-        ) : (
-          <ScriptCard
-            key={entry.top.id}
-            script={entry.top}
-            number={numberOf(entry.top.id)}
-            inGallery
-            {...shared}
-          />
-        ),
-      )}
-    </div>
-  );
-}
+const lengthOf = (script: Script, seriesTargetSec: number) =>
+  script.status === "ready" ? formatSeconds(scriptSeconds(script, seriesTargetSec)) : null;
 
-const stackKey = (entry: Stack) =>
-  entry.members.length > 1 ? `stack:${entry.root}` : entry.top.id;
+const ROW_GRID =
+  "grid-cols-[2.75rem_minmax(8rem,1fr)_10rem_2.5rem] @3xl:grid-cols-[2.75rem_minmax(8rem,1fr)_7rem_10rem_2.5rem] @5xl:grid-cols-[2.75rem_minmax(10rem,3fr)_minmax(0,2fr)_7rem_10rem_2.5rem]";
 
-const flipProps = (entry: Stack) => ({
-  "data-flip": stackKey(entry),
-  ...(entry.members.length > 1
-    ? {
-        "data-flip-ids": entry.members.map((s) => s.id).join(" "),
-        "data-flip-top": entry.top.id,
-      }
-    : {}),
-});
+const LINE_CELL = "hidden @5xl:block";
 
-function StackEntry({ entry, number, ...shared }: SharedProps & { entry: Stack; number: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useSwap(ref, entry.top.id);
-  return (
-    <div ref={ref} {...flipProps(entry)} className="relative flex flex-col [&>[data-card]]:flex-1">
-      {entry.members.length > 2 && <StackLayer className="-top-3.5 scale-x-[0.94]" />}
-      <StackLayer className="-top-2 scale-x-[0.97]" />
-      <ScriptCard key={entry.top.id} script={entry.top} number={number} inGallery {...shared} />
-    </div>
-  );
-}
+const COLUMNS: VideoColumn[] = [
+  { key: "line", label: "Lời thoại", className: LINE_CELL },
+  { key: "length", label: "Độ dài", className: cn(WIDE_CELL, NUMBER_CELL) },
+  { key: "state" },
+];
 
-function StackLayer({ className }: { className: string }) {
-  return (
-    <div
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 origin-top rounded-xl border bg-card shadow-xs/5",
-        className,
-      )}
-    />
-  );
-}
-
-function VersionSwitcher({
-  place,
-  onStep,
-}: {
-  place: VersionPlace;
-  onStep: (step: 1 | -1, control: string) => void;
-}) {
-  return (
-    <fieldset aria-label="Chọn bản" className="-my-0.5 flex items-center tabular-nums">
-      <Button
-        variant="ghost-muted"
-        size="icon-xs"
-        aria-label={PREVIOUS_VERSION}
-        title={PREVIOUS_VERSION}
-        onClick={() => onStep(-1, PREVIOUS_VERSION)}
-      >
-        <ChevronLeft />
-      </Button>
-      <span className="min-w-7 text-center">
-        {place.index + 1}/{place.count}
-      </span>
-      <Button
-        variant="ghost-muted"
-        size="icon-xs"
-        aria-label={NEXT_VERSION}
-        title={NEXT_VERSION}
-        onClick={() => onStep(1, NEXT_VERSION)}
-      >
-        <ChevronRight />
-      </Button>
-    </fieldset>
-  );
-}
-
-function ListView({
+function ScriptRows({
   entries,
   numberOf,
-  stacked,
-  activeId,
-  setView,
   ...shared
 }: SharedProps & {
   entries: Stack[];
   numberOf: (id: string) => number;
-  stacked: boolean;
-  activeId: string | null;
-  setView: (patch: { activeId: string }) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useFlip(
-    ref,
-    entries.flatMap((entry) => entry.members),
-  );
-  const active =
-    entries.find((entry) => entry.members.some((s) => s.id === activeId))?.top ?? entries[0]?.top;
-  const number = active ? numberOf(active.id) : 0;
-
   return (
-    <div className="grid grid-cols-[minmax(160px,min(320px,40%))_minmax(0,1fr)] items-start gap-5">
-      <div
-        ref={ref}
-        role="listbox"
-        aria-label="Kịch bản"
-        className="relative sticky top-2 flex max-h-[calc(100vh-8rem)] flex-col gap-0.5 overflow-y-auto"
-        onKeyDown={(e) => moveFocus(e, e.currentTarget, { prev: ["ArrowUp"], next: ["ArrowDown"] })}
-      >
-        {entries.map((entry) => {
-          const script = entry.top;
-          const n = numberOf(script.id);
-          const isActive = script.id === active?.id;
-          const isRef = shared.refs.includes(script.id);
-          const isSelected = shared.selected.includes(script.id);
-          const seconds =
-            script.status === "ready" ? scriptSeconds(script, shared.seriesTargetSec) : 0;
-          return (
-            <CardMenu key={stackKey(entry)} script={script} shared={shared}>
-              <div
-                {...flipProps(entry)}
-                data-card
-                data-script-id={script.id}
-                role="option"
-                aria-selected={isActive}
-                tabIndex={0}
-                className={cn(
-                  "group relative flex cursor-pointer items-stretch rounded-lg outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring",
-                  isActive ? "bg-accent" : "hover:bg-accent/60",
-                  isSelected && "ring-2 ring-ring/60 ring-inset",
-                )}
-                onClick={(e) => {
-                  if (!shared.onSelectClick(e, script.id)) setView({ activeId: script.id });
-                }}
-                onFocus={() => setView({ activeId: script.id })}
-                onKeyDown={(e) => shared.onCardKey(e, script.id)}
-                {...shared.dragProps(script, n)}
-              >
-                <DragHandle className="top-2.5 left-0" />
-                <div className="min-w-0 flex-1 px-2.5 py-2">
-                  <span className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground tabular-nums">#{n}</span>
-                    {isRef && <RefMark />}
-                    <span
-                      className={cn(
-                        "truncate font-medium",
-                        script.status === "failed" && "text-muted-foreground",
-                      )}
-                    >
-                      {script.title || "…"}
-                    </span>
-                    <VersionTag script={script} />
-                    {stacked && entry.members.length > 1 && (
-                      <span className="shrink-0 rounded-full bg-muted px-1.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
-                        {entry.members.length} bản
-                      </span>
-                    )}
-                    {script.pinned && <Pin className="size-3 shrink-0" />}
-                    <ChangeMark mark={script.mark} />
-                    {shared.jobOf(script.id) !== undefined && (
-                      <Clapperboard
-                        className="size-3 shrink-0 text-muted-foreground"
-                        aria-label="Đã gửi làm video"
-                      />
-                    )}
-                    <span className="flex-1" />
-                    {seconds > 0 && (
-                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {formatSecondsShort(seconds)}
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    {...agentWork(
-                      `script:${script.id}`,
-                      script.status === "writing" && "Viết kịch bản",
-                    )}
-                    className={cn(
-                      "mt-0.5 block truncate text-xs text-muted-foreground",
-                      script.status === "writing" && "shimmer",
-                    )}
-                  >
-                    {script.status === "failed" ? "Chưa viết được." : script.hook || "Đang viết…"}
-                  </span>
-                </div>
-              </div>
-            </CardMenu>
-          );
-        })}
-      </div>
-      {active && <ScriptCard key={active.id} script={active} number={number} {...shared} />}
+    <div data-script-table>
+      <VideoTable label="Kịch bản" grid={ROW_GRID} columns={COLUMNS}>
+        {entries.map((entry) => (
+          <ScriptRow key={entry.root} entry={entry} number={numberOf(entry.top.id)} {...shared} />
+        ))}
+      </VideoTable>
     </div>
+  );
+}
+
+function ScriptRow({ entry, number, ...shared }: SharedProps & { entry: Stack; number: number }) {
+  const script = entry.top;
+  const job = shared.jobOf(script.id);
+  const staging = useStaging(shared.sessionId, script);
+  const liveWriting = useLiveWriting(script.id);
+  const writing = script.status === "writing" || liveWriting;
+  const seconds = script.status === "ready" ? scriptSeconds(script, shared.seriesTargetSec) : 0;
+  const firstLine = script.lines[0]?.text;
+  return (
+    <ContextCardMenu script={script} shared={shared}>
+      <VideoRow
+        script={script}
+        number={number}
+        data-card
+        data-script-id={script.id}
+        className={cn(
+          "group relative",
+          shared.selected.includes(script.id) && "bg-accent/60",
+          script.status === "failed" && "text-muted-foreground",
+        )}
+        onOpen={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) shared.toggleSelected(script.id);
+          else shared.actions.open(script.id);
+        }}
+        onClick={(e) => shared.onSelectClick(e, script.id)}
+        onKeyDown={(e) => shared.onCardKey(e, script.id)}
+        {...shared.dragProps(script, number)}
+        marks={
+          <>
+            <VersionControl
+              sessionId={shared.sessionId}
+              script={script}
+              keyOf={(member) => lengthOf(member, shared.seriesTargetSec)}
+            />
+            {shared.refs.includes(script.id) && <RefMark />}
+            {script.pinned && <Pin className="size-3 shrink-0" aria-label="Đã ghim" />}
+            <ChangeMark mark={script.mark} />
+          </>
+        }
+      >
+        <span
+          {...agentWork(`script:${script.id}`, writing && "Viết kịch bản")}
+          className={cn(LINE_CELL, "min-w-0 truncate text-muted-foreground", writing && "shimmer")}
+        >
+          {script.status === "failed" ? "Chưa viết được." : (firstLine ?? "Đang viết…")}
+        </span>
+        <span className={cn(WIDE_CELL, NUMBER_CELL, "text-muted-foreground")}>
+          {seconds > 0 && formatSeconds(seconds)}
+        </span>
+        <span className="flex min-w-0 items-center justify-end gap-2.5 overflow-hidden text-xs">
+          <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
+          {writing ? (
+            <WorkBadge text="Đang viết" />
+          ) : script.changing === "length" || script.notShortened ? (
+            <ShortenBadge failed={!script.changing} />
+          ) : (
+            <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
+          )}
+        </span>
+        <span className="flex items-center justify-end">
+          <ScriptMenu script={script} shared={shared} />
+        </span>
+      </VideoRow>
+    </ContextCardMenu>
   );
 }
 
 function ScriptCard({
   script,
   number,
-  inGallery,
+  place,
   ...shared
-}: SharedProps & { script: Script; number: number; inGallery?: boolean }) {
-  const { refs, actions, onCardKey, selected, customiseId, clearCustomise } = shared;
+}: SharedProps & {
+  script: Script;
+  number: number;
+  place: ListPlace;
+}) {
+  const { refs, actions, customiseId, clearCustomise } = shared;
   const job = shared.jobOf(script.id);
   const isSent = job !== undefined;
   const assets = useWorkspace().assets;
@@ -817,7 +724,10 @@ function ScriptCard({
   const liveWriting = useLiveWriting(script.id);
   const writing = script.status === "writing" || liveWriting;
   const isRef = refs.includes(script.id);
-  const versions = shared.versionsOf(script.id);
+  const { stacks } = useStacks(shared.sessionId);
+  const writingSibling = stackOf(stacks, script.id)?.members.some(
+    (member) => member.id !== script.id && member.status === "writing",
+  );
   const inPlace = editsInPlace(isSent, job);
   const lineEditable = script.status === "ready" && !liveWriting && !script.changing;
   const shownLines = script.lines.map((line, i) =>
@@ -911,48 +821,49 @@ function ScriptCard({
     assets.find((a) => a.id === line.characterId)?.name ?? line.speaker;
 
   return (
-    <CardMenu script={script} shared={shared}>
+    <ContextCardMenu script={script} shared={shared}>
       <article
-        data-flip={inGallery ? script.id : undefined}
-        data-card={inGallery || undefined}
-        data-reader={inGallery ? undefined : script.id}
-        data-script-id={inGallery ? script.id : undefined}
+        data-reader={script.id}
         {...agentWork(`script:${script.id}`, writing && "Viết kịch bản")}
-        tabIndex={inGallery ? 0 : undefined}
-        className={cn(
-          "group relative flex flex-col rounded-xl border bg-card p-4 shadow-xs/5 outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring",
-          "cursor-grab active:cursor-grabbing",
-          inGallery && selected.includes(script.id) && "ring-2 ring-ring/60",
-        )}
-        onKeyDown={(e) => inGallery && onCardKey(e, script.id)}
-        onClick={(e) => {
-          if (inGallery) shared.onSelectClick(e, script.id);
-        }}
+        className="group relative flex flex-col rounded-xl border bg-card p-4 shadow-xs/5"
         {...shared.dragProps(script, number)}
       >
-        <DragHandle className="top-[19px] left-0.5" />
-        <header>
-          <CardMeta script={script} number={number} isRef={isRef}>
-            {versions && (
-              <VersionSwitcher
-                place={versions}
-                onStep={(step, control) => shared.stepVersion(script.id, step, control)}
-              />
+        <header className="flex items-center gap-2">
+          <BackToList place={place} />
+          <h3 className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+              #{number}
+            </span>
+            {script.title ? (
+              <span className="line-clamp-2 leading-snug font-semibold" data-selectable>
+                {script.title}
+              </span>
+            ) : (
+              <Bars count={1} className="w-40 self-center" />
             )}
+            <span className="flex shrink-0 items-center gap-1.5 self-center text-xs text-muted-foreground">
+              <VersionControl
+                sessionId={shared.sessionId}
+                script={script}
+                keyOf={(member) => lengthOf(member, shared.seriesTargetSec)}
+                onPick={(member) => place.show(member.id)}
+              />
+              <ChangeMark mark={script.mark} />
+              {isRef && <RefMark />}
+              {script.pinned && <Pin className="size-3 shrink-0" aria-label="Đã ghim" />}
+            </span>
+          </h3>
+          <div className="flex shrink-0 items-center gap-3 text-xs">
+            {writingSibling && <WorkBadge text="Đang viết bản mới" />}
             <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
             {script.changing === "length" || script.notShortened ? (
               <ShortenBadge failed={!script.changing} />
             ) : (
               <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
             )}
-          </CardMeta>
-          {script.title ? (
-            <h3 className="mt-1.5 font-semibold leading-snug text-balance" data-selectable>
-              {script.title}
-            </h3>
-          ) : (
-            <Bars count={1} className="mt-2" />
-          )}
+          </div>
+          <StepThrough place={place} previousLabel="Kịch bản trước" nextLabel="Kịch bản sau" />
+          <ScriptMenu script={script} shared={shared} />
         </header>
 
         {script.lines.length > 0 ? (
@@ -1096,110 +1007,127 @@ function ScriptCard({
           />
         )}
       </article>
-    </CardMenu>
+    </ContextCardMenu>
   );
 }
 
-function CardMenu({
+function ContextCardMenu({
   script,
   shared,
-  canOpen,
   children,
 }: {
   script: Script;
   shared: SharedProps;
-  canOpen?: boolean;
   children: ReactElement;
+}) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={children} />
+      <ContextMenuPopup>
+        <CardMenuItems script={script} shared={shared} Separator={ContextMenuSeparator} />
+      </ContextMenuPopup>
+    </ContextMenu>
+  );
+}
+
+function ScriptMenu({ script, shared }: { script: Script; shared: SharedProps }) {
+  return (
+    <Menu>
+      <MenuTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label="Thêm" />}>
+        <Ellipsis />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <CardMenuItems script={script} shared={shared} Separator={MenuSeparator} />
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function CardMenuItems({
+  script,
+  shared,
+  Separator,
+}: {
+  script: Script;
+  shared: SharedProps;
+  Separator: ComponentType;
 }) {
   const { refs, actions, selected } = shared;
   const group = selected.length > 1 && selected.includes(script.id) ? selected : null;
   const isSent = shared.jobOf(script.id) !== undefined;
   const toStage = useStageable(shared.sessionId, group ?? [script.id]);
 
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger render={children} />
-      <ContextMenuPopup>
-        {group ? (
-          <>
-            <MenuItem onClick={() => actions.refMany(group)}>
-              <MessageSquarePlus />
-              Nhắc {group.length} kịch bản trong chat
-            </MenuItem>
-            {toStage.length > 0 && (
-              <MenuItem onClick={() => actions.stageMany(toStage)}>
-                <Clapperboard />
-                Dàn dựng {toStage.length} kịch bản
-              </MenuItem>
-            )}
-            <GroupDuplicateItem ids={group} shared={shared} />
-            <GroupPinItem ids={group} shared={shared} />
-            <ContextMenuSeparator />
-            <MenuItem destructive onClick={() => actions.removeMany(group)}>
-              <Trash2 />
-              Xóa {group.length} kịch bản
-            </MenuItem>
-          </>
-        ) : (
-          <>
-            {canOpen && (
-              <MenuItem onClick={() => actions.open(script.id)}>
-                <Maximize2 />
-                Mở
-              </MenuItem>
-            )}
-            {toStage.length > 0 && (
-              <MenuItem onClick={() => actions.stageMany(toStage)}>
-                <Clapperboard />
-                Dàn dựng
-              </MenuItem>
-            )}
-            {isSent && (
-              <MenuItem onClick={() => actions.edit(script.id)}>
-                <Pencil />
-                Sửa
-              </MenuItem>
-            )}
-            {script.status === "ready" && (
-              <>
-                <MenuItem onClick={() => actions.duplicate([script.id])}>
-                  <Copy />
-                  Nhân bản
-                </MenuItem>
-                <MenuItem onClick={() => actions.variant(script.id)}>
-                  <CopyPlus />
-                  Tạo biến thể
-                </MenuItem>
-                <MenuItem onClick={() => actions.customise(script.id)}>
-                  <WandSparkles />
-                  Tùy chỉnh
-                </MenuItem>
-              </>
-            )}
-            {script.status === "failed" && (
-              <MenuItem onClick={() => actions.retry(script.id)}>
-                <RotateCw />
-                Thử lại
-              </MenuItem>
-            )}
-            <ContextMenuSeparator />
-            <MenuItem onClick={() => actions.toggleRef(script.id)}>
-              {refs.includes(script.id) ? <MessageSquare /> : <MessageSquarePlus />}
-              {refs.includes(script.id) ? "Bỏ nhắc trong chat" : "Nhắc trong chat"}
-            </MenuItem>
-            <MenuItem onClick={() => actions.pin(script.id, !script.pinned)}>
-              {script.pinned ? <PinOff /> : <Pin />}
-              {script.pinned ? "Bỏ ghim" : "Ghim"}
-            </MenuItem>
-            <ContextMenuSeparator />
-            <MenuItem destructive onClick={() => actions.remove(script.id)}>
-              <Trash2 />
-              Xóa
-            </MenuItem>
-          </>
-        )}
-      </ContextMenuPopup>
-    </ContextMenu>
+  return group ? (
+    <>
+      <MenuItem onClick={() => actions.refMany(group)}>
+        <MessageSquarePlus />
+        Nhắc {group.length} kịch bản trong chat
+      </MenuItem>
+      {toStage.length > 0 && (
+        <MenuItem onClick={() => actions.stageMany(toStage)}>
+          <Clapperboard />
+          Dàn dựng {toStage.length} kịch bản
+        </MenuItem>
+      )}
+      <GroupDuplicateItem ids={group} shared={shared} />
+      <GroupPinItem ids={group} shared={shared} />
+      <Separator />
+      <MenuItem destructive onClick={() => actions.removeMany(group)}>
+        <Trash2 />
+        Xóa {group.length} kịch bản
+      </MenuItem>
+    </>
+  ) : (
+    <>
+      {toStage.length > 0 && (
+        <MenuItem onClick={() => actions.stageMany(toStage)}>
+          <Clapperboard />
+          Dàn dựng
+        </MenuItem>
+      )}
+      {isSent && (
+        <MenuItem onClick={() => actions.edit(script.id)}>
+          <Pencil />
+          Sửa
+        </MenuItem>
+      )}
+      {script.status === "ready" && (
+        <>
+          <MenuItem onClick={() => actions.duplicate([script.id])}>
+            <Copy />
+            Nhân bản
+          </MenuItem>
+          <MenuItem onClick={() => actions.variant(script.id)}>
+            <CopyPlus />
+            Tạo biến thể
+          </MenuItem>
+          <MenuItem onClick={() => actions.customise(script.id)}>
+            <WandSparkles />
+            Tùy chỉnh
+          </MenuItem>
+        </>
+      )}
+      {script.status === "failed" && (
+        <MenuItem onClick={() => actions.retry(script.id)}>
+          <RotateCw />
+          Thử lại
+        </MenuItem>
+      )}
+      <Separator />
+      <MenuItem onClick={() => actions.toggleRef(script.id)}>
+        {refs.includes(script.id) ? <MessageSquare /> : <MessageSquarePlus />}
+        {refs.includes(script.id) ? "Bỏ nhắc trong chat" : "Nhắc trong chat"}
+      </MenuItem>
+      <MenuItem onClick={() => actions.pin(script.id, !script.pinned)}>
+        {script.pinned ? <PinOff /> : <Pin />}
+        {script.pinned ? "Bỏ ghim" : "Ghim"}
+      </MenuItem>
+      <Separator />
+      <MenuItem destructive onClick={() => actions.remove(script.id)}>
+        <Trash2 />
+        Xóa
+      </MenuItem>
+    </>
   );
 }
 
@@ -1222,18 +1150,6 @@ function GroupPinItem({ ids, shared }: { ids: string[]; shared: SharedProps }) {
       {allPinned ? <PinOff /> : <Pin />}
       {allPinned ? `Bỏ ghim ${ids.length} kịch bản` : `Ghim ${ids.length} kịch bản`}
     </MenuItem>
-  );
-}
-
-function DragHandle({ className }: { className?: string }) {
-  return (
-    <GripVertical
-      aria-hidden
-      className={cn(
-        "absolute size-3.5 cursor-grab text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing",
-        className,
-      )}
-    />
   );
 }
 
@@ -1277,13 +1193,6 @@ function VariantForm({
 function RefMark() {
   return (
     <MessageSquare className="size-3 shrink-0 text-foreground" aria-label="Đang nhắc trong chat" />
-  );
-}
-
-function VersionTag({ script }: { script: Script }) {
-  if (!script.version) return null;
-  return (
-    <span className="text-xs whitespace-nowrap text-muted-foreground">bản {script.version}</span>
   );
 }
 
@@ -1333,7 +1242,7 @@ function CardBadge({
   return job === undefined ? null : <SentBadge sessionId={sessionId} job={job} />;
 }
 
-function ShortenBadge({ failed }: { failed: boolean }) {
+function WorkBadge({ text, failed }: { text: string; failed?: boolean }) {
   return (
     <span
       className={cn(
@@ -1342,9 +1251,13 @@ function ShortenBadge({ failed }: { failed: boolean }) {
       )}
     >
       {!failed && <LoaderCircle className="size-3 animate-spin" />}
-      {failed ? "Chưa rút gọn được" : "Đang rút gọn"}
+      {text}
     </span>
   );
+}
+
+function ShortenBadge({ failed }: { failed: boolean }) {
+  return <WorkBadge text={failed ? "Chưa rút gọn được" : "Đang rút gọn"} failed={failed} />;
 }
 
 function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null }) {
@@ -1378,30 +1291,6 @@ function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null
 function OverBudgetPrice({ usd }: { usd: number | null }) {
   if (usd === null) return null;
   return <span className="whitespace-nowrap text-destructive-foreground">{formatCost(usd)}</span>;
-}
-
-function CardMeta({
-  script,
-  number,
-  isRef,
-  children,
-}: {
-  script: Script;
-  number: number;
-  isRef: boolean;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-      <span className="whitespace-nowrap">#{number}</span>
-      <VersionTag script={script} />
-      <ChangeMark mark={script.mark} />
-      {isRef && <RefMark />}
-      {script.pinned && <Pin className="size-3 shrink-0" aria-label="Đã ghim" />}
-      <span className="flex-1" />
-      {children}
-    </div>
-  );
 }
 
 function ChangeMark({ mark }: { mark: Script["mark"] }) {
@@ -1535,214 +1424,5 @@ function Bars({ count, className }: { count: 1 | 2 | 3 | 4 | 5 | 6; className?: 
         <div key={width} className={cn("shimmer h-3 rounded bg-muted", width)} />
       ))}
     </div>
-  );
-}
-
-interface Placed {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface StackPlace {
-  at: Placed;
-  top: string;
-}
-
-interface Layout {
-  own: Map<string, Placed>;
-  under: Map<string, StackPlace>;
-  nodes: Map<string, HTMLElement>;
-}
-
-const placeOf = (el: HTMLElement): Placed => ({
-  x: el.offsetLeft,
-  y: el.offsetTop,
-  w: el.offsetWidth,
-  h: el.offsetHeight,
-});
-
-const stackIdsOf = (el: HTMLElement) => el.dataset.flipIds?.split(" ") ?? [];
-
-function asGhost(el: HTMLElement, style: Partial<CSSStyleDeclaration>) {
-  for (const name of [
-    "data-flip",
-    "data-flip-ids",
-    "data-flip-top",
-    "data-card",
-    "data-script-id",
-  ]) {
-    el.removeAttribute(name);
-  }
-  el.removeAttribute("tabindex");
-  el.inert = true;
-  el.setAttribute("aria-hidden", "true");
-  Object.assign(el.style, { position: "absolute", margin: "0", pointerEvents: "none", ...style });
-  return el;
-}
-
-function playThenRemove(el: HTMLElement, keyframes: Keyframe[], duration: number) {
-  const animation = el.animate(keyframes, { duration, easing: EASE_OUT, fill: "forwards" });
-  animation.onfinish = () => el.remove();
-  animation.oncancel = () => el.remove();
-}
-
-const comeForward = (card: Element | null) =>
-  card?.animate(
-    [
-      { opacity: 0, transform: "translateY(-6px) scale(0.97)", transformOrigin: "50% 0" },
-      { opacity: 1, transform: "none", transformOrigin: "50% 0" },
-    ],
-    { duration: 220, easing: EASE_OUT },
-  );
-
-function slideIntoStack(root: HTMLElement, node: HTMLElement, was: Placed, stack: Placed) {
-  root.append(
-    asGhost(node, {
-      left: `${was.x}px`,
-      top: `${was.y}px`,
-      width: `${was.w}px`,
-      height: `${was.h}px`,
-      zIndex: "-1",
-    }),
-  );
-  playThenRemove(
-    node,
-    [
-      { opacity: 1, transform: "none" },
-      {
-        opacity: 0,
-        transform: `translate(${stack.x - was.x}px, ${stack.y - was.y}px) scale(0.94)`,
-      },
-    ],
-    200,
-  );
-}
-
-function useSwap(container: RefObject<HTMLElement | null>, topId: string) {
-  const shown = useRef<{ top: string; card: HTMLElement | null; height: number } | null>(null);
-  useLayoutEffect(() => {
-    const root = container.current;
-    if (!root) return;
-    const card = root.querySelector<HTMLElement>(":scope > [data-card]");
-    const before = shown.current;
-    shown.current = { top: topId, card, height: card?.offsetHeight ?? 0 };
-    if (!before || before.top === topId || !card || reducedMotion()) return;
-    const outgoing = before.card;
-    if (!outgoing || outgoing.isConnected) return;
-    root.insertBefore(
-      asGhost(outgoing, {
-        left: "0",
-        right: "0",
-        top: "0",
-        height: `${before.height}px`,
-        transformOrigin: "50% 0",
-      }),
-      card,
-    );
-    playThenRemove(
-      outgoing,
-      [
-        { opacity: 1, transform: "none" },
-        { opacity: 0, transform: "translateY(-10px) scale(0.94)" },
-      ],
-      200,
-    );
-    comeForward(card);
-  });
-}
-
-function useFlip(container: RefObject<HTMLElement | null>, scripts: Script[]) {
-  const layout = useRef<Layout | null>(null);
-  useLayoutEffect(() => {
-    const root = container.current;
-    if (!root) return;
-    const previous = layout.current;
-    const next: Layout = { own: new Map(), under: new Map(), nodes: new Map() };
-    const motion = !reducedMotion();
-    let appeared = 0;
-    for (const el of root.querySelectorAll<HTMLElement>(":scope > [data-flip]")) {
-      const id = el.dataset.flip as string;
-      const at = placeOf(el);
-      const top = el.dataset.flipTop;
-      next.own.set(id, at);
-      next.nodes.set(id, el);
-      for (const member of stackIdsOf(el)) next.under.set(member, { at, top: top ?? member });
-      if (!previous || !motion) continue;
-      const fromMember = [top, ...stackIdsOf(el)]
-        .map((member) => member && previous.own.get(member))
-        .find(Boolean);
-      const before = previous.own.get(id) ?? fromMember;
-      if (before) {
-        moveFrom(el, before, at);
-        if (!previous.own.has(id) && top && !previous.own.has(top)) {
-          comeForward(el.querySelector(":scope > [data-card]"));
-        }
-        continue;
-      }
-      const stacked = previous.under.get(id);
-      if (stacked) {
-        if (stacked.top === id) moveFrom(el, stacked.at, at);
-        else outOfStack(el, stacked.at, at);
-        continue;
-      }
-      const script = scripts.find((s) => s.id === id);
-      const source =
-        script?.brief.kind === "variant" ? previous.own.get(script.brief.sourceId) : undefined;
-      if (source) {
-        el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        el.animate(
-          [
-            {
-              transform: `translate(${source.x - at.x}px, ${source.y - at.y}px) scale(0.92)`,
-              opacity: 0,
-            },
-            { transform: "none", opacity: 1 },
-          ],
-          { duration: 460, easing: EASE },
-        );
-      } else {
-        el.animate(
-          [
-            { opacity: 0, transform: "translateY(8px)" },
-            { opacity: 1, transform: "none" },
-          ],
-          { duration: 300, easing: EASE, delay: Math.min(appeared++, 12) * 40, fill: "backwards" },
-        );
-      }
-    }
-    if (previous && motion) {
-      for (const [id, node] of previous.nodes) {
-        const stack = next.under.get(id);
-        const was = previous.own.get(id);
-        if (node.isConnected || next.own.has(id) || !stack || stack.top === id || !was) continue;
-        slideIntoStack(root, node, was, stack.at);
-      }
-    }
-    layout.current = next;
-  });
-}
-
-function moveFrom(el: HTMLElement, before: Placed, at: Placed) {
-  const dx = before.x - at.x;
-  const dy = before.y - at.y;
-  if (!dx && !dy) return;
-  el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
-    duration: 380,
-    easing: EASE,
-  });
-}
-
-function outOfStack(el: HTMLElement, stack: Placed, at: Placed) {
-  el.animate(
-    [
-      {
-        opacity: 0,
-        transform: `translate(${stack.x - at.x}px, ${stack.y - at.y}px) scale(0.94)`,
-      },
-      { opacity: 1, transform: "none" },
-    ],
-    { duration: 240, easing: EASE_OUT, fill: "backwards" },
   );
 }

@@ -6,8 +6,8 @@ import type { Script } from "@shared/ipc";
 import { orderOpen, unsettledIds } from "@shared/make-order";
 import { committedIds } from "@shared/ready-check";
 import { makeableNow } from "@shared/staging-status";
-import { leftOutVersion } from "@shared/versions";
 import { followSeriesModels, type VideoJob } from "@shared/video-job";
+import { stagingRows } from "@shared/video-rows";
 import { api } from "@/lib/api";
 import { useBoard, useStacks } from "@/lib/board";
 import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
@@ -40,9 +40,10 @@ export function useBatch(sessionId: string) {
   const state = useVideoJobs(sessionId);
   const make = useMakeVideos({ sessionId });
   const placeId = useSeriesPlaceId(sessionId);
-  const { hidden } = useStacks(sessionId);
+  const { stacks, stacked } = useStacks(sessionId);
   if (!board || !session || !state) return null;
   const order = boardOrder(board.scripts);
+  const rows = stagingRows(board.scripts, stacks, stacked);
   const committed = committedIds(session, board.scripts);
   const finished = inPlay(board.scripts);
   const sent = finished.filter((s) => committed.includes(s.id));
@@ -54,11 +55,10 @@ export function useBatch(sessionId: string) {
   const stagingOfScript = (s: Script) => stagingOf(jobOf(s.id), s, placeId);
   const sum = (list: Script[]) => batchToMake(list.map((s) => jobOf(s.id))).usd;
   const stalled = sentVideosBatchAlsoFinishes(sent, state.jobs);
-  const leftOut = (s: Script) => leftOutVersion(hidden, s.id, stagingOfScript(s).status, committed);
-  const underStack = (s: Script) => hidden.has(s.id);
   return {
     session,
     order,
+    rows,
     committed,
     finished,
     sent,
@@ -66,8 +66,6 @@ export function useBatch(sessionId: string) {
     jobOf,
     staged,
     stagingOfScript,
-    leftOut,
-    underStack,
     sum,
     make,
   };

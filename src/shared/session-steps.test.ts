@@ -179,7 +179,7 @@ describe("sessionSteps", () => {
     expect(steps).toMatchObject({ scriptsDone: true, unstarted: 1, staged: 1, sent: 1 });
   });
 
-  it("leaves a version hidden under its stack out only while nothing was made from it", () => {
+  it("leaves versions folded under their stack out of every count, as the lists do", () => {
     const steps = sessionSteps(
       session(),
       [...finishedOnly, script("f")],
@@ -187,7 +187,13 @@ describe("sessionSteps", () => {
       ROOM,
       new Set(["a", "b"]),
     );
-    expect(steps).toMatchObject({ scriptsDone: false, toStage: 1, unstarted: 2, staged: 1 });
+    expect(steps).toMatchObject({
+      scripts: 1,
+      scriptsDone: false,
+      toStage: 1,
+      unstarted: 1,
+      staged: 0,
+    });
   });
 
   it("counts sent videos by state", () => {

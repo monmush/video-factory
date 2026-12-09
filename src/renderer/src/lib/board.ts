@@ -1,7 +1,9 @@
+import { scriptNumber } from "@shared/board";
 import type { Board } from "@shared/ipc";
 import { type Stack, stacksOf, underIds, type VersionPicks } from "@shared/versions";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { api } from "./api";
+import { showBoardNotice } from "./board-notice";
 
 const boards = new Map<string, Board>();
 const loading = new Set<string>();
@@ -16,8 +18,32 @@ const subscribe = (listener: () => void) => {
   };
 };
 
+const scriptsBeingMade = new Map<string, Set<string>>();
+
+export function watchNewScript(sessionId: string, scriptId: string) {
+  scriptsBeingMade.set(sessionId, new Set([...(scriptsBeingMade.get(sessionId) ?? []), scriptId]));
+  const board = boards.get(sessionId);
+  if (board) tellWhenWritten(sessionId, board);
+}
+
+function tellWhenWritten(sessionId: string, board: Board) {
+  const watched = scriptsBeingMade.get(sessionId);
+  for (const id of watched ?? []) {
+    const script = board.scripts.find((s) => s.id === id);
+    if (script?.status === "writing") continue;
+    watched?.delete(id);
+    if (!script || script.deletedAt) continue;
+    const number = scriptNumber(script);
+    showBoardNotice(sessionId, {
+      text: script.status === "ready" ? `Đã tạo #${number}` : `Chưa viết được #${number}`,
+      go: { label: "Mở", scriptId: id },
+    });
+  }
+}
+
 api.on("board:changed", ({ sessionId, board }) => {
   boards.set(sessionId, board);
+  tellWhenWritten(sessionId, board);
   emit();
 });
 
@@ -64,51 +90,11 @@ export function useBoard(sessionId: string): Board | null {
   return board;
 }
 
-export type BoardLayout = "gallery" | "list";
-
 export interface BoardView {
   refs: string[];
-  layout: BoardLayout | null;
-  activeId: string | null;
+  tableAsked: boolean;
   focusId: string | null;
   selection: string[];
-}
-
-const GALLERY_DEFAULT_MAX = 6;
-
-export const layoutFor = (count: number, preferred: BoardLayout | null): BoardLayout =>
-  preferred ?? (count > GALLERY_DEFAULT_MAX ? "list" : "gallery");
-
-export const boardLayout = (
-  view: BoardView,
-  count: number,
-  preferred: BoardLayout | null,
-): BoardLayout => view.layout ?? layoutFor(count, preferred);
-
-const LAYOUT_STORAGE_KEY = "hyan:board-layout";
-
-const isLayout = (value: unknown): value is BoardLayout => value === "gallery" || value === "list";
-
-function storedLayout(): BoardLayout | null {
-  try {
-    const stored = localStorage.getItem(LAYOUT_STORAGE_KEY);
-    return isLayout(stored) ? stored : null;
-  } catch {
-    return null;
-  }
-}
-
-let preferredLayout = storedLayout();
-
-export const usePreferredLayout = () => useSyncExternalStore(subscribe, () => preferredLayout);
-
-export function preferLayout(sessionId: string, layout: BoardLayout) {
-  preferredLayout = layout;
-  try {
-    localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
-  } catch {}
-  views.set(sessionId, { ...(views.get(sessionId) ?? DEFAULT_VIEW), layout });
-  emit();
 }
 
 const STACK_STORAGE_KEY = "hyan:stack-versions";
@@ -194,8 +180,7 @@ export function useStacks(sessionId: string): BoardStacks {
 
 const DEFAULT_VIEW: BoardView = {
   refs: [],
-  layout: null,
-  activeId: null,
+  tableAsked: false,
   focusId: null,
   selection: [],
 };
@@ -325,7 +310,7 @@ export async function editAsNewVersion(sessionId: string, scriptId: string): Pro
   const current = views.get(sessionId) ?? DEFAULT_VIEW;
   views.set(sessionId, {
     ...current,
-    activeId: id,
+    focusId: id,
     refs: [...current.refs.filter((x) => x !== scriptId), id],
   });
   emit();

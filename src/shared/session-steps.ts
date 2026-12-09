@@ -2,7 +2,6 @@ import { beingShortened, boardOrder, inPlay } from "./board";
 import type { Script, Session } from "./ipc";
 import { committedIds } from "./ready-check";
 import { needsStaging, stageable, stagingStatus } from "./staging-status";
-import { leftOutVersion } from "./versions";
 import type { VideoJob } from "./video-job";
 
 export const hasVideo = (job: VideoJob | null | undefined) =>
@@ -41,12 +40,14 @@ export function sessionSteps(
   const sentJobs = jobs ? sent.map((s) => jobs.get(s.id)) : [];
   const done = sentJobs.filter(hasVideo).length;
   const waiting = sentJobs.filter((j) => !hasVideo(j) && jobNeedsYou(j)).length;
-  const onBoard = boardOrder(scripts).filter((s) => s.status !== "failed");
+  const onBoard = boardOrder(scripts).filter(
+    (s) => s.status !== "failed" && !hiddenVersions.has(s.id),
+  );
   const statuses = jobs
     ? finished
         .filter((s) => stageable(s) || beingShortened(s))
         .map((s) => ({ id: s.id, status: stagingStatus(jobs.get(s.id), s, seriesPlaceId) }))
-        .filter(({ id, status }) => !leftOutVersion(hiddenVersions, id, status, committed))
+        .filter(({ id }) => !hiddenVersions.has(id))
         .map(({ status }) => status)
     : [];
   const unstarted = statuses.filter((status) => status !== "started");

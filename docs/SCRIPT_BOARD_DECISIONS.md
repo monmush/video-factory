@@ -23,12 +23,14 @@ A content staffer at the pilot client whose main work is the human channel. On t
 - **Edits keep the words (26 November 2026).** Only a newly written script, or a request that names a length, is fitted to a syllable budget. An edit, a variant with a request and a product change never shorten or pad. The chat copies a script (`copy_script`), changes single lines (`edit_lines`, untouched lines kept by code) and changes a script's length without touching its words (`set_length`); when the words do not fit even at the fastest pace it says the length and asks before cutting.
 - Actions: Tạo biến thể (instant) and Tùy chỉnh (instruction field), on full and compact cards alike; pin; delete (with undo).
 
-## Density follows the count
+## One list for Kịch bản and Dàn dựng (9 December 2026, late)
 
-- Up to six scripts: full cards side by side, at least 400 px wide, aligned left (no centred column). A 45-second script is roughly ten lines.
-- More than six: the board opens in the list/detail reader (supersedes "compact cards, click opens the reader"). The toggle still offers compact cards (title, hook, length).
-- The threshold of six is a starting value to adjust in use.
-- **The view choice is remembered** (25 November 2026): picking Thẻ or Danh sách in the toolbar is kept across sessions and restarts (`preferLayout` in `src/renderer/src/lib/board.ts`, stored in the app's local storage) and replaces the count rule from then on. The Dàn dựng step has the same toggle and shares the choice: Thẻ is the open grid, Danh sách the folded single column.
+Decided by the owner, replacing "Density follows the count", the Thẻ / Danh sách toggle and the remembered view choice. The operator could not match a script on Kịch bản to its dàn dựng because the two steps showed the batch differently.
+
+- **One table on both steps** (`VideoTable` and `VideoRow` in `src/renderer/src/components/video-table.tsx`). Every row starts the same: muted `#N`, the title on one line, the versions control. Columns have fixed widths; only the title column stretches, so changing text (a staging step, a status) never moves the header or other rows. A row has one height in every state; only the line under it (over budget, length) adds height.
+- **Same rows, same order** (`scriptRows` and `stagingRows` in `src/shared/video-rows.ts`): Dàn dựng lists the rows of Kịch bản that can be staged. A video already made stays in its place, quieter, with "Đã tạo video" and "Xem video"; it is not in the batch totals.
+- **No cards.** Reading or editing a script means opening it from the table: the script alone (`?script=` on the route, so it survives moving between steps). The opened script and the opened Dàn dựng video share one header: "Về danh sách" alone at the left, then number, title and "2/4", then at the right the state or price, a left/right chevron pair ("Kịch bản trước" / "Kịch bản sau", "Video trước" / "Video sau") and the menu. ← and → move to the previous or next row of the table, folded or not, outside text fields, menus and dialogs and without modifier keys; on Dàn dựng ↑ and ↓ stay with the scenes. "2/4" keeps `[` and `]` for versions. A session with one script opens it directly; back shows the table.
+- **Kịch bản columns**: first spoken line, length, state (Đã dàn dựng, Có video…). Selection (⌘/Shift-click, drag a box), the row menu (also the right-click menu), dragging rows into the chat and `[` / `]` work on rows.
 - The chat panel's left edge drags (280–560 px, remembered); dragging well past the minimum closes it, and it reopens at its last width.
 
 ## Referencing scripts in chat
@@ -187,12 +189,12 @@ Decided by the owner. Operators make variants and new versions of a script to ex
 
 - **A family** (`stacksOf` in `src/shared/versions.ts`): a script, its variants, its copies and new versions, and theirs, followed up to the first script with no parent. A deleted or missing parent still links its children.
 - **The top**: the version the operator picked, unless a member of the family was made after the pick; then the newest member. So a new variant or new version comes to the top by itself, also while it is being written.
-- **Gộp các bản**: a button beside Thẻ / Danh sách, on by default, remembered on this computer. It shows only when some script has two or more versions. Off, the board is as before.
-- **Thẻ**: one card per stack, the top's normal card, with up to two empty card edges peeking above it. The stack sits where its first version sits. "‹ 2/3 ›" in the card's top row walks the versions and records the pick (per session, on this computer); `[` and `]` do the same on a focused card. The outgoing card slides back into the stack and the next comes forward (about 200 ms; none with reduced motion). Turning stacking on or off moves cards to their new places.
-- **Danh sách**: one row per stack with a "3 bản" chip; the open script has the same "‹ 2/3 ›".
+- **Gộp các bản**: one toolbar button shared by Kịch bản and Dàn dựng, on by default, remembered on this computer. It shows only when some script has two or more versions. Folded: one row per script on both steps, showing the chosen version. Unfolded: every version is its own row on both steps, for comparing them.
+- **"2/4"** (`VersionControl`): after the title of any script with more than one version, on rows of both steps and in the opened script and video. It opens the list of versions ("Bản 1", "Bản 2"… with the length on Kịch bản, the price or "Đã tạo video" on Dàn dựng); picking one makes it the chosen version. `[` and `]` on a row do the same.
+- **A new version shows itself**: Nhân bản moves the opened script to the copy ("Đã nhân bản từ #1" with "Về #1"); Tạo biến thể and Tùy chỉnh keep the view, show "Đang viết bản mới" in the opened script, then "Đã tạo #15" with "Mở" (on any step).
 - **Numbers do not change.** Each card keeps its own `#N` (see below), so the chat's numbers still match. A stack shows the number of the version on top; "‹ 2/3 ›" shows each version's own number. The chat's `#` picker still lists every script.
 - **Hidden versions cannot be selected.** Turning stacking on drops them from the selection. When the board is asked to show a script under a top (open, focus after an edit or undo), that script becomes the pick.
-- **What is left out while stacking is on**: on Kịch bản, "Dàn dựng N kịch bản" and the default "Tạo N video" skip hidden versions. On Dàn dựng (and in its step count), a hidden version with nothing made yet (not staged, not staging, not sent) is left out. A hidden version that already has a Dàn dựng or a video stays on Dàn dựng and Video as before, but "Tạo N video" on Dàn dựng does not count or send it (the owner, 9 December 2026); to make it, the operator puts that version on top or turns stacking off.
+- **What is left out while stacking is on**: a version that is not chosen is not a row on either step, so it is not in the selection, the batch total, the budget meter, "Dàn dựng N kịch bản", "Tạo N video" or the step counts (the owner, 9 December 2026, late; before, Dàn dựng kept hidden versions that had a dàn dựng). A made video of a version that is not chosen stays reachable through "2/4" and on the Video step.
 - Outside agents name scripts themselves, so stacking does not change their tools.
 
 ## A script's number is its identity (9 December 2026, night)

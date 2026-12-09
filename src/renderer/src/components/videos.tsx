@@ -893,10 +893,11 @@ function VideoCard({
             <MenuItem
               onClick={() =>
                 run(async () => {
-                  await editAsNewVersion(sessionId, script.id);
+                  const copy = await editAsNewVersion(sessionId, script.id);
                   await navigate({
                     to: "/sessions/$sessionId/scripts",
                     params: { sessionId },
+                    search: { script: copy },
                   });
                 })
               }

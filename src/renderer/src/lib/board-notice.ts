@@ -4,6 +4,7 @@ import { api } from "./api";
 
 export interface BoardNotice {
   text: string;
+  go?: { label: string; scriptId: string };
   restore?: string[];
   undoOf?: string;
   undoMany?: string[];
