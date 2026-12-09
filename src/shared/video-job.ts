@@ -650,7 +650,8 @@ export function withJobSounds(job: VideoJob): VideoJob {
   return { ...job, sounds, soundSource: source.id };
 }
 
-const framesToMake = (job: VideoJob) => job.frames.filter((f) => !f.file && isGenerated(job));
+export const framesToMake = (job: VideoJob) =>
+  job.frames.filter((f) => !f.file && isGenerated(job));
 
 const previewStillToMake = (job: VideoJob) => job.frames.some((f) => !f.file);
 

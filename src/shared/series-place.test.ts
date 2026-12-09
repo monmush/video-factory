@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { plannedJob } from "./job.fixture";
-import { placeGone, placeOfVideo, seriesPlaceId, withPlaceOfOldVideo } from "./series-place";
+import { withInUsePaid } from "./cost/charges.fixture";
+import { finished, plannedJob } from "./job.fixture";
+import {
+  placeGone,
+  placeNeededButGone,
+  placeOfVideo,
+  seriesPlaceId,
+  withPlaceOfOldVideo,
+} from "./series-place";
+import { heardOf, speechTimeline } from "./speech";
+import { applyFix } from "./video-fix";
 
 const photo = { id: "i" } as never;
 const ASSETS = [
@@ -44,5 +53,32 @@ describe("the place of a video", () => {
     expect(placeGone({ useEnvironment: true, placeId: "room" }, ASSETS)).toBe(false);
     expect(placeGone({ useEnvironment: true, placeId: "gone" }, ASSETS)).toBe(true);
     expect(placeGone({ useEnvironment: false }, ASSETS)).toBe(false);
+  });
+});
+
+describe("a fix on a video whose place is gone", () => {
+  const LATER = "2026-11-25T11:00:00.000Z";
+  const words = {
+    op: "change_words" as const,
+    line: 2,
+    text: "Dạ cháu cảm ơn, ông pha trà thơm lắm ạ.",
+  };
+  const withoutRoom = ASSETS.filter((a) => a.id !== "room");
+
+  const done = () => {
+    const job = finished();
+    const heard = heardOf(job.segments ?? []) ?? [];
+    return withInUsePaid({
+      ...job,
+      dialogueSec: speechTimeline(heard, job.lines.length).dialogueSec,
+    });
+  };
+
+  it("is refused only when it needs a new still", () => {
+    const job = done();
+    const still = { op: "redo_still" as const, frame: job.frames[0]?.id as string };
+    expect(placeNeededButGone(applyFix(job, [still, words], LATER), withoutRoom)).toBe(true);
+    expect(placeNeededButGone(applyFix(job, [words], LATER), withoutRoom)).toBe(false);
+    expect(placeNeededButGone(applyFix(job, [still, words], LATER), ASSETS)).toBe(false);
   });
 });

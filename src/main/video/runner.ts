@@ -143,6 +143,7 @@ import {
   NO_PLACE,
   PLACE_GONE,
   placeGone,
+  placeNeededButGone,
   placeOfVideo,
   seriesPlaceId,
   stagedWithoutPlace,
@@ -1024,6 +1025,9 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
   if (current?.status !== "running" && current?.status !== "waiting") await assertRoomFor(1);
   const available = current ? await availabilityIn(current.seriesId) : (j: VideoJob) => j;
   const all = await assets();
+  if (current && !videoUntouched(current) && placeNeededButGone(current, all)) {
+    throw new Error(PLACE_GONE);
+  }
   const voiced = current ? await voiceChoicesOf(current, all) : [];
   if (current) {
     const unread = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
@@ -1546,8 +1550,15 @@ const jobOf = async (sessionId: string, scriptId: string) => {
   return job;
 };
 
+async function assertPlaceForFix(job: VideoJob, changes: FixChange[]) {
+  if (placeNeededButGone(applyFix(job, changes, nowIso()), await assets())) {
+    throw new Error(PLACE_GONE);
+  }
+}
+
 export async function priceFix(sessionId: string, scriptId: string, changes: FixChange[]) {
   const job = await jobOf(sessionId, scriptId);
+  await assertPlaceForFix(job, changes);
   return {
     priceUsd: fixPriceUsd(job, changes, nowIso()),
     ...fixScope(job, changes, nowIso()),
@@ -1568,7 +1579,7 @@ export async function fix(
     throw new Error("Video đã thay đổi sau đề xuất này");
   }
   const run = (j: VideoJob) => applyFix(j, changes, nowIso());
-  run(job);
+  await assertPlaceForFix(job, changes);
   await scriptFollowsVideo(await update(keyOf(sessionId, scriptId), run));
   return null;
 }
