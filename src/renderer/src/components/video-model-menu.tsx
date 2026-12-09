@@ -26,17 +26,18 @@ export interface BudgetAt {
 }
 
 function pricingUnder(budget: BudgetAt, picked: SeriesModels | undefined): KindPricing {
-  const rows = new Map<ModelKind, Map<string, KindRow>>();
+  const rows = new Map<ModelKind, { auto: KindRow; models: Map<string, KindRow> }>();
   const rowsOf = (kind: ModelKind) => {
     const known = rows.get(kind);
     if (known) return known;
     const made = kindRows(budget.table, picked, kind, budget.usd, budget.seconds);
-    const entry = new Map(made.models.map((r) => [r.id, r]));
+    const entry = { auto: made.auto, models: new Map(made.models.map((r) => [r.id, r])) };
     rows.set(kind, entry);
     return entry;
   };
-  const rowOf = (kind: ModelKind, id: string) => rowsOf(kind).get(id);
+  const rowOf = (kind: ModelKind, id: string) => rowsOf(kind).models.get(id);
   return {
+    autoModel: (kind) => rowsOf(kind).auto.id,
     overBudget: (kind, id) => {
       const row = rowOf(kind, id);
       return row && !row.fits ? againstBudget(row.priceUsd, budget.usd) : null;

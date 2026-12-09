@@ -38,6 +38,7 @@ const KIND_ICON: Record<ModelKind, LucideIcon> = {
 };
 
 export interface KindPricing {
+  autoModel: (kind: ModelKind) => string;
   overBudget: (kind: ModelKind, id: string) => string | null;
   allowed: (kind: ModelKind, id: string) => boolean;
 }
@@ -74,6 +75,7 @@ export function KindChoices({
   pricing?: KindPricing | undefined;
 }) {
   const models = MODEL_KINDS.find((k) => k.kind === kind)?.models ?? [];
+  const auto = pricing?.autoModel(kind) ?? followed;
   return (
     <MenuRadioGroup
       value={value ?? FOLLOW}
@@ -82,8 +84,8 @@ export function KindChoices({
       <MenuRadioItem value={FOLLOW}>
         <PickerRow
           name={followLabel}
-          note={modelName(kind, followed)}
-          price={unitPriceLabel(kind, followed)}
+          note={modelName(kind, auto)}
+          price={unitPriceLabel(kind, auto)}
         />
       </MenuRadioItem>
       {models.map((model) => (
