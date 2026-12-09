@@ -50,3 +50,29 @@ export function usePersistentNumber(key: string, initial: number) {
   );
   return [value, setValue, save] as const;
 }
+
+export function usePersistentChoice<T extends string>(
+  key: string,
+  choices: readonly T[],
+  initial: T,
+) {
+  const storageKey = `hyan:${key}`;
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const stored = localStorage.getItem(storageKey);
+      return choices.find((choice) => choice === stored) ?? initial;
+    } catch {
+      return initial;
+    }
+  });
+  const choose = useCallback(
+    (next: T) => {
+      try {
+        localStorage.setItem(storageKey, next);
+      } catch {}
+      setValue(next);
+    },
+    [storageKey],
+  );
+  return [value, choose] as const;
+}
