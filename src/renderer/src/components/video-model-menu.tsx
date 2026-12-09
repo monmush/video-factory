@@ -1,18 +1,17 @@
 import { kindsMade } from "@shared/cost/before-staging";
 import {
   type BudgetPrices,
-  fitsBudget,
   type KindRow,
   kindRows,
   kindsOf,
   modelsInEffect,
 } from "@shared/cost/budget";
-import { formatCost } from "@shared/credits";
 import { type FormatKind, isSpeakerUnseen } from "@shared/formats";
 import { AUTO_MODELS, type JobModels, type ModelKind, type SeriesModels } from "@shared/models";
 import type { ReactNode } from "react";
 import { BUDGET_LABEL } from "./budget-chip";
 import { type KindPricing, MODELS_LABEL, ModelsChip } from "./models-chip";
+import { LENGTH_LABEL, PRICE_LABEL, rowPrice } from "./video-price";
 
 export interface SeriesModelsView {
   followed: JobModels;
@@ -40,13 +39,13 @@ function pricingUnder(budget: BudgetAt, picked: SeriesModels | undefined): KindP
   return {
     priceOf: (kind, id) => {
       const row = rowOf(kind, id);
-      return row ? formatCost(row.priceUsd) : "";
+      return row ? rowPrice(row.priceUsd, budget.usd, row.fits) : "";
     },
-    autoPriceOf: (kind) => formatCost(rowsOf(kind).auto.priceUsd),
-    allowed: (kind, id) => {
-      const row = rowOf(kind, id);
-      return row ? fitsBudget(row.priceUsd, budget.usd) : false;
+    autoPriceOf: (kind) => {
+      const { auto } = rowsOf(kind);
+      return rowPrice(auto.priceUsd, budget.usd, auto.fits);
     },
+    allowed: (kind, id) => Boolean(rowOf(kind, id)?.fits) || picked?.[kind] === id,
   };
 }
 
@@ -65,35 +64,35 @@ export function seriesModelsView(
   };
 }
 
+function FieldRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <span className="text-xs leading-tight text-muted-foreground">{label}</span>
+      <div className="flex min-w-0">{children}</div>
+    </>
+  );
+}
+
 export function SeriesOutputFields({
   models,
   onModels,
   view,
   budget,
   length,
+  price,
 }: {
   models: SeriesModels | undefined;
   onModels: (value: SeriesModels) => void;
   view: SeriesModelsView;
   budget?: ReactNode;
   length?: ReactNode;
+  price?: ReactNode;
 }) {
   return (
     <div className="grid w-full grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-      {budget && (
-        <>
-          <span className="text-xs leading-tight text-muted-foreground">{BUDGET_LABEL}</span>
-          <div className="flex min-w-0">{budget}</div>
-        </>
-      )}
-      {length && (
-        <>
-          <span className="text-xs leading-tight text-muted-foreground">Độ dài</span>
-          <div className="flex min-w-0">{length}</div>
-        </>
-      )}
-      <span className="text-xs leading-tight text-muted-foreground">{MODELS_LABEL}</span>
-      <div className="flex min-w-0">
+      {budget && <FieldRow label={BUDGET_LABEL}>{budget}</FieldRow>}
+      {length && <FieldRow label={LENGTH_LABEL}>{length}</FieldRow>}
+      <FieldRow label={MODELS_LABEL}>
         <ModelsChip
           value={models}
           onChange={onModels}
@@ -102,7 +101,8 @@ export function SeriesOutputFields({
           kinds={view.kinds}
           pricing={view.pricing}
         />
-      </div>
+      </FieldRow>
+      {price && <FieldRow label={PRICE_LABEL}>{price}</FieldRow>}
     </div>
   );
 }

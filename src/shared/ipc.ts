@@ -615,7 +615,7 @@ export interface IpcContract {
   "theme:set": { args: [preference: ThemePreference]; result: null };
   "workspace:get": { args: []; result: Workspace };
   "series:create": {
-    args: [input: SeriesInput & { budget?: { usd: number; seconds?: number } }];
+    args: [input: SeriesInput & { budget?: { usd: number }; seconds?: number }];
     result: Series;
   };
   "series:update": {

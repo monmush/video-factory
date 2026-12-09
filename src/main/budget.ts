@@ -11,13 +11,13 @@ import {
   autoUnderBudget,
   type BudgetPrices,
   type BudgetSaved,
+  budgetFix,
   budgetPricesOf,
-  budgetTooSmall,
   ceilingOfBudget,
+  fitsBudget,
   kindRows,
   kindsOf,
   lengthFitsBudget,
-  lengthForBudget,
   longestLengthWithin,
   longestSecWithin,
   modelsInEffect,
@@ -26,7 +26,6 @@ import {
   type SeriesBudget,
   SHORTEST_BUDGET_SEC,
   seriesPickedModels,
-  shortestVideoUsd,
 } from "../shared/cost/budget";
 import {
   type BatchBudget,
@@ -61,9 +60,6 @@ import { draftSettled } from "./series-guide";
 import { changeSeries, getWorkspace, type SeriesChange } from "./store";
 import { textAiIsOwn } from "./text-ai";
 import * as video from "./video/runner";
-
-export const budgetTooSmallText = (table: BudgetPrices) =>
-  `Video ngắn nhất ${SHORTEST_BUDGET_SEC} giây cần khoảng ${formatCost(shortestVideoUsd(table))}`;
 
 async function seriesOf(seriesId: string): Promise<Series> {
   const series = (await getWorkspace()).series.find((s) => s.id === seriesId);
@@ -111,67 +107,51 @@ const pickedNames = (table: BudgetPrices, picked: SeriesModels | undefined) =>
     })
     .join(", ");
 
-function picksOverText(
+function lengthOverText(
   table: BudgetPrices,
   picked: SeriesModels | undefined,
   usd: number,
   seconds: number,
 ): string {
   const price = formatCost(priceInEffect(table, picked, usd, seconds));
-  return `Mô hình đã chọn (${pickedNames(table, picked)}) làm video ${formatSeconds(seconds)} khoảng ${price}, trên ngân sách ${formatCost(usd)}. Dùng Tự động hoặc chọn mô hình khác ở Mô hình`;
-}
-
-function lengthTooLongText(
-  usd: number,
-  table: BudgetPrices,
-  picked: SeriesModels | undefined,
-  seconds: number,
-): string {
-  if (lengthFitsBudget(usd, seconds, table)) return picksOverText(table, picked, usd, seconds);
-  const longest = longestLengthWithin(usd, table);
+  const head = `Video ${formatSeconds(seconds)} khoảng ${price}, trên ngân sách ${formatCost(usd)}`;
+  if (lengthFitsBudget(usd, seconds, table)) {
+    return `${head} vì mô hình đã chọn (${pickedNames(table, picked)}). Dùng Tự động hoặc chọn mô hình khác ở Mô hình`;
+  }
+  const longest = longestLengthWithin(usd, table, picked);
   return longest === null
-    ? budgetTooSmallText(table)
-    : `Với ${formatCost(usd)} mỗi video, dài nhất ${formatSeconds(longest)}`;
+    ? `${head}. Không độ dài nào vừa ngân sách này`
+    : `${head}. Dài nhất vừa ngân sách: ${formatSeconds(longest)}`;
 }
 
-function assertBudgetFits(
-  { usd, seconds }: BudgetAsked,
+function assertLengthFits(
   table: BudgetPrices,
   picked: SeriesModels | undefined,
+  usd: number,
+  seconds: number,
 ) {
-  if (!(usd > 0)) throw new Error("Nhập số tiền cho mỗi video");
-  if (budgetTooSmall(usd, table)) throw new Error(budgetTooSmallText(table));
-  if (seconds !== undefined && !picksFit(table, picked, usd, seconds)) {
-    throw new Error(lengthTooLongText(usd, table, picked, seconds));
+  if (!picksFit(table, picked, usd, seconds)) {
+    throw new Error(lengthOverText(table, picked, usd, seconds));
   }
 }
 
-function budgetAt(
-  { usd, seconds }: BudgetAsked,
-  picked: SeriesModels | undefined,
-  currentSec: number,
-  table: BudgetPrices,
-): { budget: SeriesBudget; targetSec: number } {
-  const targetSec = seconds ?? lengthForBudget(usd, currentSec, table);
-  if (targetSec === null) throw new Error(budgetTooSmallText(table));
-  if (!picksFit(table, picked, usd, targetSec)) {
-    throw new Error(picksOverText(table, picked, usd, targetSec));
-  }
-  return {
-    budget: { usd, autoModels: autoUnderBudget(table, picked, usd, targetSec) },
-    targetSec,
-  };
+function assertAmount(usd: number) {
+  if (!(usd > 0)) throw new Error("Nhập số tiền cho mỗi video");
 }
+
+export const lengthEdit = (series: Series, targetSec: number) =>
+  series.guide ? { targetSec } : { targetSec, confirm: true, seen: guideFromText(series.guidance) };
 
 export async function newSeriesBudget(
-  asked: BudgetAsked,
+  { usd, seconds }: BudgetAsked,
   models: SeriesModels | undefined,
   format: FormatKind | null | undefined,
   startingSec: number,
 ): Promise<SeriesBudget> {
+  assertAmount(usd);
   const table = await newSeriesBudgetPrices(format);
-  assertBudgetFits(asked, table, models);
-  return budgetAt(asked, models, startingSec, table).budget;
+  if (seconds !== undefined) assertLengthFits(table, models, usd, seconds);
+  return { usd, autoModels: autoUnderBudget(table, models, usd, seconds ?? startingSec) };
 }
 
 function savedAnswer(series: Series, table: BudgetPrices): BudgetSaved {
@@ -182,7 +162,7 @@ function savedAnswer(series: Series, table: BudgetPrices): BudgetSaved {
     targetSec,
     models: modelsInEffect(table, series.models, budget?.usd, targetSec),
     picked: series.models ?? {},
-    videoUsd: budget ? priceInEffect(table, series.models, budget.usd, targetSec) : null,
+    videoUsd: priceInEffect(table, series.models, budget?.usd, targetSec),
   };
 }
 
@@ -201,7 +181,7 @@ function recordBudget(series: Series, saved: BudgetSaved) {
     usd: saved.budget?.usd ?? null,
     targetSec: saved.targetSec,
     models: saved.models,
-    ...(saved.videoUsd !== null ? { videoUsd: saved.videoUsd } : {}),
+    videoUsd: saved.videoUsd,
   });
 }
 
@@ -210,18 +190,18 @@ export async function setBudget(
   usd: number | null,
   seconds?: number,
 ): Promise<BudgetSaved> {
+  if (usd !== null) assertAmount(usd);
   await draftSettled(seriesId);
   const table = await budgetPrices(seriesId);
-  const asked: BudgetAsked | null =
-    usd === null ? null : { usd, ...(seconds === undefined ? {} : { seconds }) };
   const series = await changeSeries(seriesId, (current) => {
-    if (asked === null) return current.budget ? { budget: null } : {};
-    assertBudgetFits(asked, table, current.models);
-    const { budget, targetSec } = budgetAt(asked, current.models, seriesTargetSec(current), table);
-    const guide = current.guide
-      ? { targetSec }
-      : { targetSec, confirm: true, seen: guideFromText(current.guidance) };
-    return { budget, guide };
+    const length = seconds === undefined ? {} : { guide: lengthEdit(current, seconds) };
+    if (usd === null) return current.budget ? { budget: null, ...length } : length;
+    if (seconds !== undefined) assertLengthFits(table, current.models, usd, seconds);
+    const targetSec = seconds ?? seriesTargetSec(current);
+    return {
+      budget: { usd, autoModels: autoUnderBudget(table, current.models, usd, targetSec) },
+      ...length,
+    };
   });
   await video.followModels(seriesId);
   const saved = savedAnswer(series, table);
@@ -270,9 +250,7 @@ export async function budgetChecked(
   const sec = targetSec ?? seriesTargetSec(current);
   const changedPicks = models ? newlyPicked(current.models, models) : [];
   const mustFit = targetSec !== undefined || changedPicks.length > 0;
-  if (mustFit && !picksFit(table, picked, budget.usd, sec)) {
-    throw new Error(lengthTooLongText(budget.usd, table, picked, sec));
-  }
+  if (mustFit) assertLengthFits(table, picked, budget.usd, sec);
   return {
     ...asked,
     budget: { ...budget, autoModels: autoUnderBudget(table, picked, budget.usd, sec) },
@@ -426,6 +404,27 @@ function amountText(table: BudgetPrices, picked: SeriesModels | undefined, amoun
   return `Với ${formatCost(amountUsd)}: dài nhất ${formatSeconds(sec)} (${names}).`;
 }
 
+function pricePerVideoText(
+  table: BudgetPrices,
+  picked: SeriesModels | undefined,
+  usd: number | undefined,
+  seconds: number,
+): string {
+  const priceUsd = priceInEffect(table, picked, usd, seconds);
+  const price = `Giá mỗi video (như dòng Giá mỗi video ở trang series): khoảng ${formatCost(priceUsd)}`;
+  if (usd === undefined) return `${price}.`;
+  const against = `${price} / ${formatCost(usd)}`;
+  if (fitsBudget(priceUsd, usd)) return `${against}, vừa ngân sách.`;
+  const fix = budgetFix(table, picked, usd, seconds);
+  const way =
+    fix === null
+      ? "không độ dài nào vừa, chỉ tăng ngân sách mới vừa"
+      : "auto" in fix
+        ? `để Tự động cho ${fix.auto.map((kind) => KIND_LABEL[kind]).join(", ")} (set_models với auto) thì vừa`
+        : `rút độ dài series còn ${formatSeconds(fix.shortenTo)} (target_seconds) thì vừa`;
+  return `${against}, vượt ngân sách; ${way}. Hỏi người dùng trước khi đổi.`;
+}
+
 export async function seriesPricesText(seriesId: string, amountUsd?: number): Promise<string> {
   const series = await seriesOf(seriesId);
   const table = await budgetPrices(seriesId);
@@ -438,7 +437,7 @@ export async function seriesPricesText(seriesId: string, amountUsd?: number): Pr
   const head = budget
     ? `${series.name}: ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây.`
     : `${series.name}: chưa đặt ngân sách. Độ dài series ${targetSec} giây.`;
-  const inEffect = `Mô hình đang dùng: ${modelsInEffectText(table, saved)}. Đổi bằng set_models.`;
+  const inEffect = `Mô hình đang dùng: ${modelsInEffectText(table, saved)}. Đổi bằng set_models.\n${pricePerVideoText(table, series.models, budget?.usd, targetSec)}`;
   const lengths = `Giá một video theo độ dài, với mô hình đang dùng (Tự động chọn lại theo từng độ dài): ${lengthPrices(table, series.models, budget?.usd)}`;
   const kinds = kindsOf(table)
     .map((kind) => kindPricesText(table, series.models, kind, budget?.usd, targetSec))
