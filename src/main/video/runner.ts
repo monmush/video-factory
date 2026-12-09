@@ -2397,7 +2397,9 @@ function actionsUnderCeiling(job: VideoJob, key: string): JobAction[] {
     job.status === "running" &&
     sentRequests(job).length === 0;
   if (stuck) {
-    void update(key, (j) => heldAtCeiling(j, nowIso())).then((saved) =>
+    void update(key, (j) =>
+      j.status === "running" && !j.atCeiling ? heldAtCeiling(j, nowIso()) : j,
+    ).then((saved) =>
       console.log(
         `[video] ${key}: at its ceiling $${saved?.ceilingUsd?.toFixed(2)}, needs $${saved?.atCeiling?.neededUsd.toFixed(2)} more`,
       ),
