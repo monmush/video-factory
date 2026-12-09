@@ -205,6 +205,16 @@ Measured on the series of the tries above with Gemini Omni Flash (data of 9 Dece
 The series' Omni videos had no moving shots, so the learned moving part is $0.
 - While "Rút gọn" runs, the scripts show as being written and leave the toolbar count and total until they come back.
 
+## Clicked in the built app (9 December, late)
+
+Fixture providers, the operator's own Claude, a clone of the 13:22 data, budget $1.50 at 20 s. Each action below updated the meter number, the count badge and the open popover without a reload; acting in the Video popover updated the Dàn dựng popover and the cards (both read the same board and jobs).
+
+- Mouse opens the popover with focus on the meter; Enter on the meter puts focus on the first action.
+- Kịch bản: "Rút gọn" took a 63 s copy from 16 to 8 lines, within the budget.
+- Dàn dựng: "Giữ nguyên" removed the row; "Đưa về ngân sách" on a 29 s script shortened it to 20 s and restaged it within the budget; "Đưa cả 2 về ngân sách" brought one in ($1.46) and left one at "Vẫn vượt, $1.54".
+- Video: a running video whose ceiling was lowered while the app was stopped waited at it after relaunch ("Cần thêm $2.58"). "Dừng" cleared the wait; starting it alone held it again; "Tiếp tục" raised the ceiling to $2.93 and it finished.
+- "Hoàn tác" in the folded assistant log answered "Đã hoàn tác."
+
 ## Not done
 
 - On the home form the panel's length list starts from the series' default length; a length stated in the description is only known after drafting, so it is kept only when the operator did not pick one.
