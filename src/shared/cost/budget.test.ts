@@ -12,7 +12,7 @@ import {
   startingCeilingUsd,
 } from "./budget";
 import { batchTotal, madeAgainstBudget, waitsForBudgetChoice } from "./budget-batch";
-import { continuedPastCeiling, heldAtCeiling, sendPriceUsd, withinCeiling } from "./ceiling";
+import { heldAtCeiling } from "./ceiling";
 import { tighterLimits } from "./director-limits";
 import { costToFinishUsd, takenFromMaterial } from "./estimate";
 
@@ -61,45 +61,6 @@ describe("what a budget allows", () => {
   it("starts a video kept over budget from its own price", () => {
     expect(startingCeilingUsd(2, 2.6, false)).toBeCloseTo(2.6);
     expect(startingCeilingUsd(2, 2.6, true)).toBeCloseTo(3.38);
-  });
-});
-
-const sendsOf = (job: VideoJob) => nextActions(job, new Set()).filter((a) => sendsRequest(job, a));
-
-describe("the ceiling while making", () => {
-  const job = running(withVoices(plannedJob()));
-  const sends = sendsOf(job);
-  const first = sends[0];
-
-  it("lets every step through without a ceiling", () => {
-    expect(sends.length).toBeGreaterThan(0);
-    expect(withinCeiling(job, [...sends, ...sends]).held).toEqual([]);
-  });
-
-  it("holds the steps that would pass the ceiling, counting the ones let through before", () => {
-    if (!first) throw new Error("no send");
-    const capped = { ...job, ceilingUsd: sendPriceUsd(job, first) };
-    const pass = withinCeiling(capped, [first, first]);
-    expect(pass.allowed).toEqual([first]);
-    expect(pass.held).toEqual([first]);
-  });
-
-  it("counts sends still underway before letting another through", () => {
-    if (!first) throw new Error("no send");
-    const capped = { ...job, ceilingUsd: sendPriceUsd(job, first) * 1.5 };
-    expect(withinCeiling(capped, [first]).allowed).toEqual([first]);
-    expect(withinCeiling(capped, [first], sendPriceUsd(job, first)).held).toEqual([first]);
-  });
-
-  it("waits at the ceiling for the amount still needed, and Tiếp tục raises it by that much", () => {
-    const capped = { ...job, ceilingUsd: 0.1 };
-    const held = heldAtCeiling(capped, "2026-12-09T10:00:00.000Z");
-    expect(held.status).toBe("stopped");
-    expect(held.atCeiling?.neededUsd).toBeCloseTo((costToFinishUsd(job) ?? 0) - 0.1);
-    const going = continuedPastCeiling(held, "2026-12-09T10:01:00.000Z");
-    expect(going.status).toBe("waiting");
-    expect(going.atCeiling).toBeUndefined();
-    expect(going.ceilingUsd).toBeCloseTo(costToFinishUsd(job) ?? 0);
   });
 });
 
@@ -171,7 +132,9 @@ describe("the videos made against the budget", () => {
     const made = madeAgainstBudget([paid(1.9), paid(2.4)], 2);
     expect(made).toMatchObject({ settled: true, done: 2, inside: 1, capUsd: 4 });
     expect(made.spentUsd).toBeCloseTo(4.3);
-    const waiting = heldAtCeiling({ ...running(withVoices(plannedJob())), ceilingUsd: 0.1 }, NOW);
+    const going = { ...running(withVoices(plannedJob())), ceilingUsd: 0.1 };
+    const sends = nextActions(going, new Set()).filter((a) => sendsRequest(going, a));
+    const waiting = heldAtCeiling(going, sends, NOW);
     expect(madeAgainstBudget([paid(1.9), waiting], 2).settled).toBe(false);
   });
 

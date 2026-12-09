@@ -91,7 +91,7 @@ describe("open requests", () => {
 describe("reconcile on start", () => {
   it("attaches a still's request sent with its mark, so it is polled, not sent again", () => {
     const id = frameId(job());
-    const marked = withSending(job(), { frame: id }, "m1");
+    const marked = withSending(job(), { frame: id }, "m1", 0);
     const { job: next, attached } = reconcileJob(marked, [
       rec({ purpose: "video-frame", frame: id, attempt: "m1" }),
     ]);
@@ -103,7 +103,7 @@ describe("reconcile on start", () => {
   });
 
   it("attaches a shot with the endpoint it went to, so it is polled there", () => {
-    const marked = withSending(job(), { shot: 1 }, "m2");
+    const marked = withSending(job(), { shot: 1 }, "m2", 0);
     const { job: next } = reconcileJob(marked, [
       rec({
         purpose: "video-shot",
@@ -125,7 +125,7 @@ describe("reconcile on start", () => {
     base.shots = base.shots.map((s) => ({ ...s, route: "lipsync" as never }));
     base.frames = base.frames.map((f) => ({ ...f, keyframe: "k" }));
     const id = frameId(base);
-    const marked = withSending(withSending(base, { shot: 0 }, "a"), { frame: id }, "b");
+    const marked = withSending(withSending(base, { shot: 0 }, "a", 0), { frame: id }, "b", 0);
     const { job: next } = reconcileJob(marked, [
       rec({ purpose: "video-shot", shot: 0, attempt: "a", endpoint: "fal-ai/avatar" }),
       rec({ purpose: "video-frame", frame: id, attempt: "b", endpoint: undefined }),
@@ -136,7 +136,7 @@ describe("reconcile on start", () => {
   });
 
   it("takes the latest of several fitting records", () => {
-    const marked = withSending(job(), { shot: 0 }, "m");
+    const marked = withSending(job(), { shot: 0 }, "m", 0);
     const fit = { purpose: "video-shot", shot: 0, attempt: "m", model: "k" };
     const { job: next } = reconcileJob(marked, [
       rec({ ...fit, requestId: "old", at: "2026-11-19T07:01:00.000Z" }),
@@ -146,7 +146,7 @@ describe("reconcile on start", () => {
   });
 
   it("never attaches a record of another attempt, step, script or session", () => {
-    const marked = withSending(job(), { shot: 0 }, "m");
+    const marked = withSending(job(), { shot: 0 }, "m", 0);
     const fit = { purpose: "video-shot", shot: 0, attempt: "m", model: "k" };
     const { job: next, attached } = reconcileJob(marked, [
       rec({ ...fit, attempt: "other" }),
@@ -165,7 +165,7 @@ describe("reconcile on start", () => {
   it("never attaches old records without a mark, nor a request already in the job", () => {
     const j = job();
     expect(reconcileJob(j, [rec({ purpose: "video-shot", shot: 0, model: "k" })]).job).toBe(j);
-    const marked = withSending(j, { shot: 0 }, "m");
+    const marked = withSending(j, { shot: 0 }, "m", 0);
     marked.shots[1] = {
       ...(marked.shots[1] as VideoJob["shots"][number]),
       state: "rendering",
@@ -178,7 +178,7 @@ describe("reconcile on start", () => {
   });
 
   it("never attaches to a step that no longer waits to be sent", () => {
-    const marked = withSending(job(), { shot: 0 }, "m");
+    const marked = withSending(job(), { shot: 0 }, "m", 0);
     marked.shots[0] = {
       ...(marked.shots[0] as VideoJob["shots"][number]),
       state: "done",
@@ -192,7 +192,7 @@ describe("reconcile on start", () => {
   });
 
   it("collects a stopped job's shot that was being sent", () => {
-    const marked = withSending(job(), { shot: 0 }, "m");
+    const marked = withSending(job(), { shot: 0 }, "m", 0);
     marked.status = "stopped";
     marked.shots[0] = { ...(marked.shots[0] as VideoJob["shots"][number]), state: "stopped" };
     const { job: next } = reconcileJob(marked, [
@@ -202,7 +202,7 @@ describe("reconcile on start", () => {
   });
 
   it("drops the mark whenever the input may change: a failed attempt or a fix", () => {
-    const marked = withSending(job(), { shot: 0 }, "m");
+    const marked = withSending(job(), { shot: 0 }, "m", 0);
     const shot = marked.shots[0] as VideoJob["shots"][number];
     expect(shotFailed(shot, "x").sending).toBeUndefined();
     expect(clearShot(shot).sending).toBeUndefined();
@@ -211,7 +211,7 @@ describe("reconcile on start", () => {
 
 describe("a mark whose submit may have reached fal", () => {
   it("is kept while the app finds out, so the step is not sent again", () => {
-    const marked = withSending(job(), { shot: 0 }, "m");
+    const marked = withSending(job(), { shot: 0 }, "m", 0);
     const { job: next } = reconcileJob(marked, [], new Set(["m"]));
     expect(next.shots[0]?.sending).toBe("m");
   });
@@ -226,18 +226,20 @@ describe("a mark whose submit may have reached fal", () => {
     const withSwap = { ...job(), segments: [segment({ swap })] };
     const marked = withSending(
       withSending(
-        withSending(withSwap, { shot: 0 }, "m-shot"),
+        withSending(withSwap, { shot: 0 }, "m-shot", 0),
         { frame: frameId(withSwap) },
         "m-frame",
+        0,
       ),
       { swap: "g1" },
       "m-swap",
+      0,
     );
     expect(sendingMarks(marked).sort()).toEqual(["m-frame", "m-shot", "m-swap"]);
   });
 
   it("is dropped when nothing was left uncertain", () => {
-    const marked = withSending(job(), { shot: 0 }, "m");
+    const marked = withSending(job(), { shot: 0 }, "m", 0);
     const { job: next } = reconcileJob(marked, [], new Set(["other"]));
     expect(next.shots[0]?.sending).toBeUndefined();
   });
@@ -292,7 +294,7 @@ describe("attaching a found request", () => {
   });
 
   it("never attaches to a step that carries another mark", () => {
-    const marked = withSending(job(), { shot: 0 }, "newer");
+    const marked = withSending(job(), { shot: 0 }, "newer", 0);
     const next = attachRecord(
       marked,
       { shot: 0 },

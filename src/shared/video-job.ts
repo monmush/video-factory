@@ -219,6 +219,7 @@ export interface JobFrame {
   lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
+  paidNeeded?: true;
   cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
@@ -311,6 +312,7 @@ export interface VideoJob {
   ceilingUsd?: number;
   keptOverBudget?: true;
   atCeiling?: AtCeiling;
+  reservedUsd?: Record<string, number>;
   budgetLimits?: DirectorLimits;
   fitToBudget?: true;
 }
@@ -955,6 +957,7 @@ export function stopJob(job: VideoJob, now: string): VideoJob {
 
 export function resumeJob(job: VideoJob, now: string): VideoJob {
   if (job.status === "running" || job.status === "waiting" || job.status === "done") return job;
+  if (job.atCeiling) return job;
   const continuingFromPauseApprovesExpensiveStep = job.status === "review";
   return {
     ...job,

@@ -186,7 +186,7 @@ describe("a clip whose voice is replaced", () => {
 });
 
 describe("a restart between the clip and its replacement", () => {
-  const marked = () => withSending(clipHeard(clipSent(onLite())), { swap: FIRST }, "mark-7");
+  const marked = () => withSending(clipHeard(clipSent(onLite())), { swap: FIRST }, "mark-7", 0);
 
   it("attaches a replacement sent just before by its mark, and polls it", () => {
     const { job } = reconcileJob(marked(), [

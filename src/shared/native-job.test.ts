@@ -255,7 +255,7 @@ describe("a segment's clip", () => {
 
   it("sent before a restart is attached by its mark, never sent again", () => {
     const job = running(withStills(plannedJob()));
-    const marked = withSending(job, { segment: "line-3-1" }, "mark-1");
+    const marked = withSending(job, { segment: "line-3-1" }, "mark-1", 0);
     const { job: back, attached } = reconcileJob(marked, [
       {
         at: NOW,
@@ -416,7 +416,7 @@ describe("each character's voice sample", () => {
 
   it("sent before a restart is attached by its mark, never sent again", () => {
     const job = running(withVoices(plannedJob(), false));
-    const marked = withSending(job, { voice: "b" }, "mark-2");
+    const marked = withSending(job, { voice: "b" }, "mark-2", 0);
     const { job: back } = reconcileJob(marked, [
       {
         at: NOW,

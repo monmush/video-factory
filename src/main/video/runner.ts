@@ -31,10 +31,16 @@ import { overBudgetRefusal, waitsForBudgetChoice } from "../../shared/cost/budge
 import {
   continuedPastCeiling,
   heldAtCeiling,
+  mayStartSend,
   raisedForWorkByHand,
   redoFitsCeiling,
+  refusedAtCeiling,
+  type SendUnderway,
   sendPriceUsd,
+  stepOfSend,
+  stepPriceUsd,
   stoppedAtCeiling,
+  stuckAtCeiling,
   withinCeiling,
 } from "../../shared/cost/ceiling";
 import {
@@ -112,7 +118,6 @@ import {
   paidWork,
   type SentRequest,
   sentRequestOf,
-  sentRequests,
   stepKey,
   stepsOut,
   videosBeingMade,
@@ -159,6 +164,7 @@ import {
   reconcileJob,
   sendingMarks,
   sendingOf,
+  withoutSending,
   withSending,
 } from "../../shared/request-reconcile";
 import {
@@ -1120,6 +1126,7 @@ async function boardNow(sessionId: string) {
 
 const STAGING_BEHIND = "Dàn dựng chưa theo thay đổi mới";
 const NOT_STAGED = "Chưa dàn dựng";
+const WAITS_AT_CEILING = "Video đang chờ ở trần ngân sách: chọn Tiếp tục hoặc Dừng";
 
 function assertStagedToMake(
   job: VideoJob | undefined,
@@ -1147,6 +1154,7 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
   const script = find(scriptId);
   assertStagedToMake(current, script, placeId);
   assertWithinBudget(current, series);
+  if (current?.atCeiling) throw new Error(WAITS_AT_CEILING);
   if (current?.status !== "running" && current?.status !== "waiting") await assertRoomFor(1);
   const available = current ? await availabilityIn(current.seriesId) : (j: VideoJob) => j;
   const all = await assets();
@@ -1167,9 +1175,7 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
       }
       if (budgetChoiceWaits(job, series)) return job;
       return resumeJob(
-        stoppedAtCeiling(
-          spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
-        ),
+        spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso()),
         nowIso(),
       );
     });
@@ -1794,7 +1800,11 @@ export async function runAll(sessionId: string, only?: readonly string[]): Promi
   const toMake = (scriptId: string, job: VideoJob | undefined, placeNow: string | null) => {
     const script = find(scriptId);
     return Boolean(
-      job && script && makeableNow(job, script, placeNow, all) && !budgetChoiceWaits(job, series),
+      job &&
+        script &&
+        !job.atCeiling &&
+        makeableNow(job, script, placeNow, all) &&
+        !budgetChoiceWaits(job, series),
     );
   };
   const committed = committedIds(session, board.scripts).filter(
@@ -2378,11 +2388,15 @@ function requestsAtOnce(): number {
 
 const sendsUnderway = new Set<string>();
 
-const underwayPrices = new Map<string, number>();
+const underwayPrices = new Map<string, SendUnderway>();
 
-async function underway<T>(busyKey: string, priceUsd: number, work: () => Promise<T>): Promise<T> {
+async function underway<T>(
+  busyKey: string,
+  send: SendUnderway,
+  work: () => Promise<T>,
+): Promise<T> {
   sendsUnderway.add(busyKey);
-  underwayPrices.set(busyKey, priceUsd);
+  underwayPrices.set(busyKey, send);
   try {
     return await work();
   } finally {
@@ -2391,12 +2405,18 @@ async function underway<T>(busyKey: string, priceUsd: number, work: () => Promis
   }
 }
 
-function underwayUsdOf(key: string): number {
-  let usd = 0;
-  for (const [busyKey, price] of underwayPrices) {
-    if (busyKey.startsWith(`${key}|`)) usd += price;
-  }
-  return usd;
+function underwayOf(key: string): SendUnderway[] {
+  return [...underwayPrices]
+    .filter(([busyKey]) => busyKey.startsWith(`${key}|`))
+    .map(([, send]) => send);
+}
+
+function underwayBesides(key: string, step: JobStep): SendUnderway[] {
+  const mine = stepKey(step);
+  return underwayOf(key).filter(({ action }) => {
+    const other = stepOfSend(action);
+    return !other || stepKey(other) !== mine;
+  });
 }
 
 function placesTaken(all: readonly VideoJob[]): Set<string> {
@@ -2437,7 +2457,7 @@ function pump() {
     if (isAssembly(action) && assemblyRunning()) continue;
     if (isPoll(action)) lastPoll.set(busyKey, now);
     const work = () => perform(key, action);
-    const send = () => underway(busyKey, sendPriceUsd(job, action), work);
+    const send = () => underway(busyKey, { action, priceUsd: sendPriceUsd(job, action) }, work);
     void occupy(busyKey, sendsRequest(job, action) ? send : work).catch((error) =>
       console.error("[video]", action.kind, error),
     );
@@ -2451,25 +2471,24 @@ function pump() {
   }
 }
 
+const passUnderCeiling = (job: VideoJob, key: string) =>
+  withinCeiling(job, nextActions(job, busyFor(key)), underwayOf(key));
+
 function actionsUnderCeiling(job: VideoJob, key: string): JobAction[] {
-  const busyNow = busyFor(key);
-  const { allowed, held } = withinCeiling(job, nextActions(job, busyNow), underwayUsdOf(key));
-  const stuck =
-    held.length > 0 &&
-    allowed.length === 0 &&
-    busyNow.size === 0 &&
-    job.status === "running" &&
-    sentRequests(job).length === 0;
-  if (stuck) {
-    void update(key, (j) =>
-      j.status === "running" && !j.atCeiling ? heldAtCeiling(j, nowIso()) : j,
-    ).then((saved) =>
+  const pass = passUnderCeiling(job, key);
+  if (stuckAtCeiling(job, pass, busyFor(key))) {
+    void update(key, (j) => {
+      const current = passUnderCeiling(j, key);
+      return stuckAtCeiling(j, current, busyFor(key))
+        ? heldAtCeiling(j, current.held, nowIso())
+        : j;
+    }).then((saved) =>
       console.log(
         `[video] ${key}: at its ceiling $${saved?.ceilingUsd?.toFixed(2)}, needs $${saved?.atCeiling?.neededUsd.toFixed(2)} more`,
       ),
     );
   }
-  return allowed;
+  return pass.allowed;
 }
 
 function occupy<T>(busyKey: string, work: () => Promise<T>): Promise<T> {
@@ -2719,13 +2738,25 @@ async function stillUncertain(key: string, step: JobStep, mark: string): Promise
 async function heldByAnEarlierSend(key: string, step: JobStep): Promise<boolean> {
   const current = jobs.get(key);
   const mark = current && sendingOf(current, step);
-  return Boolean(mark) && (await stillUncertain(key, step, mark as string));
+  if (!mark) return false;
+  if (await stillUncertain(key, step, mark)) return true;
+  await update(key, (j) => (sendingOf(j, step) === mark ? withoutSending(j, step) : j));
+  return true;
 }
 
 async function markSending(key: string, step: JobStep): Promise<VideoJob | null> {
   if (await heldByAnEarlierSend(key, step)) return null;
   const picked = await seriesModelsOf(key);
-  return update(key, (j) => withSending(keepModels(j, picked), step, randomUUID()));
+  let refused = false;
+  const marked = await update(key, (j) => {
+    const kept = keepModels(j, picked);
+    if (!mayStartSend(kept, step, underwayBesides(key, step))) {
+      refused = true;
+      return refusedAtCeiling(j, step);
+    }
+    return withSending(kept, step, randomUUID(), stepPriceUsd(kept, step));
+  });
+  return refused ? null : marked;
 }
 
 async function uncertainSubmission(key: string, step: JobStep, error: unknown): Promise<boolean> {

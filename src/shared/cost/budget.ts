@@ -136,5 +136,7 @@ export const startingCeilingUsd = (budgetUsd: number, exactUsd: number, keptOver
 
 export const overBudget = (priceUsd: number, budgetUsd: number) => !fitsBudget(priceUsd, budgetUsd);
 
+const FLOATING_POINT_ERROR_USD = 1e-9;
+
 export const mayPayUnderCeiling = (committedUsd: number, stepUsd: number, ceilingUsd: number) =>
-  committedUsd + stepUsd <= ceilingUsd + CENT_ROUNDING_USD;
+  committedUsd + stepUsd <= ceilingUsd + FLOATING_POINT_ERROR_USD;

@@ -81,7 +81,9 @@ export function MakeAll({ sessionId, batch }: { sessionId: string; batch: Batch 
   const ordered = orderOpen(session.order) ? unsettledIds(session.order) : [];
   const stalled = batch.stalled.filter((s) => !ordered.includes(s.id));
   const staged = stalled.filter(isStaged);
-  const waits = (s: Script) => waitsForBudgetChoice(batch.jobOf(s.id), batch.make.budgetUsd);
+  const waits = (s: Script) =>
+    waitsForBudgetChoice(batch.jobOf(s.id), batch.make.budgetUsd) ||
+    Boolean(batch.jobOf(s.id)?.atCeiling);
   const ready = staged.filter((s) => !waits(s));
   const leftOver = staged.length - ready.length;
   if (stalled.length <= 1 || ready.length === 0) return null;
