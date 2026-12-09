@@ -63,15 +63,18 @@ The operator sets how much one video may cost. The app picks the model and the l
 
   Changing the budget later does not move the ceiling of a video already started. A video started before its series had a budget has no ceiling.
 - **The runner holds what would pass it.** Each paid step's price is added to what is spent, in flight, and still being sent (`withinCeiling`; without the last, a fixture run sent all speaking clips at once and passed the ceiling). A step that would pass the ceiling is held; the other steps go on.
-  - When only held steps are left, and nothing is busy or in flight, the video stops with `atCeiling = { neededUsd, at }` (`heldAtCeiling`).
-  - `neededUsd` is what is spent and in flight plus the cost to finish, minus the ceiling.
+  - The comparison has no rounding room: $1.299 spent and a $0.004 step pass a $1.30 ceiling only if they fit exactly (`mayPayUnderCeiling` allows floating-point error only).
+  - When only held steps are left, and nothing is busy or in flight, the video stops with `atCeiling = { neededUsd, at }` (`stuckAtCeiling`, `heldAtCeiling`).
+  - `neededUsd` is the larger of what is spent and in flight plus the cost to finish, minus the ceiling, and what the cheapest held step needs, rounded up to the cent. It is never 0.
+- **A send whose answer was lost keeps its money.** When the app sends a paid step, it saves the step's price with its attempt mark (`job.reservedUsd`, `withSending`). Until the app learns whether the provider got it, that price counts as spent (`committedUsd`), also after a restart. The step is let through to ask the provider even when no room is left. When the answer is "not sent", the mark and its price are dropped (`withoutSending`) and the step is priced again.
+- **A step that may be free goes first.** A picture that may be reused (from Tư liệu, another video or the character's look) and a moving clip replayed from Tư liệu are priced at 0 until the paid send is needed. At that point the runner checks the ceiling again, with the other sends underway (`mayStartSend`, in `markSending`). If it does not fit, nothing is sent; the picture is marked `paidNeeded` and the step is held at its full price from then on.
   - Other videos keep going.
-- **Automatic redos at the ceiling.** When there is no room for a redo, a clip set aside by a check (or by the lettering check) is kept instead of made again.
+- **Automatic redos at the ceiling.** The lettering check and the longer attempt for a cut-off speaking clip decide in the same update that discards the clip whether the replacement, at its real length, fits with the sends underway (`redoFits`, `heardWithinCeiling`). When it does not, the clip is kept.
 - **Fixes by hand are not blocked.** A fix, or a retry of one scene, raises the ceiling by its own price (`raisedForWorkByHand`).
-- **Tiếp tục** (`continueAtCeiling`) raises the ceiling by `neededUsd` and resumes the video. The price shown on the button must still be the price; otherwise it is refused with `Giá đã đổi, xem giá mới rồi giữ lại`. **Dừng** (`stopAtCeiling`) clears the wait; the video stays stopped.
+- **Tiếp tục** (`continueAtCeiling`) raises the ceiling by `neededUsd` and resumes the video. The price shown on the button must still be the price, checked again inside the job update; otherwise it is refused with `Giá đã đổi, xem giá mới rồi giữ lại` (and an outside agent's daily allowance is given back). **Dừng** (`stopAtCeiling`) clears the wait; the video stays stopped. Only Tiếp tục resumes it: `resumeJob` leaves a waiting video as it is, "Giữ để tạo hết" and `runAll` leave it out, and `start` refuses it. A fix by hand clears the wait.
 - **The status** of a video waiting at its ceiling is `stopped` with `atCeiling` set. `review` was not used, because it means the test-video pause in many places. Its plain "Giữ để tạo tiếp" is hidden while it waits.
 - **Activity log:**
-  - `video-over-budget` is recorded after dàn dựng when the exact price is over the budget, and for every staged video over it when the budget is set or Tự động's model changes;
+  - `video-over-budget` is recorded after dàn dựng when the exact price is over the budget, and for every staged video over it when the budget is set or Tự động's model changes, once per video for each budget amount (`overBudgetNotedUsd`);
   - `video-kept-over-budget` when the operator chooses Giữ nguyên;
   - `video-ceiling` (`waiting`, `continued`, `stopped`) records the amount needed, the ceiling and what was spent.
 
@@ -114,7 +117,7 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 
   The models chip shows the model Tự động follows.
 - **Kịch bản**, in the toolbar:
-  - "N kịch bản vượt ngân sách" with "Rút gọn". It rewrites them on the operator's own Claude to fit the series length, keeping the main idea and the closing line.
+  - "N kịch bản vượt ngân sách" with "Rút gọn". It rewrites them on the operator's own Claude to fit the series length, keeping the main idea and the closing line. With paid text chosen in Settings, it and "Đưa về ngân sách" refuse with `Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản`; they never pay for text. Scripts it could not shorten are named in the answer.
   - "Khoảng $X trên $Y" with a thin bar.
 
   Script cards show no price and no warning.
@@ -132,18 +135,19 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 - **`read_prices`** (free, chat and outside) gives:
   - the budget and the ceiling;
   - each script's price, marked as the exact price after dàn dựng or an estimate from its length;
-  - for each script, whether it is over budget or kept, whether it waits for a choice (and whether it was already brought toward the budget), what was spent, its ceiling, and whether it waits at the ceiling;
-  - the batch total against count × budget;
+  - for each script, whether it is over budget or kept, whether it waits for a choice (and whether it was already brought toward the budget), for a started video, what was spent, what is underway and what is still to make, its ceiling, and whether it waits at the ceiling;
+  - the batch total (spent, underway and still to make for started videos, the price for the others) against count × budget;
   - the price of one video for every model at each length.
 
   With `amount`, it also gives the longest length each model reaches for that amount.
-- **`set_budget`** (free, chat and outside): `usd` (null clears the budget) and an optional `seconds`. It answers with Tự động's model, the price per video and the ceiling.
+- **`set_budget`** (free, chat and outside): `usd` (null clears the budget) and an optional `seconds`. A length no model can make for that amount is refused with the longest one that fits. It waits for a series direction still being drafted. `update_series_direction` saves a new length through the same path as the app, so Tự động picks its model again. It answers with Tự động's model, the price per video and the ceiling.
 - **`fit_to_budget`** (own AI, chat and outside): "Đưa về ngân sách" for the numbers given. It answers what was shortened, what could not be, and what is being staged again; the new price is read with `read_prices`.
 - **`keep_over_budget`** (free, chat and outside): "Giữ nguyên" for one video, only when the operator says so.
 - **Starting an over-budget video that was not kept is refused** in `make_videos` (and left out of an order) with the price, the budget and these two tools. `list_videos` says the same.
 - **`continue_video`** (paid, outside): the card's Tiếp tục. It is quoted at `neededUsd` and started only with the quote, within the daily limit.
   - `list_videos` names a video waiting at its ceiling and the amount it needs.
   - `make_videos` refuses it and points to `continue_video`.
+  - `stop_video` on it (or without a number) is the card's Dừng.
 - **The ceiling applies to outside agents too.** It belongs to the video, not to whoever started it. `make_videos` says so.
 - **Chat rules and the server instructions** say to read prices first, offer 2–3 priced choices with `offer_choices`, and use `set_budget` when one is picked. The assistant never says it cannot see the price.
 
