@@ -99,6 +99,7 @@ export async function setBudget(
   await video.followModels(seriesId);
   const saved = savedAnswer(series, table);
   recordBudget(series, saved);
+  await video.noteOverBudgetInSeries(seriesId);
   return saved;
 }
 
@@ -113,6 +114,7 @@ export async function repickBudgetModel(seriesId: string): Promise<void> {
   );
   await video.followModels(seriesId);
   recordBudget(series, savedAnswer(series, table));
+  await video.noteOverBudgetInSeries(seriesId);
 }
 
 export async function budgetOf(seriesId: string): Promise<BudgetSaved> {

@@ -26,7 +26,7 @@ import {
 import { BOOKEND_SLOTS, type BookendSlot } from "../../shared/bookends";
 import { rejectClip, rejectSegmentClip, swapHeard } from "../../shared/clip-check";
 import { copyCarries } from "../../shared/copy-job";
-import { overBudget, seriesPickedModels, startingCeilingUsd } from "../../shared/cost/budget";
+import { seriesPickedModels, startingCeilingUsd } from "../../shared/cost/budget";
 import { overBudgetRefusal, waitsForBudgetChoice } from "../../shared/cost/budget-batch";
 import {
   continuedPastCeiling,
@@ -1499,6 +1499,13 @@ export async function fitBudget(
   return toFit;
 }
 
+export async function noteOverBudgetInSeries(seriesId: string): Promise<void> {
+  await ensureLoaded();
+  for (const job of [...jobs.values()]) {
+    if (job.seriesId === seriesId) await noteOverBudget(jobKey(job));
+  }
+}
+
 export async function untouchedStaged(sessionId: string, scriptIds: readonly string[]) {
   await ensureLoaded();
   return scriptIds.filter((scriptId) => {
@@ -1544,10 +1551,9 @@ export async function stopAtCeiling(sessionId: string, scriptId: string): Promis
 
 async function noteOverBudget(key: string) {
   const job = jobs.get(key);
-  if (!stagedToMake(job)) return;
-  const budget = await seriesBudgetOf(job.sessionId);
+  const budget = job ? await seriesBudgetOf(job.sessionId) : null;
+  if (!job || !budget || !waitsForBudgetChoice(job, budget.usd)) return;
   const usd = costToFinishUsd(job) ?? 0;
-  if (!budget || !overBudget(usd, budget.usd)) return;
   record({
     name: "video-over-budget",
     sessionId: job.sessionId,
