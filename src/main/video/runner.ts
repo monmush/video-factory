@@ -764,6 +764,9 @@ export async function startRunner(): Promise<void> {
     );
   });
   await ensureLoaded();
+  for (const seriesId of new Set([...jobs.values()].map((job) => job.seriesId))) {
+    await noStopOnceLookKept(seriesId);
+  }
   void followVoices().catch((error) => console.error("[video] could not follow voices", error));
   void scriptsFollowTheirVideos();
   const resumed = [...jobs.values()].filter(resumesOnStart);
@@ -2034,8 +2037,23 @@ async function keepLook(job: VideoJob): Promise<void> {
   try {
     const inputs = await frameInputs(job);
     await saveLook(job, jobDir(job), await assets(), inputs?.place);
+    await noStopOnceLookKept(job.seriesId);
   } catch (error) {
     console.error("[video] could not save the series look", error);
+  }
+}
+
+const stopsUnstarted = (job: VideoJob) => Boolean(job.pause) && unstarted(job);
+
+async function noStopOnceLookKept(seriesId: string): Promise<void> {
+  if (!(await readLook(seriesId))) return;
+  for (const job of [...jobs.values()]) {
+    if (job.seriesId !== seriesId || !stopsUnstarted(job)) continue;
+    await update(jobKey(job), (j) => {
+      if (!stopsUnstarted(j)) return j;
+      const { pause: _, ...rest } = j;
+      return rest;
+    });
   }
 }
 
