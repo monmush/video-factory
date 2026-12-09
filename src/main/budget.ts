@@ -157,18 +157,28 @@ const longestFor = (usd: number, model: BudgetModelId, table: PerSecByModel) => 
   return sec >= SHORTEST_BUDGET_SEC ? `dài nhất ${sec} giây` : "không đủ";
 };
 
+const startedJob = (job: VideoJob | undefined): job is VideoJob =>
+  Boolean(job && job.status !== "idle");
+
 function lineText(number: number, line: BatchLine, job: VideoJob | undefined): string {
+  if (startedJob(job)) {
+    const tags = [
+      job.ceilingUsd !== undefined ? `trần ${formatCost(job.ceilingUsd)}` : null,
+      job.atCeiling ? `đang chờ ở trần, cần thêm ${formatCost(job.atCeiling.neededUsd)}` : null,
+    ].filter(Boolean);
+    return `#${number}: đã chi ${formatCost(spentUsd(job))}${tags.length ? ` (${tags.join("; ")})` : ""}`;
+  }
   const price = `${line.exact ? "" : "khoảng "}${formatCost(line.usd)}`;
   const tags = [
     line.exact ? "giá sau dàn dựng" : "ước tính theo độ dài",
     line.over && !line.kept ? "vượt ngân sách" : null,
     line.kept ? "giữ nguyên dù vượt" : null,
-    job && job.status !== "idle" ? `đã chi ${formatCost(spentUsd(job))}` : null,
-    job?.ceilingUsd !== undefined ? `trần ${formatCost(job.ceilingUsd)}` : null,
-    job?.atCeiling ? `đang chờ ở trần, cần thêm ${formatCost(job.atCeiling.neededUsd)}` : null,
   ].filter(Boolean);
   return `#${number}: ${price} (${tags.join("; ")})`;
 }
+
+const lineUsd = (line: BatchLine, job: VideoJob | undefined) =>
+  startedJob(job) ? spentUsd(job) : line.usd;
 
 export async function pricesText(sessionId: string, amountUsd?: number): Promise<string> {
   const { series, jobs, lines } = await priceLines(sessionId);
@@ -177,12 +187,12 @@ export async function pricesText(sessionId: string, amountUsd?: number): Promise
   const ordered = await board.orderedScripts(sessionId);
   const numberOf = (id: string) => ordered.findIndex((s) => s.id === id) + 1;
   const budget = series.budget;
-  const total = lines.reduce((n, l) => n + l.usd, 0);
+  const total = lines.reduce((n, l) => n + lineUsd(l, jobs.get(l.scriptId)), 0);
   const head = budget
     ? `Ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây, Tự động đang dùng ${modelName("speech", seriesPickedModels(series)?.speech ?? budget.model)}.`
     : `Series chưa đặt ngân sách. Độ dài series ${targetSec} giây.`;
   const batch = lines.length
-    ? `${lines.map((l) => lineText(numberOf(l.scriptId), l, jobs.get(l.scriptId))).join("\n")}\nTổng ${lines.length} video: ${formatCost(total)}${
+    ? `${lines.map((l) => lineText(numberOf(l.scriptId), l, jobs.get(l.scriptId))).join("\n")}\nTổng ${lines.length} video, kể cả phần đã chi: ${formatCost(total)}${
         budget ? ` trên ${formatCost(lines.length * budget.usd)}` : ""
       }.`
     : "Chưa có kịch bản nào để tính giá.";

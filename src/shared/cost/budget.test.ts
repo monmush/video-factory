@@ -82,6 +82,13 @@ describe("the ceiling while making", () => {
     expect(pass.held).toEqual([first]);
   });
 
+  it("counts sends still underway before letting another through", () => {
+    if (!first) throw new Error("no send");
+    const capped = { ...job, ceilingUsd: sendPriceUsd(job, first) * 1.5 };
+    expect(withinCeiling(capped, [first]).allowed).toEqual([first]);
+    expect(withinCeiling(capped, [first], sendPriceUsd(job, first)).held).toEqual([first]);
+  });
+
   it("waits at the ceiling for the amount still needed, and Tiếp tục raises it by that much", () => {
     const capped = { ...job, ceilingUsd: 0.1 };
     const held = heldAtCeiling(capped, "2026-12-09T10:00:00.000Z");

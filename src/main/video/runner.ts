@@ -32,6 +32,7 @@ import {
   heldAtCeiling,
   raisedForWorkByHand,
   redoFitsCeiling,
+  sendPriceUsd,
   stoppedAtCeiling,
   withinCeiling,
 } from "../../shared/cost/ceiling";
@@ -2327,13 +2328,25 @@ function requestsAtOnce(): number {
 
 const sendsUnderway = new Set<string>();
 
-async function underway<T>(busyKey: string, work: () => Promise<T>): Promise<T> {
+const underwayPrices = new Map<string, number>();
+
+async function underway<T>(busyKey: string, priceUsd: number, work: () => Promise<T>): Promise<T> {
   sendsUnderway.add(busyKey);
+  underwayPrices.set(busyKey, priceUsd);
   try {
     return await work();
   } finally {
     sendsUnderway.delete(busyKey);
+    underwayPrices.delete(busyKey);
   }
+}
+
+function underwayUsdOf(key: string): number {
+  let usd = 0;
+  for (const [busyKey, price] of underwayPrices) {
+    if (busyKey.startsWith(`${key}|`)) usd += price;
+  }
+  return usd;
 }
 
 function placesTaken(all: readonly VideoJob[]): Set<string> {
@@ -2374,8 +2387,9 @@ function pump() {
     if (isAssembly(action) && assemblyRunning()) continue;
     if (isPoll(action)) lastPoll.set(busyKey, now);
     const work = () => perform(key, action);
-    void occupy(busyKey, sendsRequest(job, action) ? () => underway(busyKey, work) : work).catch(
-      (error) => console.error("[video]", action.kind, error),
+    const send = () => underway(busyKey, sendPriceUsd(job, action), work);
+    void occupy(busyKey, sendsRequest(job, action) ? send : work).catch((error) =>
+      console.error("[video]", action.kind, error),
     );
   }
 
@@ -2389,7 +2403,7 @@ function pump() {
 
 function actionsUnderCeiling(job: VideoJob, key: string): JobAction[] {
   const busyNow = busyFor(key);
-  const { allowed, held } = withinCeiling(job, nextActions(job, busyNow));
+  const { allowed, held } = withinCeiling(job, nextActions(job, busyNow), underwayUsdOf(key));
   const stuck =
     held.length > 0 &&
     allowed.length === 0 &&

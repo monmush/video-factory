@@ -43,10 +43,14 @@ export interface CeilingPass {
   held: JobAction[];
 }
 
-export function withinCeiling(job: VideoJob, actions: readonly JobAction[]): CeilingPass {
+export function withinCeiling(
+  job: VideoJob,
+  actions: readonly JobAction[],
+  underwayUsd = 0,
+): CeilingPass {
   const ceiling = job.ceilingUsd;
   if (ceiling === undefined) return { allowed: [...actions], held: [] };
-  let committed = committedUsd(job);
+  let committed = committedUsd(job) + underwayUsd;
   const allowed: JobAction[] = [];
   const held: JobAction[] = [];
   for (const action of actions) {
