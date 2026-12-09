@@ -5,7 +5,13 @@ import { AUTO_MODELS } from "../models";
 import { promisedSec, scriptSeconds } from "../pace";
 import { LINES } from "../shot-list.fixture";
 import type { VideoJob } from "../video-job";
-import { orderPrice, ROOM_ABOVE_ESTIMATE, typicalUsdPerSec, usdPerSec } from "./before-staging";
+import {
+  orderPrice,
+  ROOM_ABOVE_ESTIMATE,
+  typicalUsdPerSec,
+  typicalUsdPerSecOf,
+  usdPerSec,
+} from "./before-staging";
 import type { Charge } from "./charges";
 import { costToFinishUsd, unknownPriceSteps } from "./estimate";
 
@@ -35,7 +41,7 @@ const madeBefore = (usd: number, models = AUTO_MODELS): VideoJob => ({
   scriptId: "old",
   status: "done",
   pace: 4,
-  firstPass: { at: NOW, usd, unknownSteps: 0, groups: {}, steps: {} },
+  charges: [{ at: NOW, kind: "speech", step: "segment:a", usd, billed: true }],
 });
 
 describe("the price of an order before staging", () => {
@@ -123,39 +129,59 @@ describe("the price of an order before staging", () => {
       made: { seriesJobs: [same, other], allJobs: [] },
       seriesPlaceId: PLACE,
     });
-    const perSec = 30 / (promisedSec(same) as number);
-    expect(price.estimateUsd).toBeCloseTo(scriptSeconds(script("b"), TARGET_SEC) * perSec);
+    const learned = usdPerSec(AUTO_MODELS, { seriesJobs: [same], allJobs: [] });
+    expect(learned).toBeCloseTo(30 / (promisedSec(same) as number));
+    expect(price.estimateUsd).toBeCloseTo(scriptSeconds(script("b"), TARGET_SEC) * learned);
   });
 });
 
-const OMNI: typeof AUTO_MODELS = {
+const OMNI_THEN: typeof AUTO_MODELS = {
   ...AUTO_MODELS,
   speech: "gemini-omni-flash",
   motion: "wan-3",
 };
+const OMNI_NOW: typeof AUTO_MODELS = {
+  ...OMNI_THEN,
+  motion: "gemini-omni-flash",
+};
 const WAN: typeof AUTO_MODELS = { ...AUTO_MODELS, speech: "wan-3", motion: "wan-3" };
 
-const charge = (step: string, usd: number): Charge => ({
+const charge = (kind: Charge["kind"], step: string, usd: number): Charge => ({
   at: NOW,
-  kind: "speech",
+  kind,
   step,
   usd,
   billed: true,
 });
 
-function finishedAt(usdPerPromisedSec: number, models: typeof AUTO_MODELS, seriesId: string) {
-  const job: VideoJob = { ...plannedJob(models), seriesId, status: "done", pace: 4 };
-  const paid = usdPerPromisedSec * (promisedSec(job) as number);
+interface PaidPerSec {
+  speech: number;
+  picture: number;
+  motion: number;
+  sound: number;
+}
+
+function finished(
+  perSec: PaidPerSec,
+  models: typeof AUTO_MODELS,
+  seriesId: string,
+  status: VideoJob["status"] = "done",
+): VideoJob {
+  const job: VideoJob = { ...plannedJob(models), seriesId, status, pace: 4 };
+  const sec = promisedSec(job) as number;
   return {
     ...job,
-    firstPass: { at: NOW, usd: paid * 1.6, unknownSteps: 0, groups: {}, steps: {} },
     charges: [
-      charge("segment:a", paid * 0.75),
-      charge("frame:b", paid * 0.25),
-      charge("segment:a", 9),
+      charge("speech", "segment:a", perSec.speech * sec),
+      charge("still", "frame:b", perSec.picture * sec),
+      charge("motion", "shot:1", perSec.motion * sec),
+      charge("sound", "sound:c", perSec.sound * sec),
+      charge("speech", "segment:a", 9),
     ],
   };
 }
+
+const OMNI_PAID: PaidPerSec = { speech: 0.045, picture: 0.012, motion: 0.008, sound: 0.003 };
 
 const within = (estimate: number, paid: number) => Math.abs(estimate / paid - 1);
 
@@ -166,15 +192,47 @@ describe("the price per second before staging, against videos really paid for", 
     expect(within(promised * typicalUsdPerSec(WAN), paidFirstPass)).toBeLessThan(0.2);
   });
 
-  it("learns an Omni Flash price from a video of another series, from what it was billed the first time", () => {
-    const elsewhere = finishedAt(1.31 / 19.4, OMNI, "other-series");
-    const perSec = usdPerSec(OMNI, { seriesJobs: [], allJobs: [elsewhere] });
-    expect(within(20.0 * perSec, 1.46)).toBeLessThan(0.2);
+  it("learns the parts made by the same models when the motion model has changed since", () => {
+    const made = finished(OMNI_PAID, OMNI_THEN, "other-series");
+    const perSec = usdPerSec(OMNI_NOW, { seriesJobs: [], allJobs: [made] });
+    expect(perSec).toBeCloseTo(
+      OMNI_PAID.speech +
+        OMNI_PAID.picture +
+        OMNI_PAID.sound +
+        typicalUsdPerSecOf("motion", OMNI_NOW),
+    );
+    expect(perSec).toBeLessThan(typicalUsdPerSec(OMNI_NOW));
+  });
+
+  it("counts only the first charge of each step", () => {
+    const made = finished(OMNI_PAID, OMNI_THEN, "s");
+    const total = OMNI_PAID.speech + OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound;
+    expect(usdPerSec(OMNI_THEN, { seriesJobs: [made], allJobs: [] })).toBeCloseTo(total);
+  });
+
+  it("is not pulled by one odd video", () => {
+    const usual = (speech: number) => finished({ ...OMNI_PAID, speech }, OMNI_THEN, "s");
+    const jobs = [usual(0.04), usual(0.05), usual(0.9)];
+    const perSec = usdPerSec(OMNI_THEN, { seriesJobs: jobs, allJobs: [] });
+    const others = OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound;
+    expect(perSec).toBeCloseTo(0.05 + others);
+  });
+
+  it("leaves out videos that failed, were stopped or have no length", () => {
+    const failed = finished({ ...OMNI_PAID, speech: 5 }, OMNI_THEN, "s", "failed");
+    const stopped = finished({ ...OMNI_PAID, speech: 5 }, OMNI_THEN, "s", "stopped");
+    const noLength: VideoJob = { ...finished(OMNI_PAID, OMNI_THEN, "s"), lines: [] };
+    const perSec = usdPerSec(OMNI_THEN, {
+      seriesJobs: [failed, stopped, noLength],
+      allJobs: [],
+    });
+    expect(perSec).toBeCloseTo(typicalUsdPerSec(OMNI_THEN));
   });
 
   it("prefers the series' own videos over the rest of the data folder", () => {
-    const own = finishedAt(0.1, OMNI, "this");
-    const elsewhere = finishedAt(0.3, OMNI, "other");
-    expect(usdPerSec(OMNI, { seriesJobs: [own], allJobs: [own, elsewhere] })).toBeCloseTo(0.1);
+    const own = finished({ ...OMNI_PAID, speech: 0.02 }, OMNI_THEN, "this");
+    const elsewhere = finished({ ...OMNI_PAID, speech: 0.3 }, OMNI_THEN, "other");
+    const perSec = usdPerSec(OMNI_THEN, { seriesJobs: [own], allJobs: [own, elsewhere] });
+    expect(perSec).toBeCloseTo(0.02 + OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound);
   });
 });
