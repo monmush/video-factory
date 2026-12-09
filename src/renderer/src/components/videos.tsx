@@ -1,7 +1,8 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
 import { seriesPickedModels } from "@shared/cost/budget";
+import { waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { spentUsd } from "@shared/cost/charges";
-import { inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
+import { costToFinishUsd, inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
 import { swapsTheVoice } from "@shared/cost/swap-cost";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
@@ -116,7 +117,7 @@ import {
   useWorkspace,
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
-import { VideosBudget } from "./budget-bar";
+import { OverBudgetChoices, VideosBudget } from "./budget-bar";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
@@ -785,10 +786,19 @@ function VideoCard({
     );
   } else if (!job || job.status === "idle") {
     action = waitingInOrder ? null : job && readyToMake(job, script, placeId) ? (
-      <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
-        {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
-        <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
-      </HoldButton>
+      make.budgetUsd !== undefined && waitsForBudgetChoice(job, make.budgetUsd) ? (
+        <OverBudgetChoices
+          sessionId={sessionId}
+          scriptId={script.id}
+          usd={costToFinishUsd(job) ?? 0}
+          fitted={Boolean(job.fitToBudget)}
+        />
+      ) : (
+        <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
+          {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
+          <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
+        </HoldButton>
+      )
     ) : staging.canStage ? (
       <Button variant="outline" onClick={stageThis}>
         {STAGE_LABEL[staging.status]}

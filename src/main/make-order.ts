@@ -1,6 +1,7 @@
 import { boardOrder } from "../shared/board";
 import { type OrderPrice, orderPrice } from "../shared/cost/before-staging";
 import { seriesPickedModels } from "../shared/cost/budget";
+import { waitsForBudgetChoice } from "../shared/cost/budget-batch";
 import { costToFinishUsd, unknownPriceSteps } from "../shared/cost/estimate";
 import { videoUntouched } from "../shared/edit-in-place";
 import type { Asset, OrderQuote, Script, Session } from "../shared/ipc";
@@ -46,6 +47,7 @@ export interface OrderPlan {
   toMake: Script[];
   blocked: ScriptCheck[];
   unpriced: Script[];
+  overBudget: Script[];
   price: OrderPrice;
 }
 
@@ -68,10 +70,11 @@ export async function planOrder(
     ws.assets,
     { placeIds: series?.environmentIds ?? [], seriesTargetSec: targetSec, format: series?.format },
   );
-  const makeable = check.toMake.map((c) => c.script);
   const picked = series ? seriesPickedModels(series) : undefined;
   const follow = (job: VideoJob) => followSeriesModels(job, picked);
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
+  const waits = (s: Script) => waitsForBudgetChoice(jobs.get(s.id), series?.budget?.usd);
+  const makeable = check.toMake.map((c) => c.script).filter((s) => !waits(s));
   const price = orderPrice({
     scripts: makeable,
     jobOf: (id) => jobs.get(id),
@@ -89,13 +92,19 @@ export async function planOrder(
     toMake: makeable.filter((s) => !price.unpriced.includes(s.id)),
     blocked: check.blocked,
     unpriced: makeable.filter((s) => price.unpriced.includes(s.id)),
+    overBudget: check.toMake.map((c) => c.script).filter(waits),
     price,
   };
 }
 
 export async function orderQuote(sessionId: string, scriptIds: string[]): Promise<OrderQuote> {
-  const { toMake, price } = await planOrder(sessionId, scriptIds);
-  return { scriptIds: toMake.map((s) => s.id), maxUsd: price.maxUsd, exact: price.exact };
+  const { toMake, price, overBudget } = await planOrder(sessionId, scriptIds);
+  return {
+    scriptIds: toMake.map((s) => s.id),
+    maxUsd: price.maxUsd,
+    exact: price.exact,
+    overBudget: overBudget.length,
+  };
 }
 
 const queues = new Map<string, Promise<unknown>>();
@@ -192,6 +201,7 @@ export function orderVideos(
 }
 
 interface OrderSurroundings {
+  budgetUsd: number | undefined;
   scripts: readonly Script[];
   jobs: ReadonlyMap<string, VideoJob>;
   placeId: string | null;
@@ -200,7 +210,7 @@ interface OrderSurroundings {
 
 function stateOf(
   sessionId: string,
-  { scripts, jobs, placeId, assets }: OrderSurroundings,
+  { budgetUsd, scripts, jobs, placeId, assets }: OrderSurroundings,
 ): (scriptId: string) => OrderScript {
   return (scriptId) => {
     const script = scripts.find((s) => s.id === scriptId && !s.deletedAt);
@@ -211,6 +221,7 @@ function stateOf(
     if (status === "failed") return { kind: "failed" };
     if (status === "ready" && job) {
       if (placeNeededButGone(job, assets)) return { kind: "placeGone" };
+      if (waitsForBudgetChoice(job, budgetUsd)) return { kind: "overBudget" };
       return unknownPriceSteps(job) > 0
         ? { kind: "unpriced" }
         : { kind: "staged", usd: costToFinishUsd(job) ?? 0 };
@@ -232,6 +243,7 @@ async function statesNow(sessionId: string) {
     ]),
   );
   return stateOf(sessionId, {
+    budgetUsd: series?.budget?.usd,
     scripts,
     jobs,
     placeId: seriesPlaceId(series, ws.assets),

@@ -64,10 +64,17 @@ export interface Session {
   updatedAt: string;
 }
 
+export interface FitReport {
+  restaged: string[];
+  shortened: string[];
+  notShortened: string[];
+}
+
 export interface OrderQuote {
   scriptIds: string[];
   maxUsd: number;
   exact: boolean;
+  overBudget: number;
 }
 
 export interface ScriptLine {
@@ -788,7 +795,10 @@ export interface IpcContract {
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
   "budget:batch": { args: [sessionId: string]; result: BatchBudget | null };
   "budget:shorten": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
-  "video:fit-budget": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
+  "video:fit-budget": {
+    args: [input: { sessionId: string; scriptIds: string[] }];
+    result: FitReport;
+  };
   "video:keep-over-budget": {
     args: [input: { sessionId: string; scriptId: string }];
     result: null;

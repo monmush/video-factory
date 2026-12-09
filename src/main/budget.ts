@@ -20,8 +20,9 @@ import {
 import { type BatchBudget, type BatchLine, batchLines } from "../shared/cost/budget-batch";
 import { spentUsd } from "../shared/cost/charges";
 import { formatCost } from "../shared/credits";
-import type { Series } from "../shared/ipc";
+import type { FitReport, Series } from "../shared/ipc";
 import { modelName, resolvedModels } from "../shared/models";
+import { lengthFit, scriptSeconds } from "../shared/pace";
 import { finishedScripts } from "../shared/ready-check";
 import { GUIDE_LENGTH_CHOICES, guideFromText, seriesTargetSec } from "../shared/series-guide";
 import { seriesPlaceId } from "../shared/series-place";
@@ -205,18 +206,52 @@ export async function pricesText(sessionId: string, amountUsd?: number): Promise
   return `${head}\n\n${batch}\n\nGiá một video theo mô hình và độ dài (học từ video đã làm):\n${models}`;
 }
 
+const shortenInstruction = (targetSec: number) =>
+  `Rút gọn kịch bản cho vừa ${targetSec} giây, giữ ý chính và câu chốt.`;
+
 export async function shortenScripts(sessionId: string, scriptIds: readonly string[]) {
   const { ws, session } = await board.findSession(sessionId);
   const series = ws.series.find((s) => s.id === session.seriesId);
   const targetSec = seriesTargetSec(series ?? {});
   const scripts = (await board.orderedScripts(sessionId)).filter((s) => scriptIds.includes(s.id));
   if (!scripts.length) return null;
-  await board.agentRewrite(
-    sessionId,
-    scripts,
-    `Rút gọn kịch bản cho vừa ${targetSec} giây, giữ ý chính và câu chốt.`,
-    targetSec,
-    { messageId: randomUUID(), touched: new Set() },
-  );
+  await board.agentRewrite(sessionId, scripts, shortenInstruction(targetSec), targetSec, {
+    messageId: randomUUID(),
+    touched: new Set(),
+  });
   return null;
+}
+
+export async function fitToBudget(
+  sessionId: string,
+  scriptIds: readonly string[],
+): Promise<FitReport> {
+  const { ws, session } = await board.findSession(sessionId);
+  const series = ws.series.find((s) => s.id === session.seriesId);
+  if (!series?.budget) throw new Error("Series chưa có ngân sách");
+  const targetSec = seriesTargetSec(series);
+  const untouched = await video.untouchedStaged(sessionId, scriptIds);
+  const tooLong = (await board.orderedScripts(sessionId)).filter(
+    (s) => untouched.includes(s.id) && lengthFit(scriptSeconds(s, targetSec), targetSec) === "long",
+  );
+  const rewrite = tooLong.length
+    ? await board.agentRewrite(
+        sessionId,
+        tooLong,
+        shortenInstruction(targetSec),
+        targetSec,
+        { messageId: randomUUID(), touched: new Set() },
+        new Set(tooLong.map((s) => s.id)),
+      )
+    : { changed: [] };
+  const shortened = new Set(
+    rewrite.changed.map((s) => s.id).filter((id) => tooLong.some((t) => t.id === id)),
+  );
+  const notShortened = tooLong.filter((s) => !shortened.has(s.id)).map((s) => s.id);
+  const restaged = await video.fitBudget(
+    sessionId,
+    untouched.filter((id) => !notShortened.includes(id)),
+    shortened,
+  );
+  return { restaged, shortened: [...shortened], notShortened };
 }

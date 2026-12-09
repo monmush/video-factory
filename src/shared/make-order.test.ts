@@ -138,6 +138,15 @@ describe("an order of videos", () => {
     expect(made.started).toEqual([{ scriptId: "b", usd: 4 }]);
   });
 
+  it("leaves a video over its budget out for the operator to choose, and starts the next", () => {
+    const made = playOut(order(["a", "b"], 10), {
+      a: { kind: "overBudget" },
+      b: { kind: "staged", usd: 2 },
+    });
+    expect(made.leftOut).toEqual([{ scriptId: "a", why: "over-budget" }]);
+    expect(made.started).toEqual([{ scriptId: "b", usd: 2 }]);
+  });
+
   it("counts a video found started toward the maximum", () => {
     const step = nextInOrder(
       order(["a", "b"], 10),

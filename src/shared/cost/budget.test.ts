@@ -11,7 +11,7 @@ import {
   shortestVideoUsd,
   startingCeilingUsd,
 } from "./budget";
-import { batchTotal, madeAgainstBudget } from "./budget-batch";
+import { batchTotal, madeAgainstBudget, waitsForBudgetChoice } from "./budget-batch";
 import { continuedPastCeiling, heldAtCeiling, sendPriceUsd, withinCeiling } from "./ceiling";
 import { tighterLimits } from "./director-limits";
 import { costToFinishUsd, takenFromMaterial } from "./estimate";
@@ -121,6 +121,22 @@ describe("a staged video over budget", () => {
   });
 });
 
+describe("a staged video over budget before it starts", () => {
+  const job = plannedJob();
+  const exact = costToFinishUsd(job) ?? 0;
+
+  it("waits for the operator's choice instead of starting", () => {
+    expect(waitsForBudgetChoice(job, exact - 0.5)).toBe(true);
+    expect(waitsForBudgetChoice(job, exact + 0.5)).toBe(false);
+    expect(waitsForBudgetChoice(job, undefined)).toBe(false);
+  });
+
+  it("starts once kept, and a video already started is never held back by it", () => {
+    expect(waitsForBudgetChoice({ ...job, keptOverBudget: true }, exact - 0.5)).toBe(false);
+    expect(waitsForBudgetChoice(running(withVoices(job)), exact - 0.5)).toBe(false);
+  });
+});
+
 describe("the batch against its budget", () => {
   const line = (scriptId: string, usd: number, over: boolean, kept = false) => ({
     scriptId,
@@ -128,6 +144,7 @@ describe("the batch against its budget", () => {
     exact: true,
     over,
     kept,
+    fitted: false,
   });
   const budget = {
     budgetUsd: 2,
@@ -144,8 +161,9 @@ describe("the batch against its budget", () => {
 });
 
 describe("the videos made against the budget", () => {
-  const paid = (usd: number) => ({
+  const paid = (usd: number): VideoJob => ({
     ...finished(),
+    ceilingUsd: 2.6,
     charges: [{ kind: "speech" as const, step: "speech", usd, billed: true, at: NOW }],
   });
 
@@ -155,5 +173,18 @@ describe("the videos made against the budget", () => {
     expect(made.spentUsd).toBeCloseTo(4.3);
     const waiting = heldAtCeiling({ ...running(withVoices(plannedJob())), ceilingUsd: 0.1 }, NOW);
     expect(madeAgainstBudget([paid(1.9), waiting], 2).settled).toBe(false);
+  });
+
+  it("waits for the videos not started yet before saying how many stayed inside", () => {
+    const made = madeAgainstBudget([paid(1.9), plannedJob()], 2);
+    expect(made.settled).toBe(false);
+    expect(made.capUsd).toBe(4);
+  });
+
+  it("leaves out videos made before the series had a budget", () => {
+    const { ceilingUsd: _, ...before } = paid(7);
+    const made = madeAgainstBudget([paid(1.9), before], 2);
+    expect(made.spentUsd).toBeCloseTo(1.9);
+    expect(made).toMatchObject({ capUsd: 2, done: 1, inside: 1 });
   });
 });

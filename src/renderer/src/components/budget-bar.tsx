@@ -5,7 +5,9 @@ import {
   madeAgainstBudget,
 } from "@shared/cost/budget-batch";
 import { formatCost } from "@shared/credits";
+import type { FitReport } from "@shared/ipc";
 import type { VideoJob } from "@shared/video-job";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
@@ -105,29 +107,95 @@ export function StagingBudget({
   scriptIds: readonly string[];
 }) {
   const budget = useBatchBudget(sessionId);
-  const { error, run } = useAction();
   if (!budget || scriptIds.length === 0) return null;
   const total = batchTotal(budget, scriptIds);
-  const over = total.over.filter((id) => lineOf(budget, id)?.exact);
+  return <TotalAgainstBudget label="Tổng" usd={total.usd} capUsd={total.capUsd} />;
+}
+
+const fitReportText = (report: FitReport) =>
+  report.notShortened.length ? `${report.notShortened.length} kịch bản chưa rút gọn được` : null;
+
+function useFit(sessionId: string) {
+  const { error, run, fail } = useAction();
+  const [busy, setBusy] = useState(false);
+  const bringIntoBudget = (scriptIds: string[]) =>
+    run(async () => {
+      setBusy(true);
+      try {
+        const report = await api.invoke("video:fit-budget", { sessionId, scriptIds });
+        const text = fitReportText(report);
+        if (text) fail(text);
+      } finally {
+        setBusy(false);
+      }
+    });
+  return { error, run, busy, bringIntoBudget };
+}
+
+export function StagingOverBudget({
+  sessionId,
+  scriptIds,
+}: {
+  sessionId: string;
+  scriptIds: readonly string[];
+}) {
+  const budget = useBatchBudget(sessionId);
+  const { error, busy, bringIntoBudget } = useFit(sessionId);
+  if (!budget || scriptIds.length === 0) return null;
+  const over = batchTotal(budget, scriptIds).over.filter((id) => lineOf(budget, id)?.exact);
+  if (over.length === 0 && !error) return null;
   return (
-    <>
-      {error && <span className="text-xs text-destructive-foreground">{error}</span>}
+    <div className="mb-3 flex flex-wrap items-center gap-2.5 text-sm">
       {over.length > 0 && (
-        <span className="flex items-center gap-2 text-xs">
-          {over.length} video vượt ngân sách
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() =>
-              run(() => api.invoke("video:fit-budget", { sessionId, scriptIds: over }))
-            }
-          >
+        <>
+          <span>{over.length} video vượt ngân sách</span>
+          <Button variant="outline" size="xs" disabled={busy} onClick={() => bringIntoBudget(over)}>
+            {busy && <LoaderCircle className="animate-spin" />}
             Đưa cả {over.length} về ngân sách
           </Button>
-        </span>
+        </>
       )}
-      <TotalAgainstBudget label="Tổng" usd={total.usd} capUsd={total.capUsd} />
-    </>
+      {error && <span className="text-destructive-foreground">{error}</span>}
+    </div>
+  );
+}
+
+export function OverBudgetChoices({
+  sessionId,
+  scriptId,
+  usd,
+  fitted,
+}: {
+  sessionId: string;
+  scriptId: string;
+  usd: number;
+  fitted: boolean;
+}) {
+  const { error, run, busy, bringIntoBudget } = useFit(sessionId);
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="text-destructive-foreground tabular-nums">
+        {fitted ? `Vẫn vượt, ${formatCost(usd)}` : formatCost(usd)}
+      </span>
+      <Button
+        variant="outline"
+        size="xs"
+        disabled={busy}
+        onClick={() => bringIntoBudget([scriptId])}
+      >
+        {busy && <LoaderCircle className="animate-spin" />}
+        Đưa về ngân sách
+      </Button>
+      <Button
+        variant="outline"
+        size="xs"
+        disabled={busy}
+        onClick={() => run(() => api.invoke("video:keep-over-budget", { sessionId, scriptId }))}
+      >
+        Giữ nguyên
+      </Button>
+      {error && <span className="text-destructive-foreground">{error}</span>}
+    </span>
   );
 }
 
@@ -140,29 +208,14 @@ export function OverBudgetActions({
   scriptId: string;
   line: BatchLine | null;
 }) {
-  const { error, run } = useAction();
   if (!line?.exact || !line.over || line.kept) return null;
   return (
-    <span className="flex flex-wrap items-center gap-2">
-      <span className="text-destructive-foreground tabular-nums">{formatCost(line.usd)}</span>
-      <Button
-        variant="outline"
-        size="xs"
-        onClick={() =>
-          run(() => api.invoke("video:fit-budget", { sessionId, scriptIds: [scriptId] }))
-        }
-      >
-        Đưa về ngân sách
-      </Button>
-      <Button
-        variant="outline"
-        size="xs"
-        onClick={() => run(() => api.invoke("video:keep-over-budget", { sessionId, scriptId }))}
-      >
-        Giữ nguyên
-      </Button>
-      {error && <span className="text-destructive-foreground">{error}</span>}
-    </span>
+    <OverBudgetChoices
+      sessionId={sessionId}
+      scriptId={scriptId}
+      usd={line.usd}
+      fitted={line.fitted}
+    />
   );
 }
 

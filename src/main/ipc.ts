@@ -36,7 +36,7 @@ import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./ass
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
 import { pickBookend, saveSeriesBookends } from "./bookends";
-import { batchBudget, budgetPrices, setBudget, shortenScripts } from "./budget";
+import { batchBudget, budgetPrices, fitToBudget, setBudget, shortenScripts } from "./budget";
 import { CHAT_FILE_EXTENSIONS, stageChatFiles } from "./chat/files";
 import { chatInfo, rememberChoice } from "./chat/models";
 import * as chat from "./chat/runtime";
@@ -565,11 +565,12 @@ export function registerIpc() {
     shortenScripts(sessionId, idsOf(scriptIds)),
   );
   handle("video:fit-budget", ({ sessionId, scriptIds }) =>
-    video.fitBudget(sessionId, idsOf(scriptIds)),
+    fitToBudget(sessionId, idsOf(scriptIds)),
   );
-  handle("video:keep-over-budget", ({ sessionId, scriptId }) =>
-    video.keepOverBudget(sessionId, scriptId),
-  );
+  handle("video:keep-over-budget", async ({ sessionId, scriptId }) => {
+    await video.keepOverBudget(sessionId, scriptId);
+    return null;
+  });
   handle("video:continue-at-ceiling", ({ sessionId, scriptId, shownUsd }) => {
     if (typeof shownUsd !== "number" || !Number.isFinite(shownUsd)) {
       throw new Error("Giá không hợp lệ");

@@ -1,10 +1,12 @@
+import { formatCost } from "../credits";
+import { videoUntouched } from "../edit-in-place";
 import type { Script } from "../ipc";
 import { scriptSeconds } from "../pace";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
 import { fitsBudget, overBudget } from "./budget";
 import { spentUsd } from "./charges";
-import { costToFinishUsd } from "./estimate";
+import { costToFinishUsd, stagedToMake } from "./estimate";
 
 export interface BatchLine {
   scriptId: string;
@@ -12,7 +14,21 @@ export interface BatchLine {
   exact: boolean;
   over: boolean;
   kept: boolean;
+  fitted: boolean;
 }
+
+export const waitsForBudgetChoice = (
+  job: VideoJob | null | undefined,
+  budgetUsd: number | undefined,
+): job is VideoJob =>
+  budgetUsd !== undefined &&
+  stagedToMake(job) &&
+  videoUntouched(job) &&
+  !job.keptOverBudget &&
+  overBudget(costToFinishUsd(job) ?? 0, budgetUsd);
+
+export const overBudgetRefusal = (job: VideoJob, budgetUsd: number) =>
+  `Video vượt ngân sách: ${formatCost(costToFinishUsd(job) ?? 0)} trên ${formatCost(budgetUsd)}. Chọn Đưa về ngân sách hoặc Giữ nguyên.`;
 
 export interface BatchBudget {
   budgetUsd: number;
@@ -39,8 +55,17 @@ function priceOf(input: BatchLinesInput, script: Script): { usd: number; exact: 
 export function batchLines(input: BatchLinesInput): BatchLine[] {
   return input.scripts.map((script) => {
     const { usd, exact } = priceOf(input, script);
-    const kept = Boolean(exact && input.jobOf(script.id)?.keptOverBudget);
-    return { scriptId: script.id, usd, exact, over: overBudget(usd, input.budgetUsd), kept };
+    const job = input.jobOf(script.id);
+    const kept = Boolean(exact && job?.keptOverBudget);
+    const fitted = Boolean(exact && job?.fitToBudget);
+    return {
+      scriptId: script.id,
+      usd,
+      exact,
+      over: overBudget(usd, input.budgetUsd),
+      kept,
+      fitted,
+    };
   });
 }
 
@@ -70,13 +95,16 @@ export interface MadeAgainstBudget {
 const settledStatus = (job: VideoJob) =>
   !job.atCeiling && (job.status === "done" || job.status === "stopped" || job.status === "failed");
 
+const madeUnderBudget = (job: VideoJob) => job.ceilingUsd !== undefined;
+
 export function madeAgainstBudget(jobs: readonly VideoJob[], budgetUsd: number): MadeAgainstBudget {
-  const started = jobs.filter((j) => j.status !== "idle");
-  const done = started.filter((j) => j.status === "done");
+  const counted = jobs.filter((j) => madeUnderBudget(j) || j.status === "idle");
+  const made = counted.filter(madeUnderBudget);
+  const done = made.filter((j) => j.status === "done");
   return {
-    spentUsd: started.reduce((n, j) => n + spentUsd(j), 0),
-    capUsd: jobs.length * budgetUsd,
-    settled: started.length > 0 && started.every(settledStatus),
+    spentUsd: made.reduce((n, j) => n + spentUsd(j), 0),
+    capUsd: counted.length * budgetUsd,
+    settled: made.length > 0 && jobs.every(settledStatus),
     done: done.length,
     inside: done.filter((j) => fitsBudget(spentUsd(j), budgetUsd)).length,
   };

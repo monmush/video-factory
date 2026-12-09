@@ -978,6 +978,7 @@ export async function agentRewrite(
   instruction: string,
   targetSec: number | null,
   log: TurnLog,
+  openToEdit: ReadonlySet<string> = new Set(),
 ): Promise<{ changed: Script[]; same: number; failed: number; copied: number }> {
   const { session } = await findSession(sessionId);
   const ctx = await writerContext(sessionId);
@@ -986,7 +987,7 @@ export async function agentRewrite(
   const copies = new Set<string>();
   const created = new Set<string>();
   const chosen = await mutateBoard(sessionId, (b) => {
-    const locked = lockedIds(session, b);
+    const locked = new Set([...lockedIds(session, b)].filter((id) => !openToEdit.has(id)));
     const list: Script[] = [];
     for (const before of ready) {
       const s = b.scripts.find((x) => x.id === before.id);

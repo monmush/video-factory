@@ -312,6 +312,7 @@ export interface VideoJob {
   keptOverBudget?: true;
   atCeiling?: AtCeiling;
   budgetLimits?: DirectorLimits;
+  fitToBudget?: true;
 }
 
 export interface AtCeiling {

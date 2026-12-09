@@ -1,4 +1,5 @@
 import { boardOrder } from "@shared/board";
+import { waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estimate";
 import { estimateText } from "@shared/cost/table";
 import type { Script } from "@shared/ipc";
@@ -13,7 +14,7 @@ import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
-import { useMakeVideos } from "./ready-check";
+import { overBudgetLeftText, useMakeVideos } from "./ready-check";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
 
 export function sentVideosBatchAlsoFinishes(
@@ -76,15 +77,21 @@ export type Batch = NonNullable<ReturnType<typeof useBatch>>;
 
 export function MakeAll({ sessionId, batch }: { sessionId: string; batch: Batch }) {
   const all = useAction();
-  const { staged, sum, session } = batch;
+  const { staged: isStaged, sum, session } = batch;
   const ordered = orderOpen(session.order) ? unsettledIds(session.order) : [];
   const stalled = batch.stalled.filter((s) => !ordered.includes(s.id));
-  const ready = stalled.filter(staged);
+  const staged = stalled.filter(isStaged);
+  const waits = (s: Script) => waitsForBudgetChoice(batch.jobOf(s.id), batch.make.budgetUsd);
+  const ready = staged.filter((s) => !waits(s));
+  const leftOver = staged.length - ready.length;
   if (stalled.length <= 1 || ready.length === 0) return null;
   const holdAll = () => all.run(() => api.invoke("video:make-all", { sessionId, scriptIds: [] }));
   return (
     <>
       {all.error && <span className="text-xs text-destructive-foreground">{all.error}</span>}
+      {leftOver > 0 && (
+        <span className="text-xs text-muted-foreground">{overBudgetLeftText(leftOver)}</span>
+      )}
       <HoldButton onHold={holdAll}>
         Giữ để tạo hết {ready.length} video
         <ButtonPrice>{estimateText(sum(ready))}</ButtonPrice>

@@ -33,7 +33,13 @@ import { refreshWorkspace, useSeriesTargetSec } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { AssetPicker } from "./asset-picker";
 import { BoardToast } from "./board-notice";
-import { lineOf, OverBudgetActions, StagingBudget, useBatchBudget } from "./budget-bar";
+import {
+  lineOf,
+  OverBudgetActions,
+  StagingBudget,
+  StagingOverBudget,
+  useBatchBudget,
+} from "./budget-bar";
 import { LayoutToggle } from "./layout-toggle";
 import { LivePlanFold } from "./live-plan";
 import { type Batch, useBatch } from "./make-all";
@@ -110,6 +116,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
   return (
     <section aria-label="Dàn dựng" className={cn("px-6 pt-2 pb-8", !grid && "mx-auto max-w-5xl")}>
       {!placeReady && <p className="mb-3 text-muted-foreground">{NO_PLACE}</p>}
+      <StagingOverBudget sessionId={sessionId} scriptIds={unstarted.map((s) => s.id)} />
       <ul
         className={cn(
           "grid items-start gap-4",

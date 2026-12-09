@@ -3,8 +3,14 @@ import { z } from "zod";
 import { PACKED_NO_FIX } from "../../shared/archive";
 import { clampTarget, MAX_SCRIPT_LINES, MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
+import { waitsForBudgetChoice } from "../../shared/cost/budget-batch";
 import { spentUsd } from "../../shared/cost/charges";
-import { holdPriceUsd, inFlightUsd, unknownPriceSteps } from "../../shared/cost/estimate";
+import {
+  costToFinishUsd,
+  holdPriceUsd,
+  inFlightUsd,
+  unknownPriceSteps,
+} from "../../shared/cost/estimate";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
 import { formatCost } from "../../shared/credits";
 import { directionAt } from "../../shared/direction";
@@ -75,7 +81,7 @@ import {
 import { quotedReservation } from "../agent/outside-work";
 import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
-import { pricesText, setBudget } from "../budget";
+import { fitToBudget, pricesText, setBudget } from "../budget";
 import { commitToVideos } from "../commit-videos";
 import {
   assertNoOpenOrder,
@@ -611,6 +617,12 @@ const STAGING_SHORT: Partial<Record<StagingStatus, string>> = {
 const AT_CEILING_TEXT = (neededUsd: number) =>
   `đang chờ ở trần ngân sách, cần thêm ${formatCost(neededUsd)} để xong`;
 
+const OVER_BUDGET_WAYS =
+  "chưa tạo; fit_to_budget để đưa về ngân sách, hoặc keep_over_budget nếu người dùng đồng ý giữ nguyên";
+
+const overBudgetText = (job: VideoJob, budgetUsd: number) =>
+  `vượt ngân sách (${formatCost(costToFinishUsd(job) ?? 0)} trên ${formatCost(budgetUsd)}), ${OVER_BUDGET_WAYS}`;
+
 function startRefusal(
   job: VideoJob | null,
   script: Script,
@@ -618,10 +630,14 @@ function startRefusal(
   blockers: string[],
   placeId: string | null,
   assets: readonly Asset[],
+  budgetUsd: number | undefined,
 ): string | null {
   if (job?.dubbed) return "video làm theo cách cũ; người dùng tạo lại trong M5 Studio";
   if (job?.atCeiling) return `${AT_CEILING_TEXT(job.atCeiling.neededUsd)}; dùng continue_video`;
   if (blockers.length) return blockers.join("; ");
+  if (budgetUsd !== undefined && waitsForBudgetChoice(job, budgetUsd)) {
+    return overBudgetText(job, budgetUsd);
+  }
   if (!job || job.status === "idle") {
     return readyToMake(job, script, placeId)
       ? null
@@ -698,6 +714,7 @@ async function videoStarts(sessionId: string, numbers: number[]) {
       blockers,
       placeId,
       ws.assets,
+      series?.budget?.usd,
     );
     if (why || !job) {
       skipped.push(`#${number}: ${why ?? "chưa dàn dựng"}`);
@@ -739,9 +756,13 @@ function videoStateLine(
   script: Script,
   staging: Staging,
   placeId: string | null,
+  budgetUsd?: number,
 ): string {
   switch (job.status) {
     case "idle":
+      if (budgetUsd !== undefined && waitsForBudgetChoice(job, budgetUsd)) {
+        return `đã dàn dựng, ${overBudgetText(job, budgetUsd)}`;
+      }
       return readyToMake(job, script, placeId)
         ? `đã dàn dựng, chưa tạo; tạo khoảng ${formatCost(holdPriceUsd(job))}`
         : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
@@ -772,6 +793,7 @@ const LEFT_OUT_TEXT: Record<LeftOutWhy, string> = {
   "unknown-price": "có bước chưa biết giá, chờ người dùng giữ nút ở bước Video",
   "place-gone": "bối cảnh của video không còn trong Thư viện",
   "over-maximum": "giá thật vượt mức tối đa, chờ người dùng giữ nút ở bước Video",
+  "over-budget": `vượt ngân sách sau dàn dựng, ${OVER_BUDGET_WAYS}`,
   refused: "chưa tạo được",
   gone: "kịch bản đã xóa",
 };
@@ -800,7 +822,10 @@ async function scriptsForOrder(sessionId: string, numbers: number[] | undefined)
   const unpriced = plan.unpriced.map(
     (s) => `#${number(s.id)}: có bước chưa biết giá; gửi làm video rồi tạo bằng make_videos`,
   );
-  return { plan, number, skipped: [...blocked, ...unpriced, ...notOpen] };
+  const overBudget = plan.overBudget.map(
+    (s) => `#${number(s.id)}: vượt ngân sách, ${OVER_BUDGET_WAYS}`,
+  );
+  return { plan, number, skipped: [...blocked, ...unpriced, ...overBudget, ...notOpen] };
 }
 
 const orderPlanOf = (plan: OrderPlan) => ({
@@ -1200,6 +1225,63 @@ export const TOOLS = [
       const saved = await setBudget(series.id, usd, seconds);
       if (!saved.budget) return "Đã bỏ ngân sách. Video không còn trần theo ngân sách.";
       return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Tự động dùng ${saved.modelName}, khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+    },
+  }),
+
+  define({
+    name: "fit_to_budget",
+    description:
+      "Đưa các video đã dàn dựng mà vượt ngân sách về ngân sách, như nút Đưa về ngân sách: kịch bản dài hơn độ dài của series được rút gọn trước (giữ ý chính và câu chốt), rồi dàn dựng lại với ít ảnh và ít giây chuyển động hơn. Miễn phí (dùng Claude của người dùng). Chỉ cho video chưa bắt đầu tạo. Dàn dựng lại xong có thể vẫn vượt: xem bằng read_prices, rồi hỏi người dùng giữ nguyên (keep_over_budget) hay sửa kịch bản. Không tự gọi lại nhiều lần.",
+    shape: { numbers: z.array(z.number().int().min(1)).min(1).max(30) },
+    pending: "Đưa về ngân sách",
+    cost: "own-ai",
+    destructive: true,
+    reach: "chat-and-outside",
+    async run({ numbers }, host) {
+      const { ordered, scripts } = await pick(host.sessionId, numbers);
+      host.label(`Đưa ${list(numbers)} về ngân sách`);
+      const report = await fitToBudget(
+        host.sessionId,
+        scripts.map((s) => s.id),
+      );
+      const numbersOf = (ids: readonly string[]) => list(ids.map((id) => numberOf(ordered, id)));
+      const skipped = scripts.filter(
+        (s) => !report.restaged.includes(s.id) && !report.notShortened.includes(s.id),
+      );
+      return [
+        report.shortened.length ? `Đã rút gọn ${numbersOf(report.shortened)}.` : "",
+        report.notShortened.length
+          ? `${numbersOf(report.notShortened)} chưa rút gọn được nên chưa dàn dựng lại.`
+          : "",
+        report.restaged.length
+          ? `${numbersOf(report.restaged)} đang dàn dựng lại ${stagingStarts(host)}. Xong thì xem giá mới bằng read_prices; nếu vẫn vượt, báo người dùng giá mới.`
+          : "",
+        skipped.length
+          ? `${numbersOf(skipped.map((s) => s.id))} chưa dàn dựng hoặc đã bắt đầu tạo.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    },
+  }),
+
+  define({
+    name: "keep_over_budget",
+    description:
+      "Người dùng đồng ý cho một video đã dàn dựng được vượt ngân sách, như nút Giữ nguyên. Miễn phí, chưa tạo gì; sau đó video tạo được bằng make_videos với giá của nó (trần là giá đó cộng phần dự phòng). Chỉ gọi khi người dùng nói rõ.",
+    shape: { number: z.number().int().min(1) },
+    pending: "Giữ nguyên",
+    cost: "free",
+    destructive: true,
+    reach: "chat-and-outside",
+    async run({ number }, host) {
+      const { scripts } = await pick(host.sessionId, [number]);
+      const script = scripts[0] as Script;
+      host.label(`Giữ nguyên #${number}`);
+      const kept = await video.keepOverBudget(host.sessionId, script.id);
+      return kept
+        ? `Video #${number} được giữ nguyên dù vượt ngân sách. Tạo bằng make_videos.`
+        : `Video #${number} chưa dàn dựng hoặc đã bắt đầu tạo nên không đổi gì.`;
     },
   }),
 
@@ -1675,6 +1757,8 @@ export const TOOLS = [
     async run(_args, host) {
       const ordered = await board.orderedScripts(host.sessionId);
       const placeId = await seriesPlaceOf(host.sessionId);
+      const { series } = await seriesOf(host.sessionId);
+      const picked = seriesPickedModels(series);
       const rows = await Promise.all(
         ordered.filter(stageable).map(async (script) => {
           const number = numberOf(ordered, script.id);
@@ -1682,7 +1766,13 @@ export const TOOLS = [
           const staging = await video.stagingOf(host.sessionId, script.id);
           const state =
             job && !stagedWithoutPlace(job)
-              ? videoStateLine(job, script, staging, placeId)
+              ? videoStateLine(
+                  followSeriesModels(job, picked),
+                  script,
+                  staging,
+                  placeId,
+                  series.budget?.usd,
+                )
               : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
           const spent = job ? spentUsd(job) : 0;
           return {
