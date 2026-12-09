@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { formatSeconds } from "../shared/board";
+import { formatSeconds, numberIn } from "../shared/board";
 import { batchItemParts, batchSpending, started } from "../shared/cost/batch-spending";
 import { type MadeBefore, pricingOf } from "../shared/cost/before-staging";
 import {
@@ -373,7 +373,7 @@ function unsentBatchText(lines: readonly BatchLine[], budgetUsd: number | undefi
 export async function pricesText(sessionId: string, amountUsd?: number): Promise<string> {
   const { series, jobs, lines, sent } = await priceLines(sessionId);
   const ordered = await board.orderedScripts(sessionId);
-  const numberOf = (id: string) => ordered.findIndex((s) => s.id === id) + 1;
+  const numberOf = (id: string) => numberIn(ordered, id);
   const budget = series.budget;
   const sentLines = lines.filter((l) => sent.has(l.scriptId));
   const unsentLines = lines.filter((l) => !sent.has(l.scriptId));

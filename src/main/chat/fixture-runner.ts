@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { scriptNumber } from "../../shared/board";
 import type { ChatModelChoice } from "../../shared/ipc";
 import * as board from "../board";
 import * as writer from "../script-writer";
@@ -81,7 +82,7 @@ export function createFixtureRunner(choice: ChatModelChoice): Runner {
             : (result.text.split("\n")[0] ?? "").replace(/:$/, "."),
         );
       } else if (route.action === "edit") {
-        const numbers = route.targets === "all" ? ordered.map((_, i) => i + 1) : route.targets;
+        const numbers = route.targets === "all" ? ordered.map(scriptNumber) : route.targets;
         const result = await call(turn, "rewrite_scripts", {
           numbers,
           instruction: route.instruction,

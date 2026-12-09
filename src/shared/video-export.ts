@@ -1,4 +1,4 @@
-import { boardOrder } from "./board";
+import { boardOrder, scriptNumber } from "./board";
 import { deliveredSec, type SeriesBookends } from "./bookends";
 import type { Script } from "./ipc";
 import { jobTempo } from "./tempo";
@@ -60,14 +60,14 @@ export function exportableVideos(
   jobs: ReadonlyMap<string, VideoJob>,
   bookends?: SeriesBookends,
 ): ExportVideo[] {
-  return boardOrder(scripts).flatMap((script, i) => {
+  return boardOrder(scripts).flatMap((script) => {
     const job = jobs.get(script.id);
     if (script.status !== "ready" || !job) return [];
     const finished = finishedVersions(job, bookends);
     if (!finished.length) return [];
     const video: ExportVideo = {
       scriptId: script.id,
-      number: i + 1,
+      number: scriptNumber(script),
       title: script.title || job.title,
       seconds: null,
       picked: Boolean(job.picked),

@@ -1,4 +1,4 @@
-import { boardOrder, formatSeconds } from "@shared/board";
+import { formatSeconds, scriptNumber } from "@shared/board";
 import { seriesPickedModels } from "@shared/cost/budget";
 import type { Asset } from "@shared/ipc";
 import { isFlagged, placeFinding, placeWarning } from "@shared/place-check";
@@ -156,8 +156,7 @@ function ReadyCheckBody({
   const { error, run } = useAction();
   if (!board) return null;
 
-  const order = boardOrder(board.scripts).map((s) => s.id);
-  const number = (c: ScriptCheck) => `#${order.indexOf(c.script.id) + 1}`;
+  const number = (c: ScriptCheck) => `#${scriptNumber(c.script)}`;
   const check = readyCheck(board.scripts, scope, assets, opts);
   const toMakeIds = check.toMake.map((c) => c.script.id);
   const characters = assets.filter((a) => a.kind === "character");

@@ -25,7 +25,7 @@ import {
 } from "../../shared/batch-outcome";
 import { BOOKEND_SLOTS, type BookendSlot } from "../../shared/bookends";
 import { rejectClip, rejectSegmentClip, swapHeard } from "../../shared/clip-check";
-import { copyCarries } from "../../shared/copy-job";
+import { copyCarries, stagingCarriesAsIs } from "../../shared/copy-job";
 import { seriesPickedModels } from "../../shared/cost/budget";
 import {
   mayKeepOverBudget,
@@ -93,6 +93,7 @@ import {
 import { isSpeakerUnseen } from "../../shared/formats";
 import type { Asset, Script, Series, Session, TurnChange, Workspace } from "../../shared/ipc";
 import { withWordDraft } from "../../shared/line-words";
+import type { LiveDirection } from "../../shared/live-plan";
 import { finishedVideo, plannedMotion } from "../../shared/material";
 import { withMaterialAvailability } from "../../shared/material-offer";
 import {
@@ -206,7 +207,13 @@ import {
   sharedVoice,
 } from "../../shared/shared-material";
 import type { ShotList } from "../../shared/shot-list";
-import { heldSpans, holdInserts, lineOffsets, onScreenCast } from "../../shared/shot-plan";
+import {
+  heldSpans,
+  holdInserts,
+  lineOffsets,
+  onScreenCast,
+  type ShotPlan,
+} from "../../shared/shot-plan";
 import { type JobSound, placeLayers, soundToSend } from "../../shared/sound";
 import type { JobSegment } from "../../shared/speech";
 import { dialogueCuts, isRead, speechCutOff, speechTimeline, wantedSec } from "../../shared/speech";
@@ -1331,7 +1338,31 @@ export async function carryToCopy(
     restageFrom: carried.restageFrom,
     ownModels: carried.ownModels,
   });
-  if (made.restageFrom) await beginStaging(keyOf(sessionId, copyId));
+  const key = keyOf(sessionId, copyId);
+  if (ownModels) {
+    if (made.restageFrom) await beginStaging(key);
+    return;
+  }
+  if (source && stagingCarriesAsIs(source, copy, placeId, modelsOf(made))) {
+    await carryStaging(key, made, source);
+  }
+}
+
+async function carryStaging(key: string, copy: VideoJob, source: VideoJob): Promise<void> {
+  if (!source.plan) return;
+  await shareIfThere(join(jobDir(source), "shot-list.json"), join(jobDir(copy), "shot-list.json"));
+  await settleStaged(key, copy, source.plan, source.live);
+  await followVoicesOf(key, await assets());
+  await noteOverBudget(key, "after-staging");
+  tellStagingSettled(copy.sessionId);
+}
+
+async function shareIfThere(from: string, to: string): Promise<void> {
+  try {
+    await shareFile(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 }
 
 const stagings = new Map<string, AbortController>();
@@ -2619,32 +2650,41 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
       console.log(`[video] ${job.scriptId}: staging dropped, the script changed`);
       return;
     }
-    await writeJsonAtomic(join(jobDir(job), "plan.json"), plan);
-    if (live) await writeJsonAtomic(join(jobDir(job), "live-plan.json"), live);
+    await settleStaged(key, job, plan, live);
     measuredSince("plan", startedAt);
-    const available = await availabilityIn(job.seriesId);
-    const firstOfSeries = !(await readLook(job.seriesId));
-    await update(key, (j) => {
-      if (j.plan || j.createdAt !== job.createdAt) return j;
-      const { planningSteps: _, restageFrom: __, rewordedFrom: from, ...rest } = j;
-      const applied = live ? applyLivePlan(rest, live) : applyPlan(rest, plan);
-      const planned = from ? { ...applied, reworded: reworded(from, applied.shots) } : applied;
-      const staging = available(
-        withSpeech({
-          ...planned,
-          stagedDirection: job.direction ?? [],
-          ...(live ? { pause: firstOfSeries && !j.reviewed } : {}),
-          phaseStartedAt: nowIso(),
-        }),
-      );
-      return staging.status === "idle" ? staging : withFirstPass(staging, nowIso());
-    });
   } catch (error) {
     if (signal.aborted || error instanceof StagingStopped) return;
     await fail(key, error);
   } finally {
     releaseScene();
   }
+}
+
+async function settleStaged(
+  key: string,
+  job: VideoJob,
+  plan: ShotPlan,
+  live: LiveDirection | undefined,
+): Promise<void> {
+  await writeJsonAtomic(join(jobDir(job), "plan.json"), plan);
+  if (live) await writeJsonAtomic(join(jobDir(job), "live-plan.json"), live);
+  const available = await availabilityIn(job.seriesId);
+  const firstOfSeries = !(await readLook(job.seriesId));
+  await update(key, (j) => {
+    if (j.plan || j.createdAt !== job.createdAt) return j;
+    const { planningSteps: _, restageFrom: __, rewordedFrom: from, ...rest } = j;
+    const applied = live ? applyLivePlan(rest, live) : applyPlan(rest, plan);
+    const planned = from ? { ...applied, reworded: reworded(from, applied.shots) } : applied;
+    const staging = available(
+      withSpeech({
+        ...planned,
+        stagedDirection: job.direction ?? [],
+        ...(live ? { pause: firstOfSeries && !j.reviewed } : {}),
+        phaseStartedAt: nowIso(),
+      }),
+    );
+    return staging.status === "idle" ? staging : withFirstPass(staging, nowIso());
+  });
 }
 
 async function runSpeechTimeline(key: string, job: VideoJob) {

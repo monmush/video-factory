@@ -14,6 +14,7 @@ export const nextBuildChanges: string[] = [
   "Ngân sách gọn trong một ô trên thanh công cụ; bấm vào để xem và xử lý các video vượt.",
   "Kịch bản đang rút gọn ghi rõ trên thẻ, giữ nguyên chỗ và số, và hoàn tác được.",
   "Dàn dựng dễ đọc hơn: mỗi cảnh một dòng gồm ai nói, lời thoại, góc máy và số giây; bấm vào cảnh để xem mô tả.",
+  "Số của kịch bản không còn đổi khi nhân bản, xóa hay ghim; bản nhân bản giữ luôn dàn dựng.",
 ];
 
 const RELEASES: Release[] = [

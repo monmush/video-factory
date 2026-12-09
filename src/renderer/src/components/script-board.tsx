@@ -1,4 +1,4 @@
-import { boardOrder, formatSeconds, formatSecondsShort } from "@shared/board";
+import { boardOrder, formatSeconds, formatSecondsShort, numberIn } from "@shared/board";
 import { formatCost } from "@shared/credits";
 import { editsInPlace } from "@shared/edit-in-place";
 import type { Script } from "@shared/ipc";
@@ -222,7 +222,7 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const entries: Stack[] = stacked
     ? stacks
     : scripts.map((script) => ({ root: script.id, top: script, members: [script] }));
-  const numberOf = (id: string) => scripts.findIndex((s) => s.id === id) + 1;
+  const numberOf = (id: string) => numberIn(scripts, id);
   const versionsOf = (id: string): VersionPlace | null => {
     const stack = stacked ? stackOf(stacks, id) : undefined;
     if (!stack || stack.members.length < 2 || stack.top.id !== id) return null;

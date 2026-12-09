@@ -1,4 +1,4 @@
-import { beingShortened, formatSeconds } from "@shared/board";
+import { beingShortened, formatSeconds, scriptNumber } from "@shared/board";
 import type { BatchBudget } from "@shared/cost/budget-batch";
 import type { Script } from "@shared/ipc";
 import { scriptSeconds } from "@shared/pace";
@@ -82,7 +82,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
   const layout = layoutFor(unstarted.length, preferredLayout);
   const grid = layout === "gallery";
   const openCards = toggled.layout === layout ? toggled.cards : {};
-  const number = (s: Script) => batch.order.indexOf(s) + 1;
+  const number = scriptNumber;
 
   if (unstarted.length === 0) {
     return (

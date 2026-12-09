@@ -1,4 +1,4 @@
-import { boardOrder } from "@shared/board";
+import { numberIn } from "@shared/board";
 import { batchSpending } from "@shared/cost/batch-spending";
 import {
   type BatchBudget,
@@ -197,10 +197,9 @@ export interface ScriptsOf {
 }
 
 export function scriptsOf(scripts: Script[]): ScriptsOf {
-  const ordered = boardOrder(scripts);
   return {
     scriptOf: (id) => scripts.find((s) => s.id === id),
-    numberOf: (id) => ordered.findIndex((s) => s.id === id) + 1,
+    numberOf: (id) => numberIn(scripts, id),
   };
 }
 

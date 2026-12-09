@@ -241,6 +241,5 @@ Fixture providers, the operator's own Claude, a clone of the 13:22 data, budget 
 - A video started before the budget that is over it can only be kept, not brought back to the budget.
 - In fixture mode with the fixture text AI, "Rút gọn" reports a script as shortened without making it shorter, and director limits have no visible effect, so `fit_to_budget` leaves the price as it was. With the operator's own Claude both work (above).
 - A script's mark that it was brought to the budget is kept when the budget amount changes.
-- "Nhân bản" and the other hand-made versions are still put right after their original, so later cards change number; and "Nhân bản" of a staged script starts a dàn dựng of the copy by itself. Only assistant edits add versions at the end.
 - A script shortened under a stack (not on top) is shortened without being seen; only outside agents and the chat can name such a script.
 - The ceiling counts the app's estimates of each step, not the provider's bill.

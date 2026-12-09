@@ -1,4 +1,4 @@
-import { clampTarget, statedLength } from "../shared/board";
+import { clampTarget, scriptByNumber, scriptNumber, statedLength } from "../shared/board";
 import { cleanCues } from "../shared/cues";
 import type { AvailableFormat } from "../shared/formats";
 import type { Asset, Script, ScriptLine } from "../shared/ipc";
@@ -216,7 +216,7 @@ const ROUTER_SYSTEM = (
 ) => `Bạn điều phối một bảng kịch bản video ngắn. Người dùng gửi một yêu cầu; chọn đúng một hành động.
 
 - "add": viết thêm kịch bản mới (ví dụ "tạo 5 kịch bản", "thêm 3 cái về tình bạn"). Lập kế hoạch luôn: mỗi kịch bản một tiêu đề (${TITLE_RULE}) và một hook (${HOOK_RULE}). Các đề tài phải khác nhau rõ rệt về ý, tình huống và kiểu mở đầu, không trùng các kịch bản đang có hay danh sách đã dùng. Không nêu số lượng thì viết ${DEFAULT_COUNT}; tối đa ${MAX_COUNT}. "direction" là phần yêu cầu chung cho người viết (rỗng nếu không có).
-- "edit": sửa kịch bản đang có (ví dụ "đổi tất cả sang buổi tối", "#3 ngắn hơn"). "targets" là các số thứ tự, hoặc "all". Nếu người dùng đính kèm kịch bản thì mặc định sửa các kịch bản đó. "instruction" là yêu cầu sửa, viết rõ để áp dụng cho từng kịch bản.
+- "edit": sửa kịch bản đang có (ví dụ "đổi tất cả sang buổi tối", "#3 ngắn hơn"). "targets" là các số # của kịch bản, hoặc "all". Nếu người dùng đính kèm kịch bản thì mặc định sửa các kịch bản đó. "instruction" là yêu cầu sửa, viết rõ để áp dụng cho từng kịch bản.
 - "reply": câu hỏi hoặc trò chuyện không cần viết hay sửa; trả lời ngắn bằng tiếng Việt.
 
 Với "add" và "edit": "targetSec" là độ dài video người dùng yêu cầu, tính bằng giây (ví dụ "30 giây" là 30, "1 phút" là 60); không nêu độ dài thì để null.
@@ -237,9 +237,9 @@ export async function route(
   if (textAiMode() === "fixture") return fixtureRoute(ctx, board, text, refs);
 
   const listed = board.length
-    ? board.map((s, i) => `#${i + 1}. ${s.title || "(đang viết)"} — ${s.hook}`).join("\n")
+    ? board.map((s) => `#${scriptNumber(s)}. ${s.title || "(đang viết)"} — ${s.hook}`).join("\n")
     : "(Chưa có kịch bản.)";
-  const attached = board.flatMap((s, i) => (refs.includes(s.id) ? `#${i + 1}` : []));
+  const attached = board.flatMap((s) => (refs.includes(s.id) ? `#${scriptNumber(s)}` : []));
   const answer = await askText({
     system: ROUTER_SYSTEM(ctx),
     prompt: `Các kịch bản đang có:\n${listed}\n${avoidBlock(ctx)}\n\n${
@@ -454,9 +454,9 @@ export function fixtureRoute(
   const wantsMore = /\b(tạo|thêm|viết)\b/i.test(text) && !refs.length && !numbers.length;
   if (board.length && !wantsMore) {
     const targets = refs.length
-      ? board.flatMap((s, i) => (refs.includes(s.id) ? i + 1 : []))
+      ? board.flatMap((s) => (refs.includes(s.id) ? scriptNumber(s) : []))
       : numbers.length
-        ? numbers.filter((n) => n >= 1 && n <= board.length)
+        ? numbers.filter((n) => scriptByNumber(board, n))
         : "all";
     return { action: "edit", targets, instruction: text, targetSec };
   }

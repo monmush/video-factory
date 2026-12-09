@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { deleteSession } from "@anthropic-ai/claude-agent-sdk";
 import { BrowserWindow } from "electron";
-import { boardOrder } from "../../shared/board";
+import { boardOrder, numberIn, scriptByNumber } from "../../shared/board";
 import {
   type Board,
   type ChatAttachment,
@@ -125,7 +125,7 @@ async function systemPrompt(sessionId: string) {
     ? `\n## Đã dùng trong series (không lặp lại ý, thành ngữ hay câu đùa)\n${ctx.avoid.map((t) => `- ${t}`).join("\n")}`
     : "";
   return `Bạn là trợ lý biên kịch và dựng video trong ứng dụng làm video ngắn dọc. Người dùng là nhân viên nội dung: họ duyệt kịch bản và video, không tự viết, không phải đạo diễn.
-Bảng kịch bản nằm cạnh khung chat. Mọi thay đổi phải qua các công cụ board; kịch bản đánh số #1, #2… theo thứ tự trên bảng. Tin nhắn có thể ghi "Kịch bản đính kèm" là các kịch bản người dùng đang chọn: mặc định yêu cầu áp dụng cho chúng.
+Bảng kịch bản nằm cạnh khung chat. Mọi thay đổi phải qua các công cụ board; mỗi kịch bản có một số (#1, #2…) gắn với nó suốt phiên: kéo đổi chỗ, xóa hay tạo bản sao không đổi số của kịch bản nào; bản sao và bản mới nhận số mới. Tin nhắn có thể ghi "Kịch bản đính kèm" là các kịch bản người dùng đang chọn: mặc định yêu cầu áp dụng cho chúng.
 
 ## Cách làm
 - Viết thêm kịch bản: add_scripts. Bạn tự lập tiêu đề (${writer.TITLE_RULE}) và hook (${writer.HOOK_RULE}) cho từng kịch bản; các đề tài khác nhau rõ rệt và không trùng kịch bản đang có hay danh sách đã dùng. Không nêu số lượng thì viết ${writer.DEFAULT_COUNT}.
@@ -257,7 +257,7 @@ function armIdle(sessionId: string) {
 function handEditedNumbers(b: Board): string[] {
   const ordered = boardOrder(b.scripts);
   return (b.handEdited ?? []).flatMap((id) => {
-    const n = ordered.findIndex((s) => s.id === id) + 1;
+    const n = numberIn(ordered, id);
     return n ? [`#${n}`] : [];
   });
 }
@@ -270,7 +270,7 @@ const handEditNote = (numbers: string[]) =>
 async function messageContent(sessionId: string, user: ChatMessage, editedByHand: string[]) {
   const ordered = await board.orderedScripts(sessionId);
   const numbers = (user.refs ?? []).flatMap((id) => {
-    const n = ordered.findIndex((s) => s.id === id) + 1;
+    const n = numberIn(ordered, id);
     return n ? [`#${n}`] : [];
   });
   const text = `${handEditNote(editedByHand)}${numbers.length ? `Kịch bản đính kèm: ${numbers.join(", ")}\n\n` : ""}${user.text}`;
@@ -393,7 +393,7 @@ async function runTurn(sessionId: string, user: ChatMessage, touched: Set<string
         const n = Number(call.json.match(/"number"\s*:\s*(\d+)/)?.[1]);
         if (n) {
           void board.orderedScripts(sessionId).then((ordered) => {
-            const script = ordered[n - 1];
+            const script = scriptByNumber(ordered, n);
             if (script && s.turn === turn && turn.tools.has(id)) {
               turn.writing.add(script.id);
               scheduleLive(sessionId);

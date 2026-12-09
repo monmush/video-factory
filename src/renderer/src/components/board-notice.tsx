@@ -1,4 +1,4 @@
-import { boardOrder } from "@shared/board";
+import { boardOrder, scriptNumber } from "@shared/board";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { api } from "@/lib/api";
@@ -29,16 +29,16 @@ export function BoardToast({
   }, [notice, setNotice]);
 
   const scripts = board ? boardOrder(board.scripts) : [];
-  const undoNumber = notice?.undoOf
-    ? scripts.findIndex((s) => s.id === notice.undoOf && s.changeUndo)
-    : -1;
+  const undone = notice?.undoOf
+    ? scripts.find((s) => s.id === notice.undoOf && s.changeUndo)
+    : undefined;
   const stillUndoable = (notice?.undoMany ?? []).filter((id) =>
     scripts.some((s) => s.id === id && s.changeUndo),
   );
   const shown: BoardNotice | null =
     (error ?? own.error)
       ? { text: (error ?? own.error) as string }
-      : (notice?.undoOf && undoNumber < 0) || (notice?.undoMany && !stillUndoable.length)
+      : (notice?.undoOf && !undone) || (notice?.undoMany && !stillUndoable.length)
         ? null
         : notice;
   if (!shown) return null;
@@ -83,7 +83,9 @@ export function BoardToast({
       >
         {shown.text}
         {shown.undoOf && (
-          <span className="text-muted-foreground tabular-nums">#{undoNumber + 1}</span>
+          <span className="text-muted-foreground tabular-nums">
+            #{undone ? scriptNumber(undone) : 0}
+          </span>
         )}
         {shown.restore || shown.undoOf || shown.undoMany ? (
           <>

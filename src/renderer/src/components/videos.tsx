@@ -1,4 +1,4 @@
-import { boardOrder, formatClock, formatSeconds } from "@shared/board";
+import { formatClock, formatSeconds, scriptNumber } from "@shared/board";
 import { priceWithSpentUsd, waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { spentUsd } from "@shared/cost/charges";
 import { costToFinishUsd, inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
@@ -194,7 +194,6 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     );
   }
   if (!board || !session || !state) return null;
-  const order = boardOrder(board.scripts);
   const committed = committedIds(session, board.scripts);
   const finished = finishedScripts(board.scripts);
   const sent = finished.filter((s) => committed.includes(s.id));
@@ -222,7 +221,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
             key={script.id}
             sessionId={sessionId}
             script={script}
-            number={order.indexOf(script) + 1}
+            number={scriptNumber(script)}
             job={state.jobs.get(script.id) ?? null}
             averages={state.averages}
             make={make}

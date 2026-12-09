@@ -101,6 +101,7 @@ export type ScriptBrief = (
 
 export interface Script {
   id: string;
+  number?: number;
   title: string;
   hook: string;
   lines: ScriptLine[];
