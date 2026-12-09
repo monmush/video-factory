@@ -255,6 +255,7 @@ const job = (frames: JobFrame[], shots: JobShot[], motion = "m"): VideoJob =>
         routes: shots.map(() => ({ route: "motion", input: { prompt: motion } })),
       },
     },
+    placeId: "room",
     frames,
     shots,
   }) as unknown as VideoJob;
@@ -278,6 +279,26 @@ describe("what the store holds for a staged video right now", () => {
       items,
       assets: ASSETS,
     }).shots[0]?.materialClip?.id;
+
+  it("never links a picture or clip made in another place, but keeps what a video already made", () => {
+    const elsewhere = [
+      { assetId: "a", imageIds: ["a1"] },
+      { assetId: "garden", imageIds: ["g1"] },
+    ];
+    const garden = {
+      items: store.items.map((i) => ({ ...i, madeFrom: elsewhere })),
+      assets: [...ASSETS, { id: "garden", images: [{ id: "g1" }] }],
+    };
+    const linked = withMaterialAvailability(
+      job([frame({ material: "p1" })], [motionShot()]),
+      store,
+    );
+    const moved = withMaterialAvailability(linked, garden);
+    expect(moved.frames[0]?.materialFile).toBeUndefined();
+    expect(moved.shots[0]?.materialClip).toBeUndefined();
+    const made = job([frame({ material: "p1", file: "still.png", source: "material" })], []);
+    expect(withMaterialAvailability(made, garden)).toBe(made);
+  });
 
   it("links a keyed picture to its usable file and a motion shot to the shortest clip long enough", () => {
     const next = withMaterialAvailability(job([frame({ material: "p1" })], [motionShot()]), store);

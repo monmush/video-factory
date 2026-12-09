@@ -3,6 +3,7 @@ import type { Workspace } from "../../shared/ipc";
 import {
   type ClipWanted,
   type MaterialItem,
+  madeInPlace,
   reuseOn,
   shortestClipFrom,
   usablePicture,
@@ -98,23 +99,28 @@ export async function availabilityIn(seriesId: string): Promise<(job: VideoJob) 
   return (job) => withMaterialAvailability(job, { items, assets: ws.assets });
 }
 
+type MaterialFor = Pick<VideoJob, "seriesId" | "placeId">;
+
+const materialInPlace = async (job: MaterialFor) =>
+  (await listMaterial(job.seriesId)).filter((i) => madeInPlace(i, job.placeId));
+
 export async function storedPicture(
-  seriesId: string,
+  job: MaterialFor,
   key: string,
 ): Promise<MaterialItem | undefined> {
   const ws = await getWorkspace();
-  if (!reuseInSeries(ws, seriesId)) return undefined;
-  return usablePicture(await listMaterial(seriesId), ws.assets, key);
+  if (!reuseInSeries(ws, job.seriesId)) return undefined;
+  return usablePicture(await materialInPlace(job), ws.assets, key);
 }
 
 export async function storedClip(
-  job: Pick<VideoJob, "seriesId">,
+  job: MaterialFor,
   pictureKey: string,
   want: ClipWanted & { motion: string },
 ): Promise<MaterialItem | undefined> {
   const ws = await getWorkspace();
   if (!reuseInSeries(ws, job.seriesId)) return undefined;
-  const items = await listMaterial(job.seriesId);
+  const items = await materialInPlace(job);
   const picture = usablePicture(items, ws.assets, pictureKey);
   if (!picture) return undefined;
   return shortestClipFrom(items, ws.assets, {

@@ -89,6 +89,12 @@ export function materialState(item: MaterialItem, assets: readonly AssetPhotos[]
 export const canBeReused = (item: MaterialItem, assets: readonly AssetPhotos[]) =>
   materialState(item, assets) === "current";
 
+export const madeInPlace = (
+  item: Pick<MaterialItem, "madeFrom" | "people">,
+  placeId: string | undefined,
+): boolean =>
+  item.madeFrom.every((from) => item.people.includes(from.assetId) || from.assetId === placeId);
+
 type DraftOf<T> = Omit<T, "id" | "file" | "kept" | "reusable" | "uses" | "pictureId">;
 
 export type PictureDraft = DraftOf<MaterialItem> & { kind: "picture"; key?: string };

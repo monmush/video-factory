@@ -3,6 +3,7 @@ import {
   type AssetPhotos,
   canBeReused,
   type MaterialItem,
+  madeInPlace,
   plannedMotion,
   type SceneSeat,
   type SceneSetup,
@@ -271,7 +272,13 @@ function restingKeys(input: OfferInput) {
 const offerOrder = (a: Candidate, b: Candidate) =>
   Number(b.kept) - Number(a.kept) || a.uses - b.uses || newestFirst(a.at, b.at);
 
-export function materialOffer(input: OfferInput): MaterialOffer | null {
+const inPlace = (input: OfferInput): OfferInput =>
+  input.placeId === null
+    ? input
+    : { ...input, items: input.items.filter((i) => madeInPlace(i, input.placeId ?? undefined)) };
+
+export function materialOffer(given: OfferInput): MaterialOffer | null {
+  const input = inPlace(given);
   const scene = sceneFor(input);
   if (!scene) return null;
   const resting = restingKeys(input);
@@ -355,7 +362,8 @@ function shotAvailability(
   return rest;
 }
 
-export function withMaterialAvailability(job: VideoJob, store: Store): VideoJob {
+export function withMaterialAvailability(job: VideoJob, all: Store): VideoJob {
+  const store = { ...all, items: all.items.filter((i) => madeInPlace(i, job.placeId)) };
   const frames = job.frames.map((f) => frameAvailability(f, store));
   const shots = job.shots.map((s) => shotAvailability(job, s, frames, store));
   const framesChanged = frames.some((f, i) => f !== job.frames[i]);

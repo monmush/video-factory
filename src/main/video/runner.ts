@@ -2421,7 +2421,7 @@ async function clipFromAnotherVideo(
 
 async function takenFromMaterial(key: string, job: VideoJob, frame: JobFrame): Promise<boolean> {
   const item = mayTakeFromMaterial(job, frame)
-    ? await storedPicture(job.seriesId, frame.material as string)
+    ? await storedPicture(job, frame.material as string)
     : undefined;
   const patchFrame = patchFrameOf(key, frame.id);
   if (!item) {
