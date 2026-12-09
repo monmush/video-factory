@@ -402,7 +402,7 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
   }).length;
 
   return (
-    <div className="flex items-center justify-end gap-2.5">
+    <div className="flex flex-wrap items-center justify-end gap-2.5">
       {(making > 1 || orderOpen(batch.session.order)) && (
         <HoldButton
           tone="stop"
@@ -879,9 +879,9 @@ function VideoCard({
         staging.status === "staging" && (job?.planningSteps?.at(-1) ?? "Đọc kịch bản"),
       )}
     >
-      <div className="flex min-h-9 items-center gap-2.5">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <span className="w-5 text-xs text-muted-foreground tabular-nums">#{number}</span>
-        <h3 className="min-w-0 flex-1 truncate font-semibold">
+        <h3 className="min-w-32 flex-1 truncate font-semibold">
           {script.title}
           {script.version && (
             <span className="ml-1.5 text-xs font-normal text-muted-foreground">

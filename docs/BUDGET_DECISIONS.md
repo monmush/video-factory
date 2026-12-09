@@ -40,7 +40,7 @@ The operator sets how much one video may cost. The app picks the model and the l
 
 ## Where the budget lives
 
-- **`series.budget = { usd, model }`** in the saved series (`src/shared/cost/budget.ts`, validated by `seriesBudget`). There is no budget field on a session or a video. Old series have none and behave as before.
+- **`series.budget = { usd, model, auto }`** in the saved series (`src/shared/cost/budget.ts`, validated by `seriesBudget`). There is no budget field on a session or a video. Old series have none and behave as before.
 - **`model` is Tự động's pick**: the best model in `BUDGET_MODEL_ORDER` whose price at the series length fits the budget:
   1. Happy Wan
   2. MiniMax H3 Max Turbo
@@ -48,7 +48,8 @@ The operator sets how much one video may cost. The app picks the model and the l
   4. Gemini Omni Flash
 
   When none fits, it takes the cheapest. Main computes the pick with learned prices (`autoModel`) and saves it. It is picked again when the series length or its models change (`repickBudgetModel`).
-- **`seriesPickedModels(series)`** is what the app makes with. It is the series' hand-picked models, with the budget's model for speech and motion where nothing was picked by hand. A speaking model picked by hand is kept even under a budget.
+- **Or the operator's pick** (`auto: false`, since 9 December evening): in the budget panel the operator picks Tự động or one model that fits the amount at the series length. A model that does not fit cannot be picked. Under a budget the speaking model is chosen only there: in the "Mô hình" menu, "Video nhân vật nói" has no list and opens the budget panel. The chips name the model really used. `read_prices` and the tools say whether the model is Tự động's or picked.
+- **`seriesPickedModels(series)`** is what the app makes with. Under a budget the speaking model is always the budget's model; the motion model is the series' own pick, or the budget's model when there is none. The other kinds keep the series' picks.
 - **A new series can have its budget from the start.** The home "Series mới" form has "Ngân sách" beside the models, empty by default, with the same panel as the series page (`NewSeriesBudgetChip` and `BudgetPanel` in `budget-chip.tsx`). Its prices come from the same estimate without series videos (`newSeriesBudgetPrices`). With a budget, the models chip shows Tự động with the budget's model. The draft survives leaving the screen like the other fields.
   - Creating the series checks the amount and the length with the same rule and refusal text as `setBudget` (`assertBudgetFits`, `budgetAt`), and saves the series with the budget and Tự động's model at once (`saveNewSeries` in `series-actions.ts`).
   - The length is saved by `setBudget` itself, once the direction has been drafted (`budgetOnceDrafted`), because writing a length earlier would stop the drafting. A length the operator picked in the panel wins; without one, `setBudget` keeps the drafted length when it fits, otherwise the longest that fits. If the operator changes the budget in the meantime, this step is skipped.
@@ -92,8 +93,8 @@ The operator sets how much one video may cost. The app picks the model and the l
 - **It waits for the operator.** Its card at Dàn dựng and at Video shows its price in red with "Đưa về ngân sách" and "Giữ nguyên" in place of the start button.
 - **Every start path holds it back:**
   - `start` refuses it with `Video vượt ngân sách: $X trên $Y. Chọn Đưa về ngân sách hoặc Giữ nguyên.`;
-  - "Giữ để tạo hết N video" (`runAll`) skips it, and the toolbar says "Chưa tạo N video vượt ngân sách";
-  - an order leaves it out (`over-budget`), and its quote counts it (`OrderQuote.overBudget`), shown beside the hold button.
+  - "Giữ để tạo hết N video" (`runAll`) skips it; the budget meter's count includes it;
+  - an order leaves it out (`over-budget`), and its quote counts it (`OrderQuote.overBudget`).
 - **Giữ nguyên** sets `keptOverBudget`. After that the normal start button appears, and the ceiling is the video's own price × 1.3.
 
 ## Đưa về ngân sách
@@ -123,19 +124,13 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
   - "Bỏ ngân sách" (outline) and "Lưu" (primary).
 
   The models chip shows the model Tự động follows.
-- **Kịch bản**, in the toolbar:
-  - "N kịch bản vượt ngân sách" with "Rút gọn". It rewrites them on the operator's own Claude to fit the series length, keeping the main idea and the closing line. With paid text chosen in Settings, it and "Đưa về ngân sách" refuse with `Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản`; they never pay for text. Scripts it could not shorten are named in the answer.
-  - "Khoảng $X trên $Y" with a thin bar.
-
-  Script cards show no price and no warning.
-- **Dàn dựng**:
-  - in the toolbar, "Tổng $X trên $Y";
-  - on its own row under the toolbar, "N video vượt ngân sách" with "Đưa cả N về ngân sách";
-  - on each card over budget, its price in red, with "Đưa về ngân sách" and "Giữ nguyên".
-- **Video**:
-  - on a card at its ceiling, "Cần thêm $X để xong", then "Dừng" and the hold "Tiếp tục" with the price;
-  - in the toolbar, "Tổng $X trên $Y", counted by `batchSpending` (see "The batch total" below) over the scripts sent to Video;
-  - once every video of the batch is finished or stopped, "N video xong, M video trong ngân sách".
+- **The budget meter** (`BudgetMeter` in `budget-bar.tsx`) is the only budget item in the toolbar of Kịch bản, Dàn dựng and Video, in the same place: "$X / $Y" over a thin bar, muted within the budget and red over it. In a narrow column the "/ $Y" part is hidden. A red count sits beside it when videos are over the budget or waiting at their ceiling. Without a budget there is no meter and the toolbar is as before.
+- **Tapping the meter** opens the exceptions. First one sentence on what the number is made of, leaving out parts that are zero. Then one row per exception (number, title, red price and that step's actions), and the "all" action once at the top when there are two or more. Focus stays on the meter unless the popover was opened from the keyboard, so Enter cannot stop or restage a video by accident. The list scrolls when long.
+  - **Kịch bản**: "Ước tính N kịch bản chưa gửi làm video" (or "Giá" when all are staged), counted by `batchTotal`. An unstaged script over the budget: "Khoảng $X" with "Rút gọn"; "Rút gọn cả N" at the top. "Rút gọn" rewrites on the operator's own Claude to fit the series length, keeping the main idea and the closing line. With paid text chosen in Settings, it and "Đưa về ngân sách" refuse with `Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản`; they never pay for text. A staged script over the budget shows the Dàn dựng actions.
+  - **Dàn dựng**: "Giá N video chưa bắt đầu tạo". A video over the budget: its price, "Đưa về ngân sách", "Giữ nguyên"; "Đưa cả N về ngân sách" at the top.
+  - **Video**: spent, underway and still to make from `batchSpending` (see "The batch total" below), then "N video xong, M trong ngân sách" once the batch is settled, and how many videos started before the budget are not counted. Videos waiting at their ceiling come first ("Cần thêm $X", "Dừng", hold "Tiếp tục $X"), then videos over the budget ("Giữ nguyên" only for one already started).
+- **Cards mark only the exception.** A script card at Kịch bản, and a card at Dàn dựng and Video, shows its price in red when it is over the budget, with the card's own actions. A card within the budget shows nothing about the budget. A card at its ceiling keeps "Cần thêm", "Dừng" and "Tiếp tục".
+- **Buttons**: each toolbar keeps its step actions, at most one filled and one outline button. When the column is too narrow for one line, the toolbar wraps to a second line rather than cutting the meter off.
 
 ## The batch total
 
@@ -189,7 +184,24 @@ Fixture providers, the operator's own Claude for text and the director, a clone 
 - Shortened scripts keep the product line and the closing call to the shopping cart. They keep the turn of the story but lose texture: lines get clipped ("Sửa mặt à?"), and in #3 the husband drops out and Hy An speaks only the closing line.
 - The series direction asks for "8 to 10 lines, 28 to 35 seconds". At a 20 s budget length the writer follows the length, so the direction and the budget disagree; the operator is not told.
 - The director respected the limits it was given (one picture, no moving shot for the 52 s script).
-- **Estimates before dàn dựng are high for this series:** a 24 s script was estimated at $2.82 and staged at $1.90; a 31 s script at $3.64, staged at $2.18. So "Rút gọn" offers to cut scripts that would fit once staged.
+- **Estimates before dàn dựng were high for this series:** a 24 s script was estimated at $2.82 and staged at $1.90; a 31 s script at $3.64, staged at $2.18. So "Rút gọn" offered to cut scripts that would fit once staged. Fixed the same evening (see below).
+
+## The estimate after learning the series' shape (9 December evening)
+
+Two changes in `before-staging.ts` and `director-limits.ts`:
+
+- **A part with no series video on its model** learns the series' shape from its videos on any model (`shapeUsdPerSecOf`): how many pictures, speaking and moving seconds per promised second, priced at the new model's unit prices. Only then does it fall back to all videos on that model and to the typical shape.
+- **Under a budget** the estimate caps pictures and moving seconds at the director limits the budget gives (`priceBeforeStagingUsd`).
+
+Measured on the series of the tries above with Gemini Omni Flash (data of 9 December, 13:22); finished 20 s Omni Flash videos cost $1.31 and $1.46:
+
+| Script | Before | After, no budget | After, $2.00 budget | Staged |
+|---|---|---|---|---|
+| 20 s | $2.35 | $1.45 | $1.45 | |
+| 24 s | $2.82 | $1.74 | $1.74 | $1.90 |
+| 31 s | $3.64 | $2.24 | $1.89 | $2.18 |
+
+The series' Omni videos had no moving shots, so the learned moving part is $0.
 - While "Rút gọn" runs, the scripts show as being written and leave the toolbar count and total until they come back.
 
 ## Not done
@@ -197,6 +209,5 @@ Fixture providers, the operator's own Claude for text and the director, a clone 
 - On the home form the panel's length list starts from the series' default length; a length stated in the description is only known after drafting, so it is kept only when the operator did not pick one.
 - A video started before the budget that is over it can only be kept, not brought back to the budget.
 - In fixture mode with the fixture text AI, "Rút gọn" reports a script as shortened without making it shorter, and director limits have no visible effect, so `fit_to_budget` leaves the price as it was. With the operator's own Claude both work (above).
-- The estimate before dàn dựng does not account for the director limits a budget adds, so it is high for budgeted series.
 - A script's mark that it was brought to the budget is kept when the budget amount changes.
 - The ceiling counts the app's estimates of each step, not the provider's bill.

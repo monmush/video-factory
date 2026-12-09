@@ -225,7 +225,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
     });
 
   return (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       {scripts.length > 0 && <LayoutToggle sessionId={sessionId} layout={layout} />}
       {canStack && <StackToggle on={stacked} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}

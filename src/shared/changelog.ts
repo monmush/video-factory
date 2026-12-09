@@ -11,6 +11,7 @@ export const nextBuildChanges: string[] = [
   "Đặt ngân sách ngay khi tạo series mới ở trang chủ.",
   "Thêm độ dài video 20 giây.",
   "Trang series hiện cài đặt rộng rãi, ô nhập yêu cầu luôn nằm ở cuối trang.",
+  "Ngân sách gọn trong một ô trên thanh công cụ; bấm vào để xem và xử lý các video vượt.",
 ];
 
 const RELEASES: Release[] = [

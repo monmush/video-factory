@@ -443,7 +443,7 @@ export function StagingToolbar({ sessionId }: { sessionId: string }) {
     batch.make.needsCheck(commitIds) ? batch.make.open(commitIds) : run(() => commit(commitIds));
 
   return (
-    <div className="flex items-center justify-end gap-2.5">
+    <div className="flex flex-wrap items-center justify-end gap-2.5">
       {unstarted.length > 0 && (
         <LayoutToggle sessionId={sessionId} layout={layoutFor(unstarted.length, preferredLayout)} />
       )}

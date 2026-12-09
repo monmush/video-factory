@@ -93,8 +93,15 @@ function BudgetMeter({
           </span>
         )}
       </PopoverTrigger>
-      <PopoverPopup side="bottom" align="end" className="w-[26rem]">
-        <div className="flex flex-col gap-3 text-sm">{children}</div>
+      <PopoverPopup
+        side="bottom"
+        align="end"
+        className="w-[26rem]"
+        initialFocus={(openedBy) => openedBy === "keyboard"}
+      >
+        <div className="-mx-1 flex max-h-[min(36rem,70vh)] flex-col gap-3 overflow-y-auto px-1 text-sm">
+          {children}
+        </div>
       </PopoverPopup>
     </Popover>
   );
@@ -283,7 +290,8 @@ export function ScriptsBudget({
   return (
     <BudgetMeter usd={total.usd} capUsd={total.capUsd} count={total.over.length}>
       <Summary>
-        Ước tính {scriptIds.length} kịch bản chưa gửi làm video, {perVideo(budget)}.
+        {scriptIds.some((id) => !lineOf(budget, id)?.exact) ? "Ước tính" : "Giá"} {scriptIds.length}{" "}
+        kịch bản chưa gửi làm video, {perVideo(budget)}.
       </Summary>
       <OverLines
         sessionId={sessionId}
@@ -485,11 +493,20 @@ export function VideosBudget({
         {sentenceOf([...spendingParts(made), perVideo(budget)])}
         {made.settled && ` ${made.done} video xong, ${made.inside} trong ngân sách.`}
         {made.madeBeforeBudget > 0 &&
-          ` ${made.madeBeforeBudget} video bắt đầu trước khi có ngân sách không tính.`}
+          ` Không tính ${made.madeBeforeBudget} video bắt đầu trước khi có ngân sách.`}
       </Summary>
       <FitAll sessionId={sessionId} scriptIds={restage} />
       {waiting.length + atCeiling.length > 0 && (
         <ul className="flex flex-col gap-2.5">
+          {atCeiling.map((id) => (
+            <OverRow key={id} number={scripts.numberOf(id)} script={scripts.scriptOf(id)}>
+              <CeilingRow
+                sessionId={sessionId}
+                scriptId={id}
+                neededUsd={jobOf(id)?.atCeiling?.neededUsd ?? 0}
+              />
+            </OverRow>
+          ))}
           {waiting.map((id) => {
             const job = jobOf(id);
             if (!job) return null;
@@ -505,15 +522,6 @@ export function VideosBudget({
               </OverRow>
             );
           })}
-          {atCeiling.map((id) => (
-            <OverRow key={id} number={scripts.numberOf(id)} script={scripts.scriptOf(id)}>
-              <CeilingRow
-                sessionId={sessionId}
-                scriptId={id}
-                neededUsd={jobOf(id)?.atCeiling?.neededUsd ?? 0}
-              />
-            </OverRow>
-          ))}
         </ul>
       )}
     </BudgetMeter>
