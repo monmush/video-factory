@@ -310,6 +310,20 @@ export interface VideoJob {
   pastCostUsd?: number;
   autoRedos?: number;
   wordDrafts?: WordDraft[];
+  ceilingUsd?: number;
+  keptOverBudget?: true;
+  atCeiling?: AtCeiling;
+  budgetLimits?: DirectorLimits;
+}
+
+export interface AtCeiling {
+  neededUsd: number;
+  at: string;
+}
+
+export interface DirectorLimits {
+  pictures: number;
+  movingSec: number;
 }
 
 export interface JobCut {

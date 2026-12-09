@@ -50,7 +50,7 @@ export const takenFromMaterial = (frame: JobFrame) =>
 export const replaysMaterialClip = (job: VideoJob, shot: JobShot) =>
   Boolean(shot.materialClip) && shot.state !== "done" && !frameFor(job, shot)?.fresh;
 
-const shotToMakeUsd = (job: VideoJob, shot: JobShot) =>
+export const shotToMakeUsd = (job: VideoJob, shot: JobShot) =>
   replaysMaterialClip(job, shot) ? 0 : shotEstimateUsd(job, shot);
 
 const framesToMake = (job: VideoJob) =>
