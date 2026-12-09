@@ -230,3 +230,17 @@ describe("sessionSteps", () => {
     });
   });
 });
+
+describe("sessionSteps while a script is shortened", () => {
+  it("keeps the script on the Dàn dựng step and in its count", () => {
+    const before = sessionSteps(session(), [script("a"), script("b")], new Map(), ROOM);
+    const during = sessionSteps(
+      session(),
+      [script("a"), script("b", { status: "writing", changing: "length" })],
+      new Map(),
+      ROOM,
+    );
+    expect(during.unstarted).toBe(before.unstarted);
+    expect(during.scriptsDone).toBe(false);
+  });
+});

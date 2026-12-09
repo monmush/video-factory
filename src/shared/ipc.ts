@@ -67,6 +67,7 @@ export interface Session {
 export interface ShortenReport {
   shortened: string[];
   notShortened: string[];
+  newVersions: { sourceId: string; versionId: string }[];
 }
 
 export interface FitReport extends ShortenReport {
@@ -112,10 +113,19 @@ export interface Script {
   deletedAt: string | null;
   versionOf?: string;
   version?: number;
-  changing?: "product";
+  changing?: "product" | "length";
+  notShortened?: true;
   changeUndo?:
     | { copy: true }
-    | { copy?: false; productIds: string[]; lines: ScriptLine[]; staging: string };
+    | {
+        copy?: false;
+        productIds: string[];
+        lines: ScriptLine[];
+        staging: string;
+        title?: string;
+        hook?: string;
+        brief?: ScriptBrief;
+      };
   createdAt: string;
   updatedAt: string;
 }

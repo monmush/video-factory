@@ -36,6 +36,16 @@ export function copyScript(
   return { copy, index: scripts.indexOf(last) + 1 };
 }
 
+export function appendVersion(
+  scripts: Script[],
+  source: Script,
+  fields: { id: string; now: string },
+): Script {
+  const { copy } = copyScript(scripts, source, fields);
+  scripts.push(copy);
+  return copy;
+}
+
 export interface VersionPick {
   scriptId: string;
   pickedAt: string;

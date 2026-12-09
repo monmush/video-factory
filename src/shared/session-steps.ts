@@ -1,6 +1,6 @@
-import { boardOrder } from "./board";
+import { beingShortened, boardOrder, inPlay } from "./board";
 import type { Script, Session } from "./ipc";
-import { committedIds, finishedScripts } from "./ready-check";
+import { committedIds } from "./ready-check";
 import { needsStaging, stageable, stagingStatus } from "./staging-status";
 import { leftOutVersion } from "./versions";
 import type { VideoJob } from "./video-job";
@@ -36,7 +36,7 @@ export function sessionSteps(
   hiddenVersions: ReadonlySet<string> = new Set(),
 ): SessionSteps {
   const committed = committedIds(session, scripts);
-  const finished = finishedScripts(scripts);
+  const finished = inPlay(scripts);
   const sent = finished.filter((s) => committed.includes(s.id));
   const sentJobs = jobs ? sent.map((s) => jobs.get(s.id)) : [];
   const done = sentJobs.filter(hasVideo).length;
@@ -44,7 +44,7 @@ export function sessionSteps(
   const onBoard = boardOrder(scripts).filter((s) => s.status !== "failed");
   const statuses = jobs
     ? finished
-        .filter(stageable)
+        .filter((s) => stageable(s) || beingShortened(s))
         .map((s) => ({ id: s.id, status: stagingStatus(jobs.get(s.id), s, seriesPlaceId) }))
         .filter(({ id, status }) => !leftOutVersion(hiddenVersions, id, status, committed))
         .map(({ status }) => status)

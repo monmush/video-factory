@@ -31,7 +31,7 @@ import {
   effectiveMention,
   seriesTargetSec,
 } from "../shared/series-guide";
-import { copyScript } from "../shared/versions";
+import { appendVersion, copyScript } from "../shared/versions";
 import { recordDerived } from "./activity";
 import { applyUndo, dropTouch, recordTouch, type TurnLog, turnUndo } from "./board-undo";
 import { mediaDir, writeJsonAtomic } from "./paths";
@@ -80,7 +80,7 @@ function editTarget(b: Board, locked: ReadonlySet<string>, log: TurnLog, script:
   log.copies ??= new Map();
   const existing = b.scripts.find((x) => x.id === log.copies?.get(script.id) && !x.deletedAt);
   if (existing) return { target: existing, copied: true, created: false };
-  const copy = insertCopy(b, script);
+  const copy = appendVersion(b.scripts, script, { id: randomUUID(), now: now() });
   copy.mark = "edited";
   const undoState = turnUndo(b, log);
   if (undoState) undoState.added = [...(undoState.added ?? []), copy.id];
@@ -807,6 +807,9 @@ export async function undoChange(
       productIds: undo.productIds,
       lines: undo.lines,
       staging: undo.staging,
+      ...(undo.title === undefined ? {} : { title: undo.title }),
+      ...(undo.hook === undefined ? {} : { hook: undo.hook }),
+      ...(undo.brief === undefined ? {} : { brief: undo.brief }),
       mark: null,
       updatedAt: now(),
     });
@@ -972,20 +975,43 @@ export async function agentAdd(
   return { written, failed: results.filter((ok) => !ok).length };
 }
 
+export interface RewriteOptions {
+  openToEdit?: ReadonlySet<string>;
+  shortening?: boolean;
+}
+
+export interface Rewritten {
+  changed: Script[];
+  same: number;
+  failed: number;
+  copied: number;
+  versions: { sourceId: string; versionId: string }[];
+}
+
+const undoOnCard = (before: Script): NonNullable<Script["changeUndo"]> => ({
+  productIds: before.productIds,
+  lines: before.lines,
+  staging: before.staging,
+  title: before.title,
+  hook: before.hook,
+  brief: before.brief,
+});
+
 export async function agentRewrite(
   sessionId: string,
   targets: Script[],
   instruction: string,
   targetSec: number | null,
   log: TurnLog,
-  openToEdit: ReadonlySet<string> = new Set(),
-): Promise<{ changed: Script[]; same: number; failed: number; copied: number }> {
+  { openToEdit = new Set(), shortening = false }: RewriteOptions = {},
+): Promise<Rewritten> {
   const { session } = await findSession(sessionId);
   const ctx = await writerContext(sessionId);
   const ready = targets.filter((s) => s.status === "ready");
   const fresh = new Set<string>();
   const copies = new Set<string>();
   const created = new Set<string>();
+  const sourceOf = new Map<string, string>();
   const chosen = await mutateBoard(sessionId, (b) => {
     const locked = new Set([...lockedIds(session, b)].filter((id) => !openToEdit.has(id)));
     const list: Script[] = [];
@@ -995,9 +1021,15 @@ export async function agentRewrite(
       const edit = editTarget(b, locked, log, s);
       const target = edit.target;
       if (edit.created) created.add(target.id);
-      if (edit.copied) copies.add(target.id);
-      else if (recordTouch(b, log, target)) fresh.add(target.id);
+      if (edit.copied) {
+        copies.add(target.id);
+        sourceOf.set(target.id, s.id);
+      } else if (recordTouch(b, log, target)) fresh.add(target.id);
       target.status = "writing";
+      if (shortening) {
+        target.changing = "length";
+        delete s.notShortened;
+      }
       scriptsBeingWrittenInThisProcess.add(target.id);
       list.push({ ...structuredClone(target), status: "ready" });
     }
@@ -1018,23 +1050,38 @@ export async function agentRewrite(
         const s = b.scripts.find((x) => x.id === before.id);
         if (!s) return { outcome: "failed" as const };
         s.status = "ready";
+        delete s.changing;
         if (!written) {
           if (fresh.has(s.id)) dropTouch(b, log, s.id);
           if (created.has(s.id)) dropCopy(b, log, s);
+          if (shortening) {
+            const shown = b.scripts.find((x) => x.id === (sourceOf.get(s.id) ?? s.id));
+            if (shown) shown.notShortened = true;
+          }
           return { outcome: failed ? ("failed" as const) : ("same" as const) };
         }
-        Object.assign(s, written, { mark: "edited", changeUndo: undefined, updatedAt: now() });
+        const cardUndo = turnUndo(b, log)
+          ? undefined
+          : copies.has(s.id)
+            ? { copy: true as const }
+            : undoOnCard(before);
+        Object.assign(s, written, { mark: "edited", changeUndo: cardUndo, updatedAt: now() });
         if (targetSec) s.brief = { ...s.brief, targetSec };
         return { outcome: "changed" as const, script: structuredClone(s) };
       }).catch(() => ({ outcome: "failed" as const }));
     }),
   );
+  const changed = outcomes.flatMap((o) => ("script" in o && o.script ? o.script : []));
+  const versions = changed.flatMap((s) => {
+    const sourceId = sourceOf.get(s.id);
+    return sourceId ? [{ sourceId, versionId: s.id }] : [];
+  });
   return {
-    changed: outcomes.flatMap((o) => ("script" in o && o.script ? o.script : [])),
+    changed,
     same: outcomes.filter((o) => o.outcome === "same").length,
     failed: outcomes.filter((o) => o.outcome === "failed").length,
-    copied: [...copies].filter((id) => outcomes.some((o) => "script" in o && o.script?.id === id))
-      .length,
+    copied: versions.length,
+    versions,
   };
 }
 
