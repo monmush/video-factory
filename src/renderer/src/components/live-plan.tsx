@@ -7,6 +7,7 @@ import {
   type PanelLine,
 } from "@shared/cost/table";
 import type { VideoJob } from "@shared/video-job";
+import { cn } from "@/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 const unknownMark = (costs: CostPanel) => (costs.unknownSteps > 0 ? " +?" : "");
@@ -67,11 +68,11 @@ function Line({
 
 const countText = (count: number) => (count > 1 ? `×${count}` : "");
 
-export function LivePlanFold({ job }: { job: VideoJob }) {
+export function LivePlanFold({ job, className }: { job: VideoJob; className?: string }) {
   const costs = costPanel(job);
   if (!costs) return null;
   return (
-    <details className="mt-3 ml-7.5 max-w-xl text-xs">
+    <details className={cn("text-xs", className ?? "mt-3 ml-7.5 max-w-xl")}>
       <summary className="w-fit cursor-pointer text-muted-foreground tabular-nums hover:text-foreground">
         {headline(job, costs)}
       </summary>

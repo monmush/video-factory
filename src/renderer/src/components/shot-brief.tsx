@@ -1,6 +1,6 @@
 import { directionAt } from "@shared/direction";
 import { unstarted } from "@shared/edit-in-place";
-import { mediaUrl, type Script } from "@shared/ipc";
+import { type Asset, mediaUrl, type Script } from "@shared/ipc";
 import { cleanWords, draftOf, scriptLineOf } from "@shared/line-words";
 import type { Reworded } from "@shared/reworded";
 import { sceneBrief, sceneFraming, sceneMoves, sceneSeconds, spokenParts } from "@shared/scene";
@@ -20,12 +20,14 @@ import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { lineSavedNotice, removeScriptLine, showBoardNotice } from "@/lib/board-notice";
 import { withOccurrenceKeys } from "@/lib/occurrence-keys";
+import { rememberScenesOpen, scenesOpen } from "@/lib/scenes-open";
 import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useWordsOnVideo } from "@/lib/words-on-video";
 import { useWorkspace } from "@/lib/workspace";
+import { AssetThumb, thumbShape } from "./asset-picker";
 import { ImageViewer } from "./image-viewer";
 import { LineEditor } from "./line-editor";
 import { Badge } from "./ui/badge";
@@ -54,11 +56,13 @@ export function ShotBrief({
   sessionId,
   script,
   job: given,
+  firstScenes,
   className,
 }: {
   sessionId: string;
   script: Script;
   job?: VideoJob | null;
+  firstScenes?: number;
   className?: string;
 }) {
   const jobs = useVideoJobs(sessionId);
@@ -72,6 +76,9 @@ export function ShotBrief({
   const onVideo = useWordsOnVideo(sessionId);
   const [viewing, setViewing] = useState<number | null>(null);
   const viewedFrom = useRef<HTMLElement | null>(null);
+  const [allOpen, setAllOpen] = useState(() => scenesOpen(script.id));
+  const [flipped, setFlipped] = useState<ReadonlySet<number>>(new Set());
+  const [showAll, setShowAll] = useState(false);
   const ids = { sessionId, scriptId: script.id };
 
   if (script.status !== "ready") return null;
@@ -103,12 +110,30 @@ export function ShotBrief({
   const changed = open ? job.reworded : undefined;
   const changedScene = (i: number) => Array.isArray(changed?.scenes) && changed.scenes.includes(i);
   const keyframes = job.live?.plan.keyframes ?? [];
-  const nameOf = (shot: JobShot) => {
+  const speakerOf = (shot: JobShot): Speaker => {
     const line = job.lines[shot.lineIndex];
-    return (
-      assets.find((a) => a.id === line?.characterId)?.name ?? line?.speaker ?? shot.speaker ?? ""
-    );
+    const character = assets.find((a) => a.id === (line?.characterId ?? shot.characterId));
+    return {
+      name: character?.name ?? line?.speaker ?? shot.speaker ?? "",
+      character: character?.kind === "character" ? character : null,
+    };
   };
+  const isOpen = (shot: JobShot) => allOpen !== flipped.has(shot.index);
+  const toggleScene = (shot: JobShot) =>
+    setFlipped((was) => {
+      const next = new Set(was);
+      if (!next.delete(shot.index)) next.add(shot.index);
+      return next;
+    });
+  const everyOpen = job.shots.every(isOpen);
+  const toggleAll = () => {
+    const next = !everyOpen;
+    rememberScenesOpen(script.id, next);
+    setAllOpen(next);
+    setFlipped(new Set());
+  };
+  const folded = !showAll && firstScenes !== undefined && job.shots.length > firstScenes + 2;
+  const shownShots = folded ? job.shots.slice(0, firstScenes) : job.shots;
   const whole = (job.direction ?? []).filter((d) => !d.words);
   const pendingWish = (shot: JobShot) => {
     const wanted = directionAt(job.direction, shot.text)?.want;
@@ -145,6 +170,10 @@ export function ShotBrief({
   const pictureUrl = (file: string) => mediaUrl.material(job.seriesId, file);
   const setFresh = (frame: JobFrame, fresh: boolean) =>
     run(() => api.invoke("video:fresh-picture", { ...ids, frameId: frame.id, fresh }));
+  const reusedPicture = (shot: JobShot) => {
+    const frame = reusedFrame(shot);
+    return frame && !frame.fresh ? pictureUrl(frame.materialFile) : null;
+  };
   const reuseOf = (shot: JobShot) => {
     const frame = reusedFrame(shot);
     if (!frame || !open) return null;
@@ -210,7 +239,7 @@ export function ShotBrief({
   };
 
   return (
-    <div data-shot-brief className={cn("flex flex-col gap-3", className)}>
+    <div data-shot-brief className={cn("@container/brief flex flex-col gap-3", className)}>
       {changed && !outdated && <RewordedNote changed={changed} />}
       {staging && <StagingNote text={staging} />}
       {whole.length > 0 && (
@@ -237,14 +266,24 @@ export function ShotBrief({
           ))}
         </ul>
       )}
-      <ol className={cn("flex flex-col divide-y divide-border", outdated && "opacity-60")}>
-        {job.shots.map((shot, i) => (
+      <div className="flex justify-end">
+        <Button variant="ghost-muted" size="xs" className="-my-1" onClick={toggleAll}>
+          {everyOpen ? "Thu gọn" : "Mở hết"}
+        </Button>
+      </div>
+      <ol
+        className={cn(
+          "grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] @2xl/brief:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1fr)_auto_auto_auto]",
+          outdated && "opacity-60",
+        )}
+      >
+        {shownShots.map((shot) => (
           <Scene
             key={shot.index}
             shot={shot}
             seconds={sceneSeconds(shot, jobPace(job))}
-            reworded={changedScene(i)}
-            name={nameOf(shot)}
+            reworded={changedScene(shot.index)}
+            speaker={speakerOf(shot)}
             framing={sceneFraming(shot, keyframes)}
             directed={
               Boolean(directionAt(job.direction, shot.text)) && !mergeAt(job.direction, shot)
@@ -254,17 +293,30 @@ export function ShotBrief({
             action={actionOf(shot)}
             onAction={(action) => act(shot, action)}
             onUnmerge={open ? () => unmerge(shot) : undefined}
+            open={isOpen(shot)}
+            onToggle={() => toggleScene(shot)}
             editing={editing === shot.index}
             editable={open}
             onEdit={() => setEditing(shot.index)}
             onCancel={() => setEditing(null)}
             onSave={(value) => save(shot, value)}
+            picture={open ? reusedPicture(shot) : null}
             reuse={reuseOf(shot)}
             onWords={wordsJob && wordsAt === null ? () => openWords(shot) : undefined}
             wordsEditor={wordsEditorOf(shot)}
           />
         ))}
       </ol>
+      {folded && (
+        <Button
+          variant="ghost-muted"
+          size="xs"
+          className="self-start"
+          onClick={() => setShowAll(true)}
+        >
+          Xem cả {job.shots.length} cảnh
+        </Button>
+      )}
       {errorLine}
       <ImageViewer
         images={pictures.map((file) => ({
@@ -292,11 +344,64 @@ function RewordedNote({ changed }: { changed: Reworded }) {
   return <p className="text-xs text-muted-foreground">{text}</p>;
 }
 
+interface Speaker {
+  name: string;
+  character: Asset | null;
+}
+
+function SpeakerMark({ speaker, className }: { speaker: Speaker; className?: string }) {
+  if (!speaker.name) return null;
+  return (
+    <span
+      className={cn(
+        "mr-1.5 inline-flex max-w-full items-baseline gap-1 text-xs whitespace-nowrap text-muted-foreground",
+        className,
+      )}
+    >
+      {speaker.character && (
+        <AssetThumb
+          asset={speaker.character}
+          className={cn(thumbShape("character", "sm"), "size-5 self-center border-0")}
+        />
+      )}
+      <span className="truncate">{speaker.name}</span>
+    </span>
+  );
+}
+
+function SpokenLine({ text, folded }: { text: string; folded: boolean }) {
+  return (
+    <>
+      “
+      {withOccurrenceKeys(spokenParts(text), (part) => part.text).map(
+        ({ item: part, key }, i, all) => (
+          <span
+            key={key}
+            className={cn(
+              part.sound && "text-muted-foreground",
+              part.sound && folded && "@max-2xl/brief:hidden",
+            )}
+          >
+            {part.text}
+            {i < all.length - 1 ? " " : ""}
+          </span>
+        ),
+      )}
+      ”
+    </>
+  );
+}
+
+function moveFocus(from: HTMLElement, step: 1 | -1) {
+  const rows = [...(from.closest("ol")?.querySelectorAll<HTMLElement>("[data-scene-row]") ?? [])];
+  rows[rows.indexOf(from) + step]?.focus();
+}
+
 function Scene({
   shot,
   seconds,
   reworded,
-  name,
+  speaker,
   framing,
   directed,
   wish,
@@ -304,11 +409,14 @@ function Scene({
   action,
   onAction,
   onUnmerge,
+  open,
+  onToggle,
   editing,
   editable,
   onEdit,
   onCancel,
   onSave,
+  picture,
   reuse,
   onWords,
   wordsEditor,
@@ -316,7 +424,7 @@ function Scene({
   shot: JobShot;
   seconds: number;
   reworded: boolean;
-  name: string;
+  speaker: Speaker;
   framing: string;
   directed: boolean;
   wish: string | undefined;
@@ -324,105 +432,183 @@ function Scene({
   action: SceneAction | null;
   onAction: (action: SceneAction) => void;
   onUnmerge: (() => void) | undefined;
+  open: boolean;
+  onToggle: () => void;
   editing: boolean;
   editable: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onSave: (value: string) => void;
+  picture: string | null;
   reuse: ReactNode;
   onWords?: () => void;
   wordsEditor?: ReactNode;
 }) {
   const brief = wish ?? sceneBrief(shot);
   const seen = brief ?? <span className="text-muted-foreground/60">Chưa có mô tả</span>;
+  const spoken = shot.text.trim().length > 0;
+  const summary = merging ? MERGING_TEXT[merging] : brief;
+  const marks = [
+    { label: "Chuyển động", on: Boolean(sceneMoves(shot)), yours: false },
+    { label: "Tiếng động", on: Boolean(shot.sound), yours: false },
+    { label: "Theo ý bạn", on: directed, yours: true },
+    { label: "Vừa sửa", on: reworded, yours: true },
+  ].filter((mark) => mark.on);
+  const cell = "my-2 ml-2.5";
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onToggle();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      moveFocus(e.currentTarget, e.key === "ArrowDown" ? 1 : -1);
+    }
+  };
   return (
-    <li className="group/scene flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
-      <div className={cn("flex items-center gap-1.5", merging && "opacity-60")}>
-        <span className="text-xs font-medium text-muted-foreground tabular-nums">
-          Cảnh {shot.index + 1}
-        </span>
-        <Badge>{framing}</Badge>
-        {sceneMoves(shot) && <Badge>Chuyển động</Badge>}
-        {shot.sound && <Badge>Tiếng động</Badge>}
-        {directed && <Badge variant="secondary">Theo ý bạn</Badge>}
-        {reworded && <Badge variant="secondary">Vừa sửa</Badge>}
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-          {seconds} giây
-        </span>
-        {action && <SceneActionButton action={action} onClick={() => onAction(action)} />}
-      </div>
-      <p
+    <li className="group/scene col-span-full grid grid-cols-subgrid border-t border-border first:border-t-0">
+      {/* biome-ignore lint/a11y/useSemanticElements: a button would stop the line from being selected for copying */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        data-scene-row
         className={cn(
-          "text-sm leading-relaxed text-foreground",
+          "col-span-full grid cursor-pointer grid-cols-subgrid items-baseline rounded-md outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring",
           merging && "opacity-60",
-          onWords && "-mx-1 cursor-text rounded-sm px-1 transition-colors hover:bg-accent/40",
         )}
-        data-selectable
-        {...(onWords
-          ? {
-              role: "button",
-              tabIndex: 0,
-              title: "Sửa lời thoại",
-              onClick: () => {
-                if (!window.getSelection()?.toString()) onWords();
-              },
-              onKeyDown: (e: KeyboardEvent<HTMLParagraphElement>) => {
-                if (e.key !== "Enter") return;
-                e.preventDefault();
-                onWords();
-              },
-            }
-          : {})}
+        onClick={() => {
+          if (!window.getSelection()?.toString()) onToggle();
+        }}
+        onKeyDown={onKeyDown}
       >
-        “
-        {withOccurrenceKeys(spokenParts(shot.text), (part) => part.text).map(
-          ({ item: part, key }, i, all) => (
-            <span key={key} className={cn(part.sound && "text-muted-foreground")}>
-              {part.text}
-              {i < all.length - 1 ? " " : ""}
-            </span>
-          ),
-        )}
-        ”
-        {name && (
-          <span className="ml-1.5 text-xs whitespace-nowrap text-muted-foreground">{name}</span>
-        )}
-      </p>
-      {wordsEditor}
-      {merging ? (
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          {MERGING_TEXT[merging]}
-          {onUnmerge && (
-            <Button variant="ghost-muted" size="xs" onClick={onUnmerge}>
-              Hoàn tác
-            </Button>
+        <span className="col-start-1 my-2 ml-1 text-right text-xs text-muted-foreground tabular-nums">
+          {shot.index + 1}
+        </span>
+        <p
+          className={cn(
+            cell,
+            "col-start-2 text-sm leading-snug @max-[22rem]/brief:col-end-[-1] @max-[22rem]/brief:row-start-2 @max-[22rem]/brief:-mt-1",
+            open ? "@2xl/brief:col-end-4" : spoken ? "line-clamp-2" : "truncate",
+          )}
+          data-selectable
+        >
+          {spoken ? (
+            <>
+              <SpeakerMark speaker={speaker} className="@max-[22rem]/brief:hidden" />
+              <SpokenLine text={shot.text} folded={!open} />
+            </>
+          ) : (
+            <span className="text-muted-foreground">{summary ?? seen}</span>
           )}
         </p>
-      ) : editing ? (
-        <SceneEditor
-          label={`Cảnh ${shot.index + 1}`}
-          initial={brief ?? ""}
-          onSave={onSave}
-          onCancel={onCancel}
-        />
-      ) : editable ? (
-        <button
-          type="button"
-          className="group/seen -mx-1.5 cursor-text rounded-md px-1.5 py-1 text-left text-sm leading-relaxed text-muted-foreground outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={onEdit}
+        {spoken && (
+          <span className={cn(cell, "col-start-2 hidden min-w-0 @max-[22rem]/brief:flex")}>
+            <SpeakerMark speaker={speaker} />
+          </span>
+        )}
+        <p
+          className={cn(
+            cell,
+            "col-start-3 hidden text-sm leading-snug text-muted-foreground",
+            spoken && !open && "@2xl/brief:line-clamp-2",
+          )}
+          data-selectable
         >
-          {seen}
-          <Pencil
-            className="ml-1.5 inline size-3 align-baseline text-muted-foreground/70 opacity-0 transition-opacity group-hover/seen:opacity-100 group-focus-visible/seen:opacity-100"
-            aria-hidden
-          />
-        </button>
-      ) : (
-        <p className="text-sm leading-relaxed text-muted-foreground" data-selectable>
-          {seen}
+          {summary}
         </p>
+        <span className={cn(cell, "col-start-3 flex items-center gap-1 @2xl/brief:col-start-4")}>
+          {(directed || reworded) && (
+            <PenLine
+              className="size-3 text-muted-foreground"
+              aria-label={marks
+                .filter((mark) => mark.yours)
+                .map((mark) => mark.label)
+                .join(", ")}
+            />
+          )}
+          <Badge>{framing}</Badge>
+        </span>
+        <span
+          className={cn(
+            cell,
+            "col-start-4 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums @2xl/brief:col-start-5",
+          )}
+        >
+          {seconds} giây
+        </span>
+        <span className="col-start-5 ml-2.5 self-center @2xl/brief:col-start-6">
+          {picture && (
+            <img
+              src={picture}
+              alt="Dùng lại"
+              title="Dùng lại"
+              loading="lazy"
+              draggable={false}
+              className="aspect-[9/16] h-8 rounded-sm border object-cover"
+            />
+          )}
+        </span>
+      </div>
+      {open && (
+        <div className="col-start-2 col-end-[-1] flex flex-col items-start gap-1.5 pb-3 pl-2.5">
+          {marks.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {marks.map((mark) => (
+                <Badge key={mark.label} variant={mark.yours ? "secondary" : "outline"}>
+                  {mark.label}
+                </Badge>
+              ))}
+            </div>
+          )}
+          {wordsEditor}
+          {merging ? (
+            <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              {MERGING_TEXT[merging]}
+              {onUnmerge && (
+                <Button variant="ghost-muted" size="xs" onClick={onUnmerge}>
+                  Hoàn tác
+                </Button>
+              )}
+            </p>
+          ) : editing ? (
+            <SceneEditor
+              label={`Cảnh ${shot.index + 1}`}
+              initial={brief ?? ""}
+              onSave={onSave}
+              onCancel={onCancel}
+            />
+          ) : editable ? (
+            <button
+              type="button"
+              className="group/seen -mx-1.5 cursor-text rounded-md px-1.5 py-1 text-left text-sm leading-relaxed text-muted-foreground outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={onEdit}
+            >
+              {seen}
+              <Pencil
+                className="ml-1.5 inline size-3 align-baseline text-muted-foreground/70 opacity-0 transition-opacity group-hover/seen:opacity-100 group-focus-visible/seen:opacity-100"
+                aria-hidden
+              />
+            </button>
+          ) : (
+            <p className="text-sm leading-relaxed text-muted-foreground" data-selectable>
+              {seen}
+            </p>
+          )}
+          {reuse}
+          {(onWords || action) && (
+            <div className="-ml-2 flex items-center gap-1">
+              {onWords && (
+                <Button variant="ghost-muted" size="xs" onClick={onWords}>
+                  <PenLine />
+                  Sửa lời thoại
+                </Button>
+              )}
+              {action && <SceneActionButton action={action} onClick={() => onAction(action)} />}
+            </div>
+          )}
+        </div>
       )}
-      {reuse}
     </li>
   );
 }
@@ -492,14 +678,7 @@ const ACTION_LABEL = {
 function SceneActionButton({ action, onClick }: { action: SceneAction; onClick: () => void }) {
   const label = ACTION_LABEL[action.kind === "merge" ? action.into : "remove"];
   return (
-    <Button
-      variant="ghost-muted"
-      size="icon-xs"
-      className="-my-0.5 opacity-0 transition-opacity group-hover/scene:opacity-100 focus-visible:opacity-100"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-    >
+    <Button variant="ghost-muted" size="icon-xs" aria-label={label} title={label} onClick={onClick}>
       <Trash2 />
     </Button>
   );
@@ -555,9 +734,28 @@ function StagingNote({ text }: { text: string }) {
     /@([a-z0-9]+(?:-[a-z0-9]+)*)/g,
     (tag, handle: string) => assets.find((a) => a.handle === handle)?.name ?? tag,
   );
+  const [whole, setWhole] = useState(false);
   return (
-    <p className="text-xs leading-relaxed text-muted-foreground" data-selectable>
+    // biome-ignore lint/a11y/useSemanticElements: a button would stop the note from being selected for copying
+    <div
+      role="button"
+      tabIndex={0}
+      aria-expanded={whole}
+      className={cn(
+        "-mx-1 cursor-pointer rounded-sm px-1 text-xs leading-relaxed text-muted-foreground outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring",
+        !whole && "line-clamp-2",
+      )}
+      data-selectable
+      onClick={() => {
+        if (!window.getSelection()?.toString()) setWhole(!whole);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        setWhole(!whole);
+      }}
+    >
       {named}
-    </p>
+    </div>
   );
 }

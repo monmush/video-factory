@@ -125,6 +125,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
             batch={batch}
             budget={budget}
             placeReady={placeReady}
+            grid={grid}
             open={openCards[script.id] ?? grid}
             onToggle={() =>
               setToggled({
@@ -250,11 +251,20 @@ function StartedRow({
   );
 }
 
+const newPictures = (job: VideoJob | undefined) =>
+  job?.frames.filter((frame) => !frame.materialFile || frame.fresh).length ?? 0;
+
 function statusLine(seconds: number, job: VideoJob | undefined, staging: ScriptStaging): string {
   const length = formatSeconds(seconds);
   switch (staging.status) {
     case "ready":
-      return `${job?.shots.length ?? 0} cảnh · ${length}`;
+      return [
+        `${job?.shots.length ?? 0} cảnh`,
+        newPictures(job) ? `${newPictures(job)} ảnh mới` : "",
+        length,
+      ]
+        .filter(Boolean)
+        .join(", ");
     case "staging":
       return "Đang dàn dựng · ~1–2 phút";
     case "outdated":
@@ -265,6 +275,8 @@ function statusLine(seconds: number, job: VideoJob | undefined, staging: ScriptS
       return `Chưa dàn dựng · ${length}`;
   }
 }
+
+const FIRST_SCENES_IN_GRID = 8;
 
 const STAGE_ACTION: Partial<Record<ScriptStaging["status"], string>> = {
   none: "Dàn dựng",
@@ -278,6 +290,7 @@ function StagingCard({
   number,
   batch,
   placeReady,
+  grid,
   open,
   onToggle,
   budget,
@@ -287,6 +300,7 @@ function StagingCard({
   number: number;
   batch: Batch;
   placeReady: boolean;
+  grid: boolean;
   open: boolean;
   onToggle: () => void;
   budget: BatchBudget | null;
@@ -399,6 +413,7 @@ function StagingCard({
         >
           {statusLine(scriptSeconds(script, seriesTargetSec), job, staging)}
         </span>
+        {open && ready && job.live && <LivePlanFold job={job} className="open:basis-full" />}
         {error && <span className="text-destructive-foreground">{error}</span>}
         {ready && (
           <OverBudgetActions
@@ -411,8 +426,12 @@ function StagingCard({
       </div>
       {open && (
         <>
-          {ready && job.live && <LivePlanFold job={job} />}
-          <ShotBrief sessionId={sessionId} script={script} className="mt-3 pl-6" />
+          <ShotBrief
+            sessionId={sessionId}
+            script={script}
+            firstScenes={grid ? FIRST_SCENES_IN_GRID : undefined}
+            className="mt-3 pl-6"
+          />
         </>
       )}
     </li>
