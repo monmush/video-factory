@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "./components/app-shell";
 import { api } from "./lib/api";
+import { stagingSearch } from "./lib/staging-route";
 import { AssetsPage } from "./screens/assets";
 import { HomePage } from "./screens/home";
 import { NotFound } from "./screens/not-found";
@@ -61,6 +62,7 @@ const scriptsRoute = createRoute({
 const stagingRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: "staging",
+  validateSearch: stagingSearch,
   component: StagingPage,
 });
 
