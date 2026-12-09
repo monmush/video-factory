@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, nativeTheme, shell } from "electron";
 import { startActivity } from "./activity";
 import { startAgentAccess, stopAgentAccess } from "./agent/server";
-import { repickAllBudgetModels } from "./budget";
+import { repickAllAutoModels } from "./budget";
 import { registerIpc } from "./ipc";
 import { startLog } from "./log";
 import { startOrders } from "./make-order";
@@ -146,7 +146,7 @@ function startApp() {
       void showVideos(sessionId).catch((error) => console.error("[notice] open:", error));
     });
     void startRunner()
-      .then(repickAllBudgetModels)
+      .then(repickAllAutoModels)
       .then(startOrders)
       .then(tidyStorageSoon)
       .catch((error) => console.error("[video] could not start", error));

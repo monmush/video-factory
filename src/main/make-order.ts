@@ -5,6 +5,7 @@ import { waitsForBudgetChoice } from "../shared/cost/budget-batch";
 import { priceBeforeStagingUsd } from "../shared/cost/director-limits";
 import { costToFinishUsd, unknownPriceSteps } from "../shared/cost/estimate";
 import { videoUntouched } from "../shared/edit-in-place";
+import { isSpeakerUnseen } from "../shared/formats";
 import type { Asset, OrderQuote, Script, Session } from "../shared/ipc";
 import {
   type LeftOut,
@@ -76,10 +77,14 @@ export async function planOrder(
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
   const waits = (s: Script) => waitsForBudgetChoice(jobs.get(s.id), series?.budget?.usd);
   const makeable = check.toMake.map((c) => c.script).filter((s) => !waits(s));
-  const pricing = pricingOf(resolvedModels(picked), {
-    seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
-    allJobs: await video.allJobs(),
-  });
+  const pricing = pricingOf(
+    resolvedModels(picked),
+    {
+      seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
+      allJobs: await video.allJobs(),
+    },
+    !isSpeakerUnseen(series?.format),
+  );
   const price = orderPrice({
     scripts: makeable,
     jobOf: (id) => jobs.get(id),

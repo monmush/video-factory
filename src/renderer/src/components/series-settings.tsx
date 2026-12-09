@@ -1,5 +1,5 @@
 import { formatSeconds } from "@shared/board";
-import { choiceFits, choiceOf } from "@shared/cost/budget";
+import { picksFit } from "@shared/cost/budget";
 import type { Series, SeriesUpdate } from "@shared/ipc";
 import {
   GUIDE_SLOT_LABEL,
@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/menu";
 import { SettingChip } from "@/components/ui/setting-chip";
 import { Textarea } from "@/components/ui/textarea";
-import { SeriesOutputFields } from "@/components/video-model-menu";
+import { SeriesOutputFields, seriesModelsView } from "@/components/video-model-menu";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { type GuideDraft, useGuideDraft } from "@/lib/guide-draft";
@@ -155,12 +155,11 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
     saver.save({ guide: series.guide ? edit : firstGuideEdit(series, edit) });
 
   const [budgetOpen, setBudgetOpen] = useState(false);
-  const openBudget = () => setBudgetOpen(true);
   const prices = useSeriesBudgetPrices(series);
+  const budgetAt =
+    series.budget && prices ? { table: prices, usd: series.budget.usd, seconds: targetSec } : null;
   const lengthAffordable = (sec: number) =>
-    !series.budget ||
-    !prices ||
-    choiceFits(choiceOf(series.budget), series.budget.usd, sec, prices);
+    !budgetAt || picksFit(budgetAt.table, series.models, budgetAt.usd, sec);
 
   const saveAssets = (next: SeriesAssetIds) => {
     const field = ASSET_FIELDS.find((f) => !sameIds(next[f], series[f]));
@@ -193,11 +192,8 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
         <SeriesOutputFields
           models={series.models}
           onModels={(models) => void saver.save({ models })}
-          budget={{
-            chip: <BudgetChip series={series} open={budgetOpen} onOpenChange={setBudgetOpen} />,
-            model: series.budget?.model ?? null,
-            onOpen: openBudget,
-          }}
+          view={seriesModelsView(series.format, series.models, budgetAt)}
+          budget={<BudgetChip series={series} open={budgetOpen} onOpenChange={setBudgetOpen} />}
           length={
             <Guessed guessed={unconfirmed && guide.targetSecGuessed}>
               <ChoiceChip

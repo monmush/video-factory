@@ -152,9 +152,7 @@ export function createSeries(
     const input = typeof given === "function" ? given(ws) : given;
     const guidance = input.guidance.trim();
     const format = availableFormat(input.format);
-    const chosenModels = seriesModels(
-      budget ? { ...input.models, speech: undefined } : input.models,
-    );
+    const chosenModels = seriesModels(input.models);
     const series: Series = {
       id: randomUUID(),
       name: input.name.trim() || nameFrom(guidance) || "Series mới",

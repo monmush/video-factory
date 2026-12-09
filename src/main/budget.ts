@@ -1,26 +1,28 @@
 import { randomUUID } from "node:crypto";
 import { formatSeconds } from "../shared/board";
 import { batchItemParts, batchSpending, started } from "../shared/cost/batch-spending";
-import { type MadeBefore, pricingOf } from "../shared/cost/before-staging";
 import {
-  BUDGET_MODEL_ORDER,
-  type BudgetChoice,
-  type BudgetModelId,
+  kindUsdPerSec,
+  type MadeBefore,
+  pricingOf,
+  readingUsdPerSec,
+} from "../shared/cost/before-staging";
+import {
+  autoUnderBudget,
   type BudgetPrices,
   type BudgetSaved,
   budgetPricesOf,
   budgetTooSmall,
   ceilingOfBudget,
-  choiceAfterBudget,
-  choiceFits,
-  choiceOf,
-  choiceThatFits,
-  isBudgetModelId,
+  kindRows,
+  kindsOf,
+  lengthFitsBudget,
   lengthForBudget,
   longestLengthWithin,
   longestSecWithin,
-  modelOfChoice,
-  priceAtUsd,
+  modelsInEffect,
+  picksFit,
+  priceInEffect,
   type SeriesBudget,
   SHORTEST_BUDGET_SEC,
   seriesPickedModels,
@@ -36,8 +38,16 @@ import { withCeilingFromBudget } from "../shared/cost/budget-start";
 import { ceilingWait } from "../shared/cost/ceiling";
 import { priceBeforeStagingUsd } from "../shared/cost/director-limits";
 import { formatCost } from "../shared/credits";
+import { type FormatKind, isSpeakerUnseen } from "../shared/formats";
 import type { FitReport, Script, Series, ShortenReport } from "../shared/ipc";
-import { AUTO_LABEL, modelName, resolvedModels, type SeriesModels } from "../shared/models";
+import {
+  AUTO_LABEL,
+  KIND_LABEL,
+  type ModelKind,
+  modelName,
+  resolvedModels,
+  type SeriesModels,
+} from "../shared/models";
 import { lengthFit, scriptSeconds } from "../shared/pace";
 import { committedIds, finishedScripts } from "../shared/ready-check";
 import { GUIDE_LENGTH_CHOICES, guideFromText, seriesTargetSec } from "../shared/series-guide";
@@ -60,6 +70,8 @@ async function seriesOf(seriesId: string): Promise<Series> {
   return series;
 }
 
+const speaksIn = (format: FormatKind | null | undefined) => !isSpeakerUnseen(format);
+
 const madeIn = async (series: Series): Promise<MadeBefore> => {
   const pickedNow = seriesPickedModels(series);
   const follow = (job: VideoJob) => followSeriesModels(job, pickedNow);
@@ -69,71 +81,96 @@ const madeIn = async (series: Series): Promise<MadeBefore> => {
   };
 };
 
+const pricesFrom = (made: MadeBefore, speaks: boolean): BudgetPrices =>
+  budgetPricesOf(
+    speaks,
+    (kind, models) => kindUsdPerSec(kind, models, made, speaks),
+    readingUsdPerSec(made, speaks),
+  );
+
 export async function budgetPrices(seriesId: string): Promise<BudgetPrices> {
   const series = await seriesOf(seriesId);
-  const made = await madeIn(series);
-  return budgetPricesOf(series.models, (picked) => pricingOf(picked, made));
+  return pricesFrom(await madeIn(series), speaksIn(series.format));
 }
 
-export async function newSeriesBudgetPrices(models: SeriesModels | undefined) {
-  const made = { seriesJobs: [], allJobs: await video.allJobs() };
-  const { speech: _chosenInBudget, ...rest } = models ?? {};
-  return budgetPricesOf(rest, (picked) => pricingOf(picked, made));
+export async function newSeriesBudgetPrices(format: FormatKind | null | undefined) {
+  return pricesFrom({ seriesJobs: [], allJobs: await video.allJobs() }, speaksIn(format));
 }
 
 export interface BudgetAsked {
   usd: number;
   seconds?: number;
-  model?: BudgetChoice;
 }
 
-const choiceName = (choice: BudgetChoice) =>
-  choice === null ? AUTO_LABEL : modelName("speech", choice);
+const pickedNames = (table: BudgetPrices, picked: SeriesModels | undefined) =>
+  kindsOf(table)
+    .flatMap((kind) => {
+      const id = picked?.[kind];
+      return id ? [modelName(kind, id)] : [];
+    })
+    .join(", ");
 
-function lengthTooLongText(usd: number, table: BudgetPrices, choice: BudgetChoice = null): string {
-  const longest = longestLengthWithin(usd, table, choice);
-  if (longest === null) {
-    return choice === null
-      ? budgetTooSmallText(table)
-      : `${choiceName(choice)} không vừa ${formatCost(usd)} mỗi video ở độ dài nào`;
-  }
-  const model = choice === null ? "" : `, ${choiceName(choice)}`;
-  return `Với ${formatCost(usd)} mỗi video${model}, dài nhất ${formatSeconds(longest)}`;
+function picksOverText(
+  table: BudgetPrices,
+  picked: SeriesModels | undefined,
+  usd: number,
+  seconds: number,
+): string {
+  const price = formatCost(priceInEffect(table, picked, usd, seconds));
+  return `Mô hình đã chọn (${pickedNames(table, picked)}) làm video ${formatSeconds(seconds)} khoảng ${price}, trên ngân sách ${formatCost(usd)}. Dùng Tự động hoặc chọn mô hình khác ở Mô hình`;
 }
 
-function assertBudgetFits({ usd, seconds, model }: BudgetAsked, table: BudgetPrices) {
+function lengthTooLongText(
+  usd: number,
+  table: BudgetPrices,
+  picked: SeriesModels | undefined,
+  seconds: number,
+): string {
+  if (lengthFitsBudget(usd, seconds, table)) return picksOverText(table, picked, usd, seconds);
+  const longest = longestLengthWithin(usd, table);
+  return longest === null
+    ? budgetTooSmallText(table)
+    : `Với ${formatCost(usd)} mỗi video, dài nhất ${formatSeconds(longest)}`;
+}
+
+function assertBudgetFits(
+  { usd, seconds }: BudgetAsked,
+  table: BudgetPrices,
+  picked: SeriesModels | undefined,
+) {
   if (!(usd > 0)) throw new Error("Nhập số tiền cho mỗi video");
   if (budgetTooSmall(usd, table)) throw new Error(budgetTooSmallText(table));
-  const choice = model ?? null;
-  if (seconds !== undefined && !choiceFits(choice, usd, seconds, table)) {
-    throw new Error(lengthTooLongText(usd, table, choice));
+  if (seconds !== undefined && !picksFit(table, picked, usd, seconds)) {
+    throw new Error(lengthTooLongText(usd, table, picked, seconds));
   }
 }
 
 function budgetAt(
-  { usd, seconds, model }: BudgetAsked,
-  current: Pick<Series, "budget">,
+  { usd, seconds }: BudgetAsked,
+  picked: SeriesModels | undefined,
   currentSec: number,
   table: BudgetPrices,
-): { budget: SeriesBudget; targetSec: number; droppedPick: BudgetModelId | null } {
-  const targetSec = seconds ?? lengthForBudget(usd, currentSec, table, model ?? null);
-  if (targetSec === null) throw new Error(lengthTooLongText(usd, table, model ?? null));
-  const { choice, droppedPick } = choiceAfterBudget(model, current.budget, usd, targetSec, table);
+): { budget: SeriesBudget; targetSec: number } {
+  const targetSec = seconds ?? lengthForBudget(usd, currentSec, table, picked);
+  if (targetSec === null) {
+    const longest = longestLengthWithin(usd, table) ?? currentSec;
+    throw new Error(lengthTooLongText(usd, table, picked, longest));
+  }
   return {
-    budget: { usd, model: modelOfChoice(choice, usd, targetSec, table), auto: choice === null },
+    budget: { usd, autoModels: autoUnderBudget(table, picked, usd, targetSec) },
     targetSec,
-    droppedPick,
   };
 }
 
 export async function newSeriesBudget(
   asked: BudgetAsked,
   models: SeriesModels | undefined,
+  format: FormatKind | null | undefined,
   startingSec: number,
 ): Promise<SeriesBudget> {
-  const table = await newSeriesBudgetPrices(models);
-  assertBudgetFits(asked, table);
-  return budgetAt(asked, {}, startingSec, table).budget;
+  const table = await newSeriesBudgetPrices(format);
+  assertBudgetFits(asked, table, models);
+  return budgetAt(asked, models, startingSec, table).budget;
 }
 
 function savedAnswer(series: Series, table: BudgetPrices): BudgetSaved {
@@ -142,14 +179,19 @@ function savedAnswer(series: Series, table: BudgetPrices): BudgetSaved {
   return {
     budget,
     targetSec,
-    modelName: budget
-      ? modelName("speech", budget.model)
-      : series.models?.speech
-        ? modelName("speech", series.models.speech)
-        : null,
-    videoUsd: budget ? priceAtUsd(targetSec, budget.model, table, budget.usd) : null,
+    models: modelsInEffect(table, series.models, budget?.usd, targetSec),
+    picked: series.models ?? {},
+    videoUsd: budget ? priceInEffect(table, series.models, budget.usd, targetSec) : null,
   };
 }
+
+export const modelsInEffectText = (table: BudgetPrices, saved: BudgetSaved) =>
+  kindsOf(table)
+    .map((kind) => {
+      const name = modelName(kind, saved.models[kind]);
+      return `${KIND_LABEL[kind]} ${saved.picked[kind] ? name : `${AUTO_LABEL} (${name})`}`;
+    })
+    .join(", ");
 
 function recordBudget(series: Series, saved: BudgetSaved) {
   record({
@@ -157,110 +199,82 @@ function recordBudget(series: Series, saved: BudgetSaved) {
     seriesId: series.id,
     usd: saved.budget?.usd ?? null,
     targetSec: saved.targetSec,
-    ...(saved.modelName ? { model: saved.modelName } : {}),
+    models: saved.models,
     ...(saved.videoUsd !== null ? { videoUsd: saved.videoUsd } : {}),
   });
 }
-
-const withoutSpeech = (models: SeriesModels | undefined): SeriesModels => {
-  const { speech: _inBudget, ...rest } = models ?? {};
-  return rest;
-};
-
-const keptAfterBudget = (series: Readonly<Series>): SeriesModels | undefined =>
-  series.budget
-    ? {
-        ...series.models,
-        speech: series.budget.model,
-        motion: series.models?.motion ?? series.budget.model,
-      }
-    : series.models;
 
 export async function setBudget(
   seriesId: string,
   usd: number | null,
   seconds?: number,
-  model?: BudgetChoice,
 ): Promise<BudgetSaved> {
   await draftSettled(seriesId);
   const table = await budgetPrices(seriesId);
   const asked: BudgetAsked | null =
-    usd === null
-      ? null
-      : {
-          usd,
-          ...(seconds === undefined ? {} : { seconds }),
-          ...(model === undefined ? {} : { model }),
-        };
-  if (asked) assertBudgetFits(asked, table);
-  let droppedPick: BudgetModelId | null = null;
+    usd === null ? null : { usd, ...(seconds === undefined ? {} : { seconds }) };
   const series = await changeSeries(seriesId, (current) => {
-    if (asked === null) {
-      return current.budget ? { budget: null, models: keptAfterBudget(current) ?? {} } : {};
-    }
-    const at = budgetAt(asked, current, seriesTargetSec(current), table);
-    droppedPick = at.droppedPick;
-    const { budget, targetSec } = at;
+    if (asked === null) return current.budget ? { budget: null } : {};
+    assertBudgetFits(asked, table, current.models);
+    const { budget, targetSec } = budgetAt(asked, current.models, seriesTargetSec(current), table);
     const guide = current.guide
       ? { targetSec }
       : { targetSec, confirm: true, seen: guideFromText(current.guidance) };
-    return { budget, guide, models: withoutSpeech(current.models) };
+    return { budget, guide };
   });
   await video.followModels(seriesId);
   const saved = savedAnswer(series, table);
   recordBudget(series, saved);
   await video.noteOverBudgetInSeries(seriesId);
-  return droppedPick ? { ...saved, droppedPick } : saved;
+  return saved;
 }
 
-export async function repickBudgetModel(seriesId: string): Promise<void> {
+const sameAuto = (a: SeriesModels, b: SeriesModels) =>
+  JSON.stringify(resolvedModels(a)) === JSON.stringify(resolvedModels(b));
+
+export async function repickAutoModels(seriesId: string): Promise<void> {
   const before = await seriesOf(seriesId);
   if (!before.budget) return;
   const table = await budgetPrices(seriesId);
-  const { usd } = before.budget;
   const targetSec = seriesTargetSec(before);
-  const choice = choiceThatFits(choiceOf(before.budget), usd, targetSec, table);
-  const model = modelOfChoice(choice, usd, targetSec, table);
-  if (model === before.budget.model && (choice === null) === before.budget.auto) return;
+  const autoModels = autoUnderBudget(table, before.models, before.budget.usd, targetSec);
+  if (sameAuto(autoModels, before.budget.autoModels)) return;
   const series = await changeSeries(seriesId, (current) =>
-    current.budget ? { budget: { ...current.budget, model, auto: choice === null } } : {},
+    current.budget ? { budget: { ...current.budget, autoModels } } : {},
   );
   await video.followModels(seriesId);
   recordBudget(series, savedAnswer(series, table));
   await video.noteOverBudgetInSeries(seriesId);
 }
 
-export async function repickAllBudgetModels(): Promise<void> {
+export async function repickAllAutoModels(): Promise<void> {
   for (const series of (await getWorkspace()).series) {
-    if (series.budget) await repickBudgetModel(series.id);
+    if (series.budget) await repickAutoModels(series.id);
   }
 }
+
+const newlyPicked = (before: SeriesModels | undefined, after: SeriesModels): ModelKind[] =>
+  (Object.keys(after) as ModelKind[]).filter((kind) => after[kind] !== before?.[kind]);
 
 export async function budgetChecked(
   current: Readonly<Series>,
   asked: SeriesChange,
 ): Promise<SeriesChange> {
   const budget = current.budget;
-  const speech = asked.models?.speech;
+  const models = asked.models;
   const targetSec = asked.guide?.targetSec;
-  if (!budget || (speech === undefined && targetSec === undefined)) return asked;
+  if (!budget || (models === undefined && targetSec === undefined)) return asked;
   const table = await budgetPrices(current.id);
-  const choice: BudgetChoice =
-    speech === undefined ? choiceOf(budget) : isBudgetModelId(speech) ? speech : null;
-  if (speech !== undefined && choice === null) {
-    throw new Error(
-      `Khi có ngân sách, video nhân vật nói chọn trong ô Ngân sách: ${BUDGET_MODEL_ORDER.map((m) => modelName("speech", m)).join(", ")}`,
-    );
-  }
+  const picked = models ?? current.models;
   const sec = targetSec ?? seriesTargetSec(current);
-  if (!choiceFits(choice, budget.usd, sec, table)) {
-    throw new Error(lengthTooLongText(budget.usd, table, choice));
+  const changedPicks = models ? newlyPicked(current.models, models) : [];
+  const mustFit = targetSec !== undefined || changedPicks.length > 0;
+  if (mustFit && !picksFit(table, picked, budget.usd, sec)) {
+    throw new Error(lengthTooLongText(budget.usd, table, picked, sec));
   }
-  if (speech === undefined) return asked;
   return {
     ...asked,
-    models: withoutSpeech(asked.models),
-    budget: { ...budget, model: modelOfChoice(choice, budget.usd, sec, table), auto: false },
+    budget: { ...budget, autoModels: autoUnderBudget(table, picked, budget.usd, sec) },
   };
 }
 
@@ -275,7 +289,7 @@ async function priceLines(sessionId: string) {
   const picked = seriesPickedModels(series);
   const follow = (job: VideoJob) => followSeriesModels(job, picked);
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
-  const pricing = pricingOf(resolvedModels(picked), await madeIn(series));
+  const pricing = pricingOf(resolvedModels(picked), await madeIn(series), speaksIn(series.format));
   const allScripts = (await board.getBoard(sessionId)).scripts;
   const scripts = finishedScripts(allScripts).filter(stageable);
   const budgetUsd = series.budget?.usd ?? Number.POSITIVE_INFINITY;
@@ -294,16 +308,6 @@ export async function batchBudget(sessionId: string): Promise<BatchBudget | null
   const { series, lines } = await priceLines(sessionId);
   return series.budget ? { budgetUsd: series.budget.usd, lines } : null;
 }
-
-const lengthPrices = (model: BudgetModelId, table: BudgetPrices, budgetUsd?: number) =>
-  GUIDE_LENGTH_CHOICES.map(
-    (sec) => `${formatSeconds(sec)} ${formatCost(priceAtUsd(sec, model, table, budgetUsd))}`,
-  ).join(", ");
-
-const longestFor = (usd: number, model: BudgetModelId, table: BudgetPrices) => {
-  const sec = longestSecWithin(usd, model, table);
-  return sec >= SHORTEST_BUDGET_SEC ? `dài nhất ${formatSeconds(sec)}` : "không đủ";
-};
 
 function startedTags(job: VideoJob, budgetUsd: number | undefined): string[] {
   const wait = job.status === "done" ? undefined : ceilingWait(job);
@@ -390,21 +394,57 @@ export async function pricesText(sessionId: string, amountUsd?: number): Promise
   return `${await seriesPricesText(series.id, amountUsd)}\n\n${batch}`;
 }
 
+const lengthPrices = (table: BudgetPrices, picked: SeriesModels | undefined, usd?: number) =>
+  GUIDE_LENGTH_CHOICES.map(
+    (sec) => `${formatSeconds(sec)} ${formatCost(priceInEffect(table, picked, usd, sec))}`,
+  ).join(", ");
+
+function kindPricesText(
+  table: BudgetPrices,
+  picked: SeriesModels | undefined,
+  kind: ModelKind,
+  usd: number | undefined,
+  seconds: number,
+): string {
+  const at = usd ?? Number.POSITIVE_INFINITY;
+  const rows = kindRows(table, picked, kind, at, seconds).models.map(
+    (row) =>
+      `${modelName(kind, row.id)} ${formatCost(row.priceUsd)}${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
+  );
+  return `- ${KIND_LABEL[kind]} (${kind}): ${rows.join(", ")}`;
+}
+
+function amountText(table: BudgetPrices, picked: SeriesModels | undefined, amountUsd: number) {
+  const sec = longestSecWithin(amountUsd, table, picked);
+  if (sec < SHORTEST_BUDGET_SEC)
+    return `Với ${formatCost(amountUsd)}: không đủ cho video ngắn nhất.`;
+  const models = modelsInEffect(table, picked, amountUsd, sec);
+  const names = kindsOf(table)
+    .map((kind) => modelName(kind, models[kind]))
+    .join(", ");
+  return `Với ${formatCost(amountUsd)}: dài nhất ${formatSeconds(sec)} (${names}).`;
+}
+
 export async function seriesPricesText(seriesId: string, amountUsd?: number): Promise<string> {
   const series = await seriesOf(seriesId);
   const table = await budgetPrices(seriesId);
   const targetSec = seriesTargetSec(series);
   const budget = series.budget;
+  const saved = savedAnswer(series, table);
+  const made = table.speaks
+    ? "Thể loại này có nhân vật nói trên hình."
+    : "Thể loại này không có nhân vật nói trên hình: lời do giọng đọc (chọn ở nhân vật), không có video nhân vật nói.";
   const head = budget
-    ? `${series.name}: ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây. Video nhân vật nói: ${modelName("speech", budget.model)}, ${budget.auto ? "Tự động chọn (theo ngân sách và độ dài)" : "người dùng chọn trong ô Ngân sách"}.`
+    ? `${series.name}: ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây.`
     : `${series.name}: chưa đặt ngân sách. Độ dài series ${targetSec} giây.`;
-  const models = BUDGET_MODEL_ORDER.map(
-    (m) =>
-      `${modelName("speech", m)}: ${lengthPrices(m, table, budget?.usd)}${
-        amountUsd ? `; với ${formatCost(amountUsd)} ${longestFor(amountUsd, m, table)}` : ""
-      }`,
-  ).join("\n");
-  return `${head}\n\nGiá một video theo mô hình và độ dài (học từ video đã làm):\n${models}`;
+  const inEffect = `Mô hình đang dùng: ${modelsInEffectText(table, saved)}. Đổi bằng set_models.`;
+  const lengths = `Giá một video theo độ dài, với mô hình đang dùng (Tự động chọn lại theo từng độ dài): ${lengthPrices(table, series.models, budget?.usd)}`;
+  const kinds = kindsOf(table)
+    .map((kind) => kindPricesText(table, series.models, kind, budget?.usd, targetSec))
+    .join("\n");
+  const perModel = `Giá một video ${targetSec} giây khi đổi mô hình của một loại (các loại khác giữ như đang dùng)${budget ? "; (vượt) là không vừa ngân sách, không chọn được" : ""}:\n${kinds}`;
+  const amount = amountUsd ? `\n${amountText(table, series.models, amountUsd)}` : "";
+  return `${head} ${made}\n${inEffect}\n\n${lengths}\n\n${perModel}${amount}\n(Giá học từ video đã làm.)`;
 }
 
 const shortenInstruction = (targetSec: number) =>

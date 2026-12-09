@@ -12,17 +12,21 @@ import {
   startersForChosenFormat,
 } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
-import { type SeriesModels, withModel } from "@shared/models";
+import type { SeriesModels } from "@shared/models";
 import { seriesTargetSec } from "@shared/series-guide";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AssetDialog } from "@/components/asset-dialog";
 import { SeriesAssetFields } from "@/components/asset-picker";
-import { type NewSeriesBudget, NewSeriesBudgetChip } from "@/components/budget-chip";
+import {
+  type NewSeriesBudget,
+  NewSeriesBudgetChip,
+  useNewSeriesPrices,
+} from "@/components/budget-chip";
 import { Composer } from "@/components/composer";
 import { FormatCard, FreeFormatRow } from "@/components/format-card";
-import { SeriesOutputFields } from "@/components/video-model-menu";
+import { SeriesOutputFields, seriesModelsView } from "@/components/video-model-menu";
 import { api } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { errorMessage } from "@/lib/errors";
@@ -120,14 +124,12 @@ export function HomePage() {
     setEnvironmentIds(next.environmentIds);
   };
 
-  const chooseBudget = (next: NewSeriesBudget | null) => {
-    if (next) setModels((chosen) => withModel(chosen, "speech", null));
-    else if (budget) {
-      const kept = budget.model;
-      setModels((chosen) => ({ ...chosen, speech: kept, motion: chosen.motion ?? kept }));
-    }
-    setBudget(next);
-  };
+  const prices = useNewSeriesPrices(chosen?.kind ?? null);
+  const newTargetSec = seriesTargetSec({ format: chosen?.kind });
+  const budgetAt =
+    budget && prices
+      ? { table: prices, usd: budget.usd, seconds: budget.seconds ?? newTargetSec }
+      : null;
 
   const create = async () => {
     setBusy(true);
@@ -146,7 +148,6 @@ export function HomePage() {
           ? {
               budget: {
                 usd: budget.usd,
-                model: budget.auto ? null : budget.model,
                 ...(budget.seconds ? { seconds: budget.seconds } : {}),
               },
             }
@@ -213,20 +214,19 @@ export function HomePage() {
             <SeriesOutputFields
               models={models}
               onModels={setModels}
-              budget={{
-                chip: (
-                  <NewSeriesBudgetChip
-                    value={budget}
-                    onChange={chooseBudget}
-                    models={models}
-                    targetSec={seriesTargetSec({ format: chosen?.kind })}
-                    open={budgetOpen}
-                    onOpenChange={setBudgetOpen}
-                  />
-                ),
-                model: budget?.model ?? null,
-                onOpen: () => setBudgetOpen(true),
-              }}
+              view={seriesModelsView(chosen?.kind, models, budgetAt)}
+              budget={
+                <NewSeriesBudgetChip
+                  value={budget}
+                  onChange={setBudget}
+                  models={models}
+                  onModels={setModels}
+                  table={prices}
+                  targetSec={newTargetSec}
+                  open={budgetOpen}
+                  onOpenChange={setBudgetOpen}
+                />
+              }
             />
           </div>
         </Composer>
