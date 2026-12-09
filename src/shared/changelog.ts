@@ -4,7 +4,9 @@ export interface Release {
   changes: string[];
 }
 
-export const nextBuildChanges: string[] = [];
+export const nextBuildChanges: string[] = [
+  "Video làm xong giờ giữ sát độ dài đã hẹn, các câu nói chậm được đọc nhanh hơn một chút.",
+];
 
 const RELEASES: Release[] = [
   {
