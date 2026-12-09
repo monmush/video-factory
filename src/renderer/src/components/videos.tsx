@@ -1,4 +1,5 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
+import { spentUsd } from "@shared/cost/charges";
 import { inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
 import { swapsTheVoice } from "@shared/cost/swap-cost";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
@@ -6,6 +7,7 @@ import { formatCost } from "@shared/credits";
 import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
 import { mediaUrl, type Script } from "@shared/ipc";
 import { cleanWords, draftOf, scenesText } from "@shared/line-words";
+import { orderOpen, usedUsd, type VideoOrder } from "@shared/make-order";
 import { shotModelId } from "@shared/model-requests";
 import {
   MODEL_KIND_ORDER,
@@ -19,7 +21,7 @@ import {
 } from "@shared/models";
 import { isNetworkMessage, OFFLINE_MESSAGE } from "@shared/net-error";
 import { scriptSeconds } from "@shared/pace";
-import { stillOwedHint } from "@shared/paid-work";
+import { makingVideo, stillOwedHint } from "@shared/paid-work";
 import { phaseSecNow, timed, totalSec } from "@shared/phase-clock";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { subtitlesBeingMade, subtitlesWanted } from "@shared/recut";
@@ -193,6 +195,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const progress = batchProgress(
     sent.map((s) => s.id),
     state.jobs,
+    session.order,
   );
   const showFailed = (scriptId: string) => {
     const card = cardOf(scriptId);
@@ -259,19 +262,33 @@ interface BatchProgressCount {
   total: number;
   making: boolean;
   failed: string[];
+  spent: string | null;
+}
+
+function orderSpent(order: VideoOrder | undefined, jobs: ReadonlyMap<string, VideoJob>) {
+  if (!order) return null;
+  const ordered = order.scriptIds.flatMap((id) => jobs.get(id) ?? []);
+  if (!orderOpen(order) && !ordered.some(makingVideo)) return null;
+  const spent = ordered.reduce((n, j) => n + spentUsd(j), 0);
+  const most = orderOpen(order)
+    ? `tối đa ${estimateText(order.maxUsd)}`
+    : estimateText(usedUsd(order));
+  return `Đã dùng ${formatCost(spent)} / ${most}`;
 }
 
 function batchProgress(
   sentIds: readonly string[],
   jobs: ReadonlyMap<string, VideoJob>,
+  order: VideoOrder | undefined,
 ): BatchProgressCount | null {
   if (sentIds.length < 2) return null;
   const statusOf = (id: string) => jobs.get(id)?.status;
   return {
     done: sentIds.filter((id) => statusOf(id) === "done").length,
     total: sentIds.length,
-    making: [...jobs.values()].some((j) => j.status === "running" || j.status === "waiting"),
+    making: orderOpen(order) || [...jobs.values()].some(makingVideo),
     failed: sentIds.filter((id) => statusOf(id) === "failed"),
+    spent: orderSpent(order, jobs),
   };
 }
 
@@ -283,7 +300,7 @@ function BatchProgress({
   onShowFailed: (scriptId: string) => void;
 }) {
   const shown = useRef<string | null>(null);
-  const { done, total, making, failed } = progress;
+  const { done, total, making, failed, spent } = progress;
   if (!making && !failed.length) return null;
   const nextFailed = () => {
     const after = shown.current ? failed.indexOf(shown.current) + 1 : 0;
@@ -299,6 +316,7 @@ function BatchProgress({
           {failed.length} video lỗi
         </Button>
       )}
+      {making && spent && <span className="text-muted-foreground tabular-nums">{spent}</span>}
       {making && (
         <span className="flex items-center gap-2 text-muted-foreground tabular-nums">
           Đã xong {done}/{total} video
@@ -356,7 +374,7 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2.5">
-      {making > 1 && (
+      {(making > 1 || orderOpen(batch.session.order)) && (
         <HoldButton
           tone="stop"
           ms={STOP_HOLD_MS}
@@ -448,6 +466,7 @@ const minutes = (seconds: number) => `còn ~${Math.max(1, Math.round(seconds / 6
 
 function stagingLine({ status, reasons }: ScriptStaging): string | null {
   if (status === "staging") return "Đang dàn dựng";
+  if (status === "failed") return "Lỗi dàn dựng";
   if (status === "outdated" && reasons[0]) return OUTDATED_TEXT[reasons[0]];
   return null;
 }

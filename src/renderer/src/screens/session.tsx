@@ -1,11 +1,20 @@
 import { boardOrder } from "@shared/board";
-import { finishedScripts } from "@shared/ready-check";
+import { committedIds, finishedScripts } from "@shared/ready-check";
 import { sessionSteps } from "@shared/session-steps";
+import { stageable } from "@shared/staging-status";
 import { Link, Outlet, useMatches, useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowRight, Check, ChevronRight, LoaderCircle } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AssetPicker } from "@/components/asset-picker";
 import { DownloadStep, useHasDownloads } from "@/components/download-step";
 import { LayoutToggle } from "@/components/layout-toggle";
+import {
+  OrderHold,
+  type OrderVideos,
+  ReadyCheckDialog,
+  useMakeVideos,
+  useSeriesPlaceIds,
+} from "@/components/ready-check";
 import { ScriptBoard } from "@/components/script-board";
 import { StagingList, StagingToolbar } from "@/components/staging";
 import { Button } from "@/components/ui/button";
@@ -22,7 +31,7 @@ import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
-import { useWorkspace } from "@/lib/workspace";
+import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
 import { NotFound } from "./not-found";
 
 export function SessionLayout() {
@@ -160,13 +169,17 @@ function StepLabel({
 function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: boolean }) {
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
+  const session = useWorkspace().sessions.find((s) => s.id === sessionId);
   const navigate = useNavigate();
   const [view] = useBoardView(sessionId);
   const preferredLayout = usePreferredLayout();
   const placeId = useSeriesPlaceId(sessionId);
   const placeReady = placeId !== null;
+  const placeIds = useSeriesPlaceIds(sessionId);
+  const make = useMakeVideos({ sessionId });
+  const [pickingPlace, setPickingPlace] = useState(false);
   const { error, run } = useAction();
-  if (!board) return null;
+  if (!board || !session) return null;
   const scripts = boardOrder(board.scripts);
   const writing = scripts.some((s) => s.status === "writing");
   const chatting = board.messages.some((m) => m.pending);
@@ -177,10 +190,26 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   }));
   const toStage = staging.filter((s) => s.canStage).map((s) => s.id);
   const staged = staging.some((s) => s.status === "ready" || s.status === "staging");
+  const committed = committedIds(session, board.scripts);
+  const unsent = finishedScripts(board.scripts).filter(
+    (s) => stageable(s) && !committed.includes(s.id),
+  );
+  const selected = unsent.filter((s) => view.selection.includes(s.id));
+  const toOrder = (selected.length ? selected : unsent).map((s) => s.id);
+  const busy = writing || chatting;
   const stageAll = () =>
     run(async () => {
       if (placeReady) await api.invoke("video:stage", { sessionId, scriptIds: toStage });
       await navigate({ to: "/sessions/$sessionId/staging", params: { sessionId } });
+    });
+  const order: OrderVideos = async (scriptIds, shownMaxUsd) => {
+    await api.invoke("video:order", { sessionId, scriptIds, shownMaxUsd });
+    await navigate({ to: "/sessions/$sessionId/videos", params: { sessionId } });
+  };
+  const addPlaces = (environmentIds: string[]) =>
+    run(async () => {
+      await api.invoke("series:update", { id: session.seriesId, environmentIds });
+      await refreshWorkspace();
     });
 
   return (
@@ -188,7 +217,11 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
       {scripts.length > 0 && <LayoutToggle sessionId={sessionId} layout={layout} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
       {toStage.length > 0 || writing ? (
-        <Button disabled={writing || chatting || toStage.length === 0} onClick={stageAll}>
+        <Button
+          variant={toOrder.length > 0 ? "outline" : "default"}
+          disabled={busy || toStage.length === 0}
+          onClick={stageAll}
+        >
           {toStage.length > 0 ? `Dàn dựng ${toStage.length} kịch bản` : "Dàn dựng kịch bản"}
         </Button>
       ) : staged ? (
@@ -210,6 +243,35 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
           </Button>
         )
       )}
+      {toOrder.length > 0 &&
+        (!placeReady ? (
+          <Button onClick={() => setPickingPlace(true)}>Thêm bối cảnh</Button>
+        ) : busy ? (
+          <Button disabled>Tạo {toOrder.length} video</Button>
+        ) : make.needsCheck(toOrder) ? (
+          <Button onClick={() => make.open(toOrder)}>
+            Tạo {toOrder.length} video
+            <ArrowRight />
+          </Button>
+        ) : (
+          <OrderHold sessionId={sessionId} scriptIds={toOrder} onOrder={order} />
+        ))}
+      <AssetPicker
+        kind="environment"
+        open={pickingPlace}
+        onOpenChange={setPickingPlace}
+        selected={placeIds}
+        onConfirm={addPlaces}
+      />
+      <ReadyCheckDialog
+        sessionId={sessionId}
+        scope={make.scope ?? []}
+        open={make.scope !== null}
+        onOpenChange={(next) => {
+          if (!next) make.close();
+        }}
+        onOrder={order}
+      />
     </div>
   );
 }
