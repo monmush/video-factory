@@ -54,7 +54,8 @@ The operator sets how much one video may cost. The app picks the model and the l
   - The length is saved by `setBudget` itself, once the direction has been drafted (`budgetOnceDrafted`), because writing a length earlier would stop the drafting. A length the operator picked in the panel wins; without one, `setBudget` keeps the drafted length when it fits, otherwise the longest that fits. If the operator changes the budget in the meantime, this step is skipped.
   - From outside, `create_series` takes `budget_usd` (with `target_seconds` as its length) through the same path.
 - **Setting a budget sets the length too.** The series length is kept when it fits the budget; otherwise it becomes the longest length that fits (`lengthForBudget`). The operator can pick another length in the panel. A budget below the shortest video (15 s on the cheapest model) is refused with `Video ngắn nhất 15 giây cần khoảng $X`.
-- **The lengths** are the series "Độ dài" choices (`GUIDE_LENGTH_CHOICES` and `lengthChoices`, 15 s to 3 min 30), one list for both places. "Dài nhất" never says more than 3 min 30.
+- **A budget belongs to the series.** `set_budget` and `read_prices` work with a series id alone, from outside and in the chat (`series`, otherwise the session's series). Without a session, `read_prices` gives only the budget and the price per model and length. Tools that offer this have `withoutSession` in `src/main/chat/tools.ts`; outside, their `session` argument is then optional.
+- **The lengths** are the series "Độ dài" choices (`GUIDE_LENGTH_CHOICES` and `lengthChoices`: 15, 20, 30, 45 s, then 1 min to 3 min 30), one list for the series page, the home form and the budget panel. 20 s was added on 9 December: operators make 20-second videos, and with about $2.50 a video the gap between 15 and 30 s hid the length that fits. "Dài nhất" never says more than 3 min 30.
 - **Activity log:** `budget-set` records the amount, the length, the model and the price per video.
 
 ## A video's ceiling
@@ -101,7 +102,7 @@ The operator sets how much one video may cost. The app picks the model and the l
 
 1. **A script longer than the series length** (`lengthFit` says long) is shortened first, on the operator's own Claude, with the same instruction as "Rút gọn". It is rewritten in place even when sent to Video, because its video has not spent anything (`agentRewrite`'s `openToEdit`).
 2. **Then it is staged again.** A shortened script is staged with the normal budget limits for its new length. A script that was not long is staged with tighter limits.
-3. **The result is reported, not chased.** A script the writer could not shorten is not staged again; the panel says "N kịch bản chưa rút gọn được". A video still over budget after this shows "Vẫn vượt, $X" with the same two choices (`fitToBudget` on the job). Nothing runs again by itself.
+3. **The result is reported, not chased.** A script the writer could not shorten is not staged again; the panel says "N kịch bản chưa rút gọn được". A video still over budget after this shows "Vẫn vượt, $X" with the same two choices (`fitToBudget` on the job). Nothing runs again by itself. The mark `fitToBudget` is dropped when the video's models change, because the fit was measured on the old models; otherwise the card would say "Vẫn vượt" for a fit that worked.
 
 ## Director limits
 
@@ -133,8 +134,21 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
   - on each card over budget, its price in red, with "Đưa về ngân sách" and "Giữ nguyên".
 - **Video**:
   - on a card at its ceiling, "Cần thêm $X để xong", then "Dừng" and the hold "Tiếp tục" with the price;
-  - in the toolbar, "Đã chi $X trên $Y". It counts only videos made under a budget (`ceilingUsd`) and the ones not started yet; videos made before the budget are left out;
+  - in the toolbar, "Tổng $X trên $Y", counted by `batchSpending` (see "The batch total" below) over the scripts sent to Video;
   - once every video of the batch is finished or stopped, "N video xong, M video trong ngân sách".
+
+## The batch total
+
+`batchSpending` (`src/shared/cost/batch-spending.ts`) is the one count used by the Video toolbar and by `read_prices` for the scripts sent to Video. The same state gives the same number in both.
+
+- **Which videos count:** those made under a budget (they have `ceilingUsd`) and those not started yet. A video started before the series had a budget is left out until it gets a ceiling; `read_prices` says how many were left out. The cap is the number counted × the budget.
+- **Spent** is what the video was charged (`spentUsd`).
+- **Underway** is what was sent and not answered yet: `committedUsd` − spent (steps in flight and sends whose answer was lost).
+- **Still to make** is the cost to finish (`costToFinishUsd`) of a video that goes on: running, waiting, paused for review, or waiting at its ceiling. A finished, failed or stopped video adds nothing. A video not started adds its price: the exact price after dàn dựng, otherwise the estimate from its length.
+- **The total** is spent + underway + still to make. Once every video is finished or stopped, it is what was spent.
+- **Scripts not sent to Video** are counted like the Kịch bản and Dàn dựng toolbars (`batchTotal`, the price of each against count × budget); `read_prices` reports them on their own line.
+
+Before 9 December evening the toolbar showed only what was spent ("Đã chi"), while `read_prices` added every script, those made before the budget too, against every script × budget.
 
 ## Chat and outside agents
 
@@ -142,11 +156,11 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
   - the budget and the ceiling;
   - each script's price, marked as the exact price after dàn dựng or an estimate from its length;
   - for each script, whether it is over budget or kept, whether it waits for a choice (and whether it was already brought toward the budget), for a started video, what was spent, what is underway and what is still to make, its ceiling, and whether it waits at the ceiling;
-  - the batch total (spent, underway and still to make for started videos, the price for the others) against count × budget;
+  - the batch total of the scripts sent to Video, as the Video toolbar counts it (spent, underway, still to make, total against the cap), and the total of the scripts not sent yet, as the Kịch bản toolbar counts it;
   - the price of one video for every model at each length.
 
   With `amount`, it also gives the longest length each model reaches for that amount.
-- **`set_budget`** (free, chat and outside): `usd` (null clears the budget) and an optional `seconds`. A length no model can make for that amount is refused with the longest one that fits. It waits for a series direction still being drafted. `update_series_direction` saves a new length through the same path as the app, so Tự động picks its model again. It answers with Tự động's model, the price per video and the ceiling.
+- **`set_budget`** (free, chat and outside): `usd` (null clears the budget), an optional `seconds` and an optional `series`; no session is needed. A length no model can make for that amount is refused with the longest one that fits. It waits for a series direction still being drafted. `update_series_direction` saves a new length through the same path as the app, so Tự động picks its model again. It answers with Tự động's model, the price per video and the ceiling.
 - **`fit_to_budget`** (own AI, chat and outside): "Đưa về ngân sách" for the numbers given. It answers what was shortened, what could not be, and what is being staged again; the new price is read with `read_prices`.
 - **`keep_over_budget`** (free, chat and outside): "Giữ nguyên" for one video, only when the operator says so. It also works for a video started before the budget that is over it.
 - **`shorten_scripts`** (own AI, chat and outside): the Kịch bản toolbar's "Rút gọn" for unstaged scripts whose estimate is over the budget (all of them when no numbers are given).
@@ -159,9 +173,30 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 - **The ceiling applies to outside agents too.** It belongs to the video, not to whoever started it. `make_videos` says so.
 - **Chat rules and the server instructions** say to read prices first, offer 2–3 priced choices with `offer_choices`, and use `set_budget` when one is picked. The assistant never says it cannot see the price.
 
+## Tried with a real Claude (9 December evening)
+
+Fixture providers, the operator's own Claude for text and the director, a clone of a real data folder ("Hy An – Vợ Tươi Chồng Ghen"), budget $2.50 at 20 s (Gemini Omni Flash 1.2).
+
+| Script | Action | Before | After | Time |
+|---|---|---|---|---|
+| #1, 63 s, 16 lines | Rút gọn | ~$7.40 | ~$2.35, 20 s, 8 lines | 57 s for both |
+| #2, 58 s, 14 lines | Rút gọn | ~$6.81 | ~$2.35, 20 s, 7 lines | |
+| Copy of a 31 s script | `shorten_scripts` | ~$3.64 | ~$2.35, 20 s, 8 lines | 32 s |
+| #3, 52 s, staged | Đưa về ngân sách (shorten, restage) | $3.13 | $1.25, 20 s, 5 lines | 39 s + dàn dựng |
+| #10, 20 s, staged | Đưa về ngân sách (restage only) | $2.92 | $2.38 | dàn dựng |
+| 24 s, staged, Happy Wan picked by hand | `fit_to_budget` (restage only) | $3.68 | $3.25, "Vẫn vượt, $3.25" | dàn dựng |
+
+- Shortened scripts keep the product line and the closing call to the shopping cart. They keep the turn of the story but lose texture: lines get clipped ("Sửa mặt à?"), and in #3 the husband drops out and Hy An speaks only the closing line.
+- The series direction asks for "8 to 10 lines, 28 to 35 seconds". At a 20 s budget length the writer follows the length, so the direction and the budget disagree; the operator is not told.
+- The director respected the limits it was given (one picture, no moving shot for the 52 s script).
+- **Estimates before dàn dựng are high for this series:** a 24 s script was estimated at $2.82 and staged at $1.90; a 31 s script at $3.64, staged at $2.18. So "Rút gọn" offers to cut scripts that would fit once staged.
+- While "Rút gọn" runs, the scripts show as being written and leave the toolbar count and total until they come back.
+
 ## Not done
 
 - On the home form the panel's length list starts from the series' default length; a length stated in the description is only known after drafting, so it is kept only when the operator did not pick one.
 - A video started before the budget that is over it can only be kept, not brought back to the budget.
-- In fixture mode "Rút gọn" reports a script as shortened without making it shorter, and director limits have no visible effect, so `fit_to_budget` leaves the price as it was.
+- In fixture mode with the fixture text AI, "Rút gọn" reports a script as shortened without making it shorter, and director limits have no visible effect, so `fit_to_budget` leaves the price as it was. With the operator's own Claude both work (above).
+- The estimate before dàn dựng does not account for the director limits a budget adds, so it is high for budgeted series.
+- A script's mark that it was brought to the budget is kept when the budget amount changes.
 - The ceiling counts the app's estimates of each step, not the provider's bill.

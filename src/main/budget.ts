@@ -308,8 +308,9 @@ export async function seriesPricesText(seriesId: string, amountUsd?: number): Pr
   const table = await budgetPrices(seriesId);
   const targetSec = seriesTargetSec(series);
   const budget = series.budget;
+  const handPicked = series.models?.speech;
   const head = budget
-    ? `${series.name}: ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây, Tự động đang dùng ${modelName("speech", seriesPickedModels(series)?.speech ?? budget.model)}.`
+    ? `${series.name}: ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây, Tự động đang dùng ${modelName("speech", budget.model)}${handPicked ? `; cảnh nói dùng ${modelName("speech", handPicked)} người dùng chọn tay` : ""}.`
     : `${series.name}: chưa đặt ngân sách. Độ dài series ${targetSec} giây.`;
   const models = BUDGET_MODEL_ORDER.map(
     (m) =>

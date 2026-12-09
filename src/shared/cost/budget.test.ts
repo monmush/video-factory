@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
+import { followSeriesModels } from "../video-job";
 import {
   autoModel,
   budgetTooSmall,
@@ -87,6 +88,12 @@ describe("a staged video over budget before it starts", () => {
     expect(waitsForBudgetChoice(job, exact - 0.5)).toBe(true);
     expect(waitsForBudgetChoice(job, exact + 0.5)).toBe(false);
     expect(waitsForBudgetChoice(job, undefined)).toBe(false);
+  });
+
+  it("forgets it was brought to the budget once its models change", () => {
+    const fitted = { ...job, fitToBudget: true as const };
+    expect(followSeriesModels(fitted, job.models).fitToBudget).toBe(true);
+    expect(followSeriesModels(fitted, { speech: "happy-wan" }).fitToBudget).toBeUndefined();
   });
 
   it("starts once kept, and a video already started is never held back by it", () => {
