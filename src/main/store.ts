@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { BrowserWindow, shell } from "electron";
 import { type Bookend, type BookendSlot, seriesBookends } from "../shared/bookends";
+import { type SeriesBudget, seriesBudget } from "../shared/cost/budget";
 import { type AvailableFormat, availableFormat } from "../shared/formats";
 import {
   type AssetKind,
@@ -182,7 +183,9 @@ export function addSeriesProducts(seriesId: string, productIds: readonly string[
   });
 }
 
-export type SeriesChange = Omit<SeriesUpdate, "id" | "bookends">;
+export type SeriesChange = Omit<SeriesUpdate, "id" | "bookends"> & {
+  budget?: SeriesBudget | null;
+};
 
 export function updateSeries({ id, ...change }: Omit<SeriesUpdate, "bookends">): Promise<Series> {
   return changeSeries(id, () => change);
@@ -209,6 +212,11 @@ export function changeSeries(
       else delete series.models;
     }
     if (input.reuseMaterial !== undefined) series.reuseMaterial = input.reuseMaterial !== false;
+    if (input.budget !== undefined) {
+      const budget = seriesBudget(input.budget);
+      if (budget) series.budget = budget;
+      else delete series.budget;
+    }
     for (const [kind, field] of Object.entries(SERIES_ASSET_FIELD) as [
       AssetKind,
       (typeof SERIES_ASSET_FIELD)[AssetKind],

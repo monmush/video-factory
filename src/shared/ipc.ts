@@ -1,4 +1,5 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
+import type { BudgetSaved, PerSecByModel, SeriesBudget } from "./cost/budget";
 import type { AvailableFormatKind } from "./formats";
 import type { VideoOrder } from "./make-order";
 import type { MaterialItem } from "./material";
@@ -30,6 +31,7 @@ export interface Series {
   productIds: string[];
   environmentIds: string[];
   models?: SeriesModels;
+  budget?: SeriesBudget;
   reuseMaterial?: boolean;
   bookends?: SeriesBookends;
   productChoice?: ProductChoice;
@@ -601,6 +603,11 @@ export interface IpcContract {
   };
   "series:draft-guide": { args: [id: string]; result: Series };
   "series:delete": { args: [id: string]; result: null };
+  "series:budget-prices": { args: [seriesId: string]; result: PerSecByModel };
+  "series:set-budget": {
+    args: [input: { seriesId: string; usd: number | null; seconds?: number }];
+    result: BudgetSaved;
+  };
   "series:pick-bookend": { args: []; result: StagedBookend | null };
   "notes:update": { args: [input: { id: string; text: string }]; result: null };
   "notes:remove": { args: [id: string]; result: null };
@@ -867,6 +874,8 @@ export const IPC_CHANNELS = [
   "series:answer-guide",
   "series:draft-guide",
   "series:delete",
+  "series:budget-prices",
+  "series:set-budget",
   "series:pick-bookend",
   "notes:update",
   "notes:remove",

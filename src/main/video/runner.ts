@@ -26,6 +26,7 @@ import {
 import { BOOKEND_SLOTS, type BookendSlot } from "../../shared/bookends";
 import { rejectClip, rejectSegmentClip, swapHeard } from "../../shared/clip-check";
 import { copyCarries } from "../../shared/copy-job";
+import { seriesPickedModels } from "../../shared/cost/budget";
 import {
   type ChargeKind,
   STEP,
@@ -734,7 +735,10 @@ async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
         const migrated = migrateJob(JSON.parse(raw));
         const series = seriesOf(migrated.seriesId);
         const job = restartedClock(
-          followSeriesModels(withRecordedCharges(migrated), series?.models),
+          followSeriesModels(
+            withRecordedCharges(migrated),
+            series ? seriesPickedModels(series) : undefined,
+          ),
           Date.now(),
         );
         delete job.planning;
@@ -1048,7 +1052,7 @@ async function createJob(
     ),
     useEnvironment: placeId !== null,
     placeId: placeId ?? undefined,
-    models: ownOrSeriesModels(series?.models, ownModels),
+    models: ownOrSeriesModels(series ? seriesPickedModels(series) : undefined, ownModels),
     speechReadOnly: isSpeakerUnseen(series?.format),
     now: nowIso(),
   });
@@ -1171,7 +1175,7 @@ function narrationUnreadText(job: VideoJob, all: readonly Asset[]): string | nul
 }
 
 function spendingStarts(job: VideoJob, series: Series | undefined, now: string): VideoJob {
-  const ready = followSeriesModels(job, series?.models);
+  const ready = followSeriesModels(job, series ? seriesPickedModels(series) : undefined);
   return ready.status === "idle" ? withFirstPass(ready, now) : ready;
 }
 
@@ -1214,7 +1218,8 @@ const chargedIfStillBilled = (
 
 export async function followModels(seriesId: string): Promise<void> {
   await ensureLoaded();
-  const picked = (await getWorkspace()).series.find((s) => s.id === seriesId)?.models;
+  const series = (await getWorkspace()).series.find((s) => s.id === seriesId);
+  const picked = series ? seriesPickedModels(series) : undefined;
   for (const job of [...jobs.values()]) {
     if (job.seriesId !== seriesId || followSeriesModels(job, picked) === job) continue;
     await update(jobKey(job), (j) => followSeriesModels(j, picked));
@@ -2483,7 +2488,8 @@ const patchFrameOf = (key: string, frameId: string) => (patch: Partial<JobFrame>
 async function seriesModelsOf(key: string) {
   const job = jobs.get(key);
   if (!job || job.modelsKept) return undefined;
-  return (await getWorkspace()).series.find((s) => s.id === job.seriesId)?.models;
+  const series = (await getWorkspace()).series.find((s) => s.id === job.seriesId);
+  return series ? seriesPickedModels(series) : undefined;
 }
 
 async function keptModels(key: string): Promise<VideoJob | null> {

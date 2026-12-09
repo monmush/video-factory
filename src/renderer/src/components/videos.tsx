@@ -1,4 +1,5 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
+import { seriesPickedModels } from "@shared/cost/budget";
 import { spentUsd } from "@shared/cost/charges";
 import { inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
 import { swapsTheVoice } from "@shared/cost/swap-cost";
@@ -243,7 +244,11 @@ function SeriesModelsChip({ sessionId }: { sessionId: string }) {
     });
   return (
     <span className="flex items-center gap-2">
-      <ModelsChip value={current.models} onChange={save} />
+      <ModelsChip
+        value={current.models}
+        onChange={save}
+        followed={resolvedModels(seriesPickedModels({ budget: current.budget }))}
+      />
       {error && <span className="text-destructive-foreground">{error}</span>}
     </span>
   );

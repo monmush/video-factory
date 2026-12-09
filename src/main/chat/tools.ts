@@ -2,6 +2,7 @@ import { appendFile, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PACKED_NO_FIX } from "../../shared/archive";
 import { clampTarget, MAX_SCRIPT_LINES, MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
+import { seriesPickedModels } from "../../shared/cost/budget";
 import { spentUsd } from "../../shared/cost/charges";
 import { holdPriceUsd, inFlightUsd, unknownPriceSteps } from "../../shared/cost/estimate";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
@@ -681,7 +682,7 @@ async function videoStarts(sessionId: string, numbers: number[]) {
   for (const [i, script] of scripts.entries()) {
     const number = asked[i] as number;
     const saved = await video.jobFor(sessionId, script.id);
-    const job = saved && followSeriesModels(saved, series?.models);
+    const job = saved && followSeriesModels(saved, series ? seriesPickedModels(series) : undefined);
     const blockers = (check.blocked.find((c) => c.script.id === script.id)?.blockers ?? []).map(
       (b) => blockerText(b, ws.assets),
     );

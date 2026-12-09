@@ -1,5 +1,6 @@
 import { boardOrder } from "../shared/board";
 import { type OrderPrice, orderPrice } from "../shared/cost/before-staging";
+import { seriesPickedModels } from "../shared/cost/budget";
 import { costToFinishUsd, unknownPriceSteps } from "../shared/cost/estimate";
 import { videoUntouched } from "../shared/edit-in-place";
 import type { Asset, OrderQuote, Script, Session } from "../shared/ipc";
@@ -68,12 +69,13 @@ export async function planOrder(
     { placeIds: series?.environmentIds ?? [], seriesTargetSec: targetSec, format: series?.format },
   );
   const makeable = check.toMake.map((c) => c.script);
-  const follow = (job: VideoJob) => followSeriesModels(job, series?.models);
+  const picked = series ? seriesPickedModels(series) : undefined;
+  const follow = (job: VideoJob) => followSeriesModels(job, picked);
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
   const price = orderPrice({
     scripts: makeable,
     jobOf: (id) => jobs.get(id),
-    models: resolvedModels(series?.models),
+    models: resolvedModels(picked),
     seriesTargetSec: targetSec,
     made: {
       seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
@@ -226,7 +228,7 @@ async function statesNow(sessionId: string) {
   const jobs = new Map(
     (await video.jobsFor(sessionId)).map((j) => [
       j.scriptId,
-      followSeriesModels(j, series?.models),
+      followSeriesModels(j, series ? seriesPickedModels(series) : undefined),
     ]),
   );
   return stateOf(sessionId, {

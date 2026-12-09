@@ -1,5 +1,6 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { clampTarget } from "../shared/board";
 import { anotherTakeModels } from "../shared/copy-job";
 import { DATA_COPY_EXTENSION } from "../shared/data-copy";
 import {
@@ -35,6 +36,7 @@ import { createAsset, createProductBatch, deleteAsset, updateAsset } from "./ass
 import { balances, readMediaBalance } from "./balances";
 import * as board from "./board";
 import { pickBookend, saveSeriesBookends } from "./bookends";
+import { budgetPrices, setBudget } from "./budget";
 import { CHAT_FILE_EXTENSIONS, stageChatFiles } from "./chat/files";
 import { chatInfo, rememberChoice } from "./chat/models";
 import * as chat from "./chat/runtime";
@@ -263,6 +265,10 @@ export function registerIpc() {
     if (bookends) await saveSeriesBookends(id, bookends);
     return saveSeriesChange(id, () => change);
   });
+  handle("series:budget-prices", (seriesId) => budgetPrices(seriesId));
+  handle("series:set-budget", ({ seriesId, usd, seconds }) =>
+    setBudget(seriesId, typeof usd === "number" ? usd : null, clampTarget(seconds) ?? undefined),
+  );
   handle("notes:update", ({ id, text }) => updateNote(id, text));
   handle("notes:remove", removeNote);
   handle("series:delete", async (id) => {

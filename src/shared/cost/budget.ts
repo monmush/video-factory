@@ -20,12 +20,26 @@ export interface SeriesBudget {
   model: BudgetModelId;
 }
 
+export interface BudgetSaved {
+  budget: SeriesBudget | null;
+  targetSec: number;
+  modelName: string | null;
+  videoUsd: number | null;
+}
+
 export type PerSecByModel = Readonly<Record<BudgetModelId, number>>;
 
 const CENT_ROUNDING_USD = 0.005;
 
 export const isBudgetModelId = (id: unknown): id is BudgetModelId =>
   (BUDGET_MODEL_ORDER as readonly unknown[]).includes(id);
+
+export function seriesBudget(raw: unknown): SeriesBudget | undefined {
+  const given = raw as Partial<SeriesBudget> | null | undefined;
+  const usd = Number(given?.usd);
+  if (!(usd > 0) || !isBudgetModelId(given?.model)) return undefined;
+  return { usd, model: given.model };
+}
 
 export const videoPickedByHand = (chosen: SeriesModels | undefined) =>
   Boolean(chosen?.speech && chosen.motion);

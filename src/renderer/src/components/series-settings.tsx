@@ -1,5 +1,7 @@
 import { formatSeconds } from "@shared/board";
+import { seriesPickedModels } from "@shared/cost/budget";
 import type { Series, SeriesUpdate } from "@shared/ipc";
+import { resolvedModels } from "@shared/models";
 import {
   GUIDE_LENGTH_CHOICES,
   GUIDE_SLOT_LABEL,
@@ -17,6 +19,7 @@ import {
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { SeriesAssetFields, type SeriesAssetIds } from "@/components/asset-picker";
+import { BUDGET_LABEL, BudgetChip } from "@/components/budget-chip";
 import { SeriesBookendFields } from "@/components/series-bookends";
 import { Button } from "@/components/ui/button";
 import {
@@ -191,6 +194,10 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
               onChange={(sec) => void saveGuide({ targetSec: sec })}
             />
           </Guessed>
+          <FieldLabel>{BUDGET_LABEL}</FieldLabel>
+          <div className="flex min-w-0">
+            <BudgetChip series={series} />
+          </div>
           {series.productIds.length > 0 && (
             <>
               <FieldLabel>Nhắc sản phẩm</FieldLabel>
@@ -212,6 +219,7 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
         <SeriesOutputFields
           models={series.models}
           onModels={(models) => void saver.save({ models })}
+          followed={resolvedModels(seriesPickedModels({ budget: series.budget }))}
         />
         <SeriesBookendFields
           seriesId={series.id}

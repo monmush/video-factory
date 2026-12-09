@@ -1,4 +1,5 @@
 import { boardOrder, formatSeconds } from "@shared/board";
+import { seriesPickedModels } from "@shared/cost/budget";
 import type { Asset } from "@shared/ipc";
 import { isFlagged, placeFinding, placeWarning } from "@shared/place-check";
 import {
@@ -57,7 +58,8 @@ export function useMakeVideos({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
   const { assets } = useWorkspace();
   const { opts } = useCheckOpts(sessionId);
-  const models = useSessionSeries(sessionId)?.models;
+  const series = useSessionSeries(sessionId);
+  const models = series ? seriesPickedModels(series) : undefined;
   const [scope, setScope] = useState<string[] | null>(null);
 
   const needsCheck = (ids: string[]) => {

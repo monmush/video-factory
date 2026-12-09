@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { nativeImage } from "electron";
 import { z } from "zod";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
+import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
 import { formatCost } from "../../shared/credits";
 import {
   AVAILABLE_FORMAT_KINDS,
@@ -394,11 +395,17 @@ const notesText = (notes: Note[] | undefined) =>
   notes?.length ? notes.map((n) => `- (${NOTE_AREA_LABEL[n.area]}) ${n.text}`).join("\n") : "";
 
 function modelsText(series: Series): string {
-  const chosen = resolvedModels(series.models);
-  return MODEL_KIND_ORDER.map((kind) => {
+  const chosen = resolvedModels(seriesPickedModels(series));
+  const kinds = MODEL_KIND_ORDER.map((kind) => {
     const name = modelName(kind, chosen[kind]);
     return `- ${KIND_LABEL[kind]}: ${series.models?.[kind] ? name : `${AUTO_LABEL} (${name})`}`;
-  }).join("\n");
+  });
+  const budget = series.budget
+    ? [
+        `- Ngân sách mỗi video: ${formatCost(series.budget.usd)} (trần khi tạo ${formatCost(ceilingOfBudget(series.budget.usd))})`,
+      ]
+    : [];
+  return [...kinds, ...budget].join("\n");
 }
 
 async function sessionLine(sessionId: string) {

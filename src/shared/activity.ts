@@ -93,6 +93,14 @@ export type ActivityEvent =
       places: number;
     }
   | {
+      name: "budget-set";
+      seriesId: string;
+      usd: number | null;
+      targetSec: number;
+      model?: string;
+      videoUsd?: number;
+    }
+  | {
       name: "session-created";
       sessionId: string;
       seriesId: string;
@@ -156,6 +164,15 @@ export type ActivityEvent =
       error?: string;
     } & VideoRef)
   | ({ name: "video-revised"; fromRev: number } & VideoRef)
+  | ({ name: "video-over-budget"; usd: number; budgetUsd: number } & VideoRef)
+  | ({ name: "video-kept-over-budget" } & VideoRef)
+  | ({
+      name: "video-ceiling";
+      state: "waiting" | "continued" | "stopped";
+      neededUsd: number;
+      ceilingUsd: number;
+      spentUsd: number;
+    } & VideoRef)
   | ({
       name: "video-done";
       title: string;
@@ -397,9 +414,29 @@ export function jobEvents(before: VideoJob | null, after: VideoJob): ActivityEve
     });
   }
   events.push(...newMishaps(before, after));
+  if (before) events.push(...ceilingEvents(before, after));
   if (before) events.push(...statusChange(before, after));
   if (after.status === "done" && before?.status !== "done") events.push(videoDoneEvent(after));
   if (before) events.push(...downloadEvents(before, after));
+  return events;
+}
+
+function ceilingEvents(before: VideoJob, after: VideoJob): ActivityEvent[] {
+  const events: ActivityEvent[] = [];
+  if (after.keptOverBudget && !before.keptOverBudget) {
+    events.push({ name: "video-kept-over-budget", ...videoRef(after) });
+  }
+  const held = before.atCeiling ?? after.atCeiling;
+  if (!held || before.atCeiling === after.atCeiling) return events;
+  const state = after.atCeiling ? "waiting" : after.status === "stopped" ? "stopped" : "continued";
+  events.push({
+    name: "video-ceiling",
+    ...videoRef(after),
+    state,
+    neededUsd: held.neededUsd,
+    ceilingUsd: after.ceilingUsd ?? 0,
+    spentUsd: spentUsd(after),
+  });
   return events;
 }
 
