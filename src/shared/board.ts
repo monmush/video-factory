@@ -16,6 +16,18 @@ export function boardFromFile(stored: unknown): Board {
   };
 }
 
+export function settleCutOffReply(message: ChatMessage) {
+  message.pending = false;
+  if (!message.parts) {
+    message.text ||= "Đã dừng giữa chừng.";
+    return;
+  }
+  message.outcome = "stopped";
+  for (const part of message.parts) {
+    if (part.type === "tool" && part.status === "running") part.status = "done";
+  }
+}
+
 export function boardOrder(scripts: Script[]): Script[] {
   const live = scripts.filter((s) => !s.deletedAt);
   return [...live.filter((s) => s.pinned), ...live.filter((s) => !s.pinned)];

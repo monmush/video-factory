@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BrowserWindow } from "electron";
 import { scriptEvents } from "../shared/activity";
-import { boardFromFile, boardOrder, clearMarks } from "../shared/board";
+import { boardFromFile, boardOrder, clearMarks, settleCutOffReply } from "../shared/board";
 import { availableFormat } from "../shared/formats";
 import {
   type Board,
@@ -131,11 +131,7 @@ async function read(sessionId: string): Promise<Board> {
     delete s.changing;
   }
   for (const m of board.messages) {
-    if (m.pending && !runningRequests.has(m.id)) {
-      m.pending = false;
-      if (m.parts) m.outcome = "stopped";
-      else m.text ||= "Đã dừng giữa chừng.";
-    }
+    if (m.pending && !runningRequests.has(m.id)) settleCutOffReply(m);
     if (m.queued && !runningRequests.has(m.id)) {
       m.queued = false;
       m.unsent = true;

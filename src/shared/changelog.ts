@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Khung chat không còn quay mãi ở một bước bị ngắt khi app tắt giữa chừng.",
   "Các bản của cùng một kịch bản gộp thành một chồng thẻ, bản bạn chọn nằm trên cùng và chỉ bản đó được đưa đi làm video.",
   'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
   "Trang chủ mới: chọn thể loại video rồi mô tả series ngay tại đó. Kịch bản và cách dựng cảnh đi theo thể loại đã chọn.",
