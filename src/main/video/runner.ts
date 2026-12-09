@@ -688,11 +688,10 @@ async function loadAll(): Promise<void> {
         if (found.attached.length) {
           console.log(`[video] ${name}: attached ${found.attached.join(", ")}`);
         }
-        if (found.job !== job) {
-          job = found.job;
-          await writeJsonAtomic(join(folder, JOB_FILE), job);
-        }
+        const changed = found.job !== job;
+        job = found.job;
         jobs.set(jobKey(job), job);
+        if (changed) await saveLoaded(jobKey(job), folder, job);
       } catch (error) {
         console.warn(`[video] could not read ${name}/${JOB_FILE}:`, (error as Error).message);
       }
@@ -701,6 +700,37 @@ async function loadAll(): Promise<void> {
   const made = [...jobs.values()].map((job) => ({ job, folder: jobDir(job) }));
   await fileVideosMade(made.filter(({ job }) => !finishedVideo(job)));
   void fileVideosMade(made.filter(({ job }) => finishedVideo(job)));
+}
+
+const unsavedOnLoad = new Set<string>();
+let retryingSaves = false;
+
+async function saveLoaded(key: string, folder: string, job: VideoJob) {
+  try {
+    await writeJsonAtomic(join(folder, JOB_FILE), job);
+  } catch (error) {
+    unsavedOnLoad.add(key);
+    console.error(`[video] ${key}: could not save after loading; held until saved`, error);
+  }
+}
+
+function retryUnsavedJobs() {
+  if (retryingSaves || !unsavedOnLoad.size) return;
+  retryingSaves = true;
+  void (async () => {
+    for (const key of [...unsavedOnLoad]) {
+      const job = jobs.get(key);
+      try {
+        if (job) await save(key, job);
+        unsavedOnLoad.delete(key);
+      } catch (error) {
+        console.error(`[video] ${key}: still cannot save`, error);
+      }
+    }
+  })().finally(() => {
+    retryingSaves = false;
+    if (!unsavedOnLoad.size) schedule();
+  });
 }
 
 function ensureLoaded() {
@@ -961,7 +991,8 @@ class JobInUse extends Error {
 }
 
 const freeToReplace = (current: VideoJob | undefined) =>
-  !current || unstarted(current) || failedUnpaid(current);
+  !current ||
+  (!unsavedOnLoad.has(jobKey(current)) && (unstarted(current) || failedUnpaid(current)));
 
 async function boardNow(sessionId: string) {
   const ws = await getWorkspace();
@@ -2033,11 +2064,12 @@ function placesTaken(all: readonly VideoJob[]): Set<string> {
 
 function pump() {
   if (!loaded || !accepting) return;
+  retryUnsavedJobs();
   const all = [...jobs.values()];
 
   const now = Date.now();
   const planned = all
-    .filter((job) => !waitingForNetwork(job, now))
+    .filter((job) => !waitingForNetwork(job, now) && !unsavedOnLoad.has(jobKey(job)))
     .flatMap((job) => {
       const key = jobKey(job);
       return nextActions(job, busyFor(key)).map((action) => ({
