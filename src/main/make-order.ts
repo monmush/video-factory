@@ -1,7 +1,8 @@
 import { boardOrder } from "../shared/board";
-import { type OrderPrice, orderPrice } from "../shared/cost/before-staging";
+import { type OrderPrice, orderPrice, pricingOf } from "../shared/cost/before-staging";
 import { seriesPickedModels } from "../shared/cost/budget";
 import { waitsForBudgetChoice } from "../shared/cost/budget-batch";
+import { priceBeforeStagingUsd } from "../shared/cost/director-limits";
 import { costToFinishUsd, unknownPriceSteps } from "../shared/cost/estimate";
 import { videoUntouched } from "../shared/edit-in-place";
 import type { Asset, OrderQuote, Script, Session } from "../shared/ipc";
@@ -75,15 +76,15 @@ export async function planOrder(
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
   const waits = (s: Script) => waitsForBudgetChoice(jobs.get(s.id), series?.budget?.usd);
   const makeable = check.toMake.map((c) => c.script).filter((s) => !waits(s));
+  const pricing = pricingOf(resolvedModels(picked), {
+    seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
+    allJobs: await video.allJobs(),
+  });
   const price = orderPrice({
     scripts: makeable,
     jobOf: (id) => jobs.get(id),
-    models: resolvedModels(picked),
+    usdOfSeconds: (sec) => priceBeforeStagingUsd(pricing, sec, series?.budget?.usd),
     seriesTargetSec: targetSec,
-    made: {
-      seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
-      allJobs: await video.allJobs(),
-    },
     seriesPlaceId: seriesPlaceId(series, ws.assets),
   });
   return {

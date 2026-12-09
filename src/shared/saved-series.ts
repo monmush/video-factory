@@ -1,8 +1,8 @@
 import { seriesBookends } from "./bookends";
-import { seriesBudget } from "./cost/budget";
+import { isBudgetModelId, type SeriesBudget, seriesBudget } from "./cost/budget";
 import { isAvailableFormatKind } from "./formats";
 import type { Series } from "./ipc";
-import { seriesModels } from "./models";
+import { type SeriesModels, seriesModels } from "./models";
 
 export type SavedSeries = Partial<Series> &
   Pick<Series, "id"> & { videoModel?: unknown; resolution?: unknown; mediaLevel?: unknown };
@@ -18,9 +18,8 @@ export function withoutOldSeriesFields(saved: SavedSeries): Series {
     format,
     ...series
   } = saved;
-  const picked = seriesModels(models);
   const bookends = seriesBookends(savedBookends);
-  const budget = seriesBudget(savedBudget);
+  const { budget, picked } = speechChosenInBudget(seriesBudget(savedBudget), seriesModels(models));
   return {
     ...(series as Series),
     characterIds: series.characterIds ?? [],
@@ -31,4 +30,16 @@ export function withoutOldSeriesFields(saved: SavedSeries): Series {
     ...(bookends ? { bookends } : {}),
     ...(budget ? { budget } : {}),
   };
+}
+
+export function speechChosenInBudget(
+  budget: SeriesBudget | undefined,
+  models: SeriesModels | undefined,
+): { budget: SeriesBudget | undefined; picked: SeriesModels | undefined } {
+  if (!budget || !models?.speech) return { budget, picked: models };
+  const { speech, ...rest } = models;
+  const picked = Object.keys(rest).length ? rest : undefined;
+  return isBudgetModelId(speech)
+    ? { budget: { ...budget, model: speech, auto: false }, picked }
+    : { budget: { ...budget, auto: true }, picked };
 }

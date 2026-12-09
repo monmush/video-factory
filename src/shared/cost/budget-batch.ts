@@ -54,7 +54,7 @@ export interface BatchBudget {
 export interface BatchLinesInput {
   scripts: readonly Script[];
   jobOf: (scriptId: string) => VideoJob | null | undefined;
-  usdPerSec: number;
+  usdOfSeconds: (seconds: number) => number;
   seriesTargetSec: number;
   seriesPlaceId: string | null;
   budgetUsd: number;
@@ -65,7 +65,7 @@ function priceOf(input: BatchLinesInput, script: Script): { usd: number; exact: 
   if (readyToMake(job, script, input.seriesPlaceId)) {
     return { usd: costToFinishUsd(job) ?? 0, exact: true };
   }
-  return { usd: scriptSeconds(script, input.seriesTargetSec) * input.usdPerSec, exact: false };
+  return { usd: input.usdOfSeconds(scriptSeconds(script, input.seriesTargetSec)), exact: false };
 }
 
 export function batchLines(input: BatchLinesInput): BatchLine[] {

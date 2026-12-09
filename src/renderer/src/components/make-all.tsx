@@ -14,7 +14,7 @@ import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
-import { overBudgetLeftText, useMakeVideos } from "./ready-check";
+import { useMakeVideos } from "./ready-check";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
 
 export function sentVideosBatchAlsoFinishes(
@@ -88,15 +88,11 @@ export function MakeAll({ sessionId, batch }: { sessionId: string; batch: Batch 
     );
   };
   const ready = staged.filter((s) => !waits(s));
-  const leftOver = staged.length - ready.length;
   if (stalled.length <= 1 || ready.length === 0) return null;
   const holdAll = () => all.run(() => api.invoke("video:make-all", { sessionId, scriptIds: [] }));
   return (
     <>
       {all.error && <span className="text-xs text-destructive-foreground">{all.error}</span>}
-      {leftOver > 0 && (
-        <span className="text-xs text-muted-foreground">{overBudgetLeftText(leftOver)}</span>
-      )}
       <HoldButton onHold={holdAll}>
         Giữ để tạo hết {ready.length} video
         <ButtonPrice>{estimateText(sum(ready))}</ButtonPrice>

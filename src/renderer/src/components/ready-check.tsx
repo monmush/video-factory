@@ -93,24 +93,15 @@ export function OrderHold({
   const quote = useOrderQuote(sessionId, scriptIds);
   const count = quote?.scriptIds.length ?? 0;
   return (
-    <>
-      {quote && quote.overBudget > 0 && (
-        <span className="text-xs text-muted-foreground">
-          {overBudgetLeftText(quote.overBudget)}
-        </span>
-      )}
-      <HoldButton
-        disabled={disabled || !quote || count === 0}
-        onHold={() => quote && onOrder(quote.scriptIds, quote.maxUsd)}
-      >
-        {count > 0 ? `Giữ để tạo ${count} video` : "Giữ để tạo video"}
-        {quote && count > 0 && <ButtonPrice>{orderPriceText(quote)}</ButtonPrice>}
-      </HoldButton>
-    </>
+    <HoldButton
+      disabled={disabled || !quote || count === 0}
+      onHold={() => quote && onOrder(quote.scriptIds, quote.maxUsd)}
+    >
+      {count > 0 ? `Giữ để tạo ${count} video` : "Giữ để tạo video"}
+      {quote && count > 0 && <ButtonPrice>{orderPriceText(quote)}</ButtonPrice>}
+    </HoldButton>
   );
 }
-
-export const overBudgetLeftText = (count: number) => `Chưa tạo ${count} video vượt ngân sách`;
 
 export function ReadyCheckDialog({
   sessionId,

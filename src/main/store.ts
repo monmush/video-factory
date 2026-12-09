@@ -152,6 +152,9 @@ export function createSeries(
     const input = typeof given === "function" ? given(ws) : given;
     const guidance = input.guidance.trim();
     const format = availableFormat(input.format);
+    const chosenModels = seriesModels(
+      budget ? { ...input.models, speech: undefined } : input.models,
+    );
     const series: Series = {
       id: randomUUID(),
       name: input.name.trim() || nameFrom(guidance) || "Series mới",
@@ -161,7 +164,7 @@ export function createSeries(
       characterIds: assetIds(ws, input.characterIds, "character"),
       productIds: assetIds(ws, input.productIds, "product"),
       environmentIds: assetIds(ws, input.environmentIds ?? [], "environment"),
-      ...(seriesModels(input.models) ? { models: seriesModels(input.models) } : {}),
+      ...(chosenModels ? { models: chosenModels } : {}),
       ...(input.reuseMaterial === false ? { reuseMaterial: false } : {}),
       ...(budget ? { budget } : {}),
       createdAt: now(),

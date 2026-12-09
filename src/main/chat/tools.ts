@@ -2,7 +2,13 @@ import { appendFile, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PACKED_NO_FIX } from "../../shared/archive";
 import { clampTarget, MAX_SCRIPT_LINES, MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
-import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
+import {
+  BUDGET_MODEL_ORDER,
+  type BudgetChoice,
+  type BudgetModelId,
+  ceilingOfBudget,
+  seriesPickedModels,
+} from "../../shared/cost/budget";
 import {
   fitsByStagingAgain,
   priceWithSpentUsd,
@@ -507,14 +513,27 @@ async function seriesRef(ref: string): Promise<Series> {
   return findOne((await getWorkspace()).series, ref, SERIES_WORDS);
 }
 
+const BUDGET_MODEL_ARG = z
+  .enum(["auto", ...BUDGET_MODEL_ORDER] as [string, ...string[]])
+  .describe(
+    `Mô hình video nhân vật nói: auto (Tự động chọn mô hình tốt nhất vừa ngân sách) hoặc một trong ${BUDGET_MODEL_ORDER.join(", ")}`,
+  );
+
+const budgetChoiceOf = (model: string | undefined): BudgetChoice | undefined =>
+  model === undefined ? undefined : model === "auto" ? null : (model as BudgetModelId);
+
 async function budgetSetText(
   seriesId: string,
   usd: number | null,
   seconds: number | undefined,
+  model: string | undefined,
 ): Promise<string> {
-  const saved = await setBudget(seriesId, usd, seconds);
-  if (!saved.budget) return "Đã bỏ ngân sách. Video không còn trần theo ngân sách.";
-  return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Tự động dùng ${saved.modelName}, khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+  const saved = await setBudget(seriesId, usd, seconds, budgetChoiceOf(model));
+  if (!saved.budget) {
+    return `Đã bỏ ngân sách. Video không còn trần theo ngân sách.${saved.modelName ? ` Video nhân vật nói giữ ${saved.modelName}.` : ""}`;
+  }
+  const how = saved.budget.auto ? "Tự động chọn" : "người dùng chọn";
+  return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Video nhân vật nói: ${saved.modelName} (${how}), khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
 }
 
 async function seriesOf(sessionId: string) {
@@ -1292,23 +1311,24 @@ export const TOOLS = [
 
   define({
     name: "set_budget",
-    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series. Miễn phí. usd null là bỏ ngân sách. seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. series: id hoặc tên series (list_series), bỏ trống là series của phiên này; ngân sách thuộc series nên không cần phiên. Tự động chọn mô hình tốt nhất vừa ngân sách; mô hình người dùng chọn tay được giữ. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình Tự động chọn và giá một video.`,
+    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series. Miễn phí. usd null là bỏ ngân sách (video nhân vật nói giữ mô hình đang dùng). seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. model (tùy chọn): mô hình video nhân vật nói, chọn ở đây và chỉ ở đây khi có ngân sách; auto là Tự động chọn mô hình tốt nhất vừa ngân sách; bỏ trống thì giữ lựa chọn hiện tại nếu còn vừa, không thì Tự động. Mô hình không vừa ngân sách ở độ dài đó bị từ chối kèm độ dài dài nhất nó làm được. series: id hoặc tên series (list_series), bỏ trống là series của phiên này; ngân sách thuộc series nên không cần phiên. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình, Tự động hay người dùng chọn, và giá một video.`,
     shape: {
       usd: z.number().positive().max(100).nullable(),
       seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
+      model: BUDGET_MODEL_ARG.optional(),
       series: SERIES_REF_ARG.optional(),
     },
     pending: "Đặt ngân sách",
     cost: "free",
     destructive: true,
     reach: "chat-and-outside",
-    async run({ usd, seconds, series }, host) {
+    async run({ usd, seconds, model, series }, host) {
       const target = series ? await seriesRef(series) : (await seriesOf(host.sessionId)).series;
       host.label(usd === null ? "Bỏ ngân sách" : `Ngân sách ${formatCost(usd)}`);
-      return budgetSetText(target.id, usd, seconds);
+      return budgetSetText(target.id, usd, seconds, model);
     },
-    async withoutSession({ usd, seconds, series }) {
-      return budgetSetText((await seriesRef(needSeries(series))).id, usd, seconds);
+    async withoutSession({ usd, seconds, model, series }) {
+      return budgetSetText((await seriesRef(needSeries(series))).id, usd, seconds, model);
     },
   }),
 

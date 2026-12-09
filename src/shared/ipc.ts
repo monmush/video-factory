@@ -1,5 +1,5 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
-import type { BudgetSaved, PerSecByModel, SeriesBudget } from "./cost/budget";
+import type { BudgetChoice, BudgetPrices, BudgetSaved, SeriesBudget } from "./cost/budget";
 import type { BatchBudget } from "./cost/budget-batch";
 import type { AvailableFormatKind } from "./formats";
 import type { VideoOrder } from "./make-order";
@@ -604,7 +604,9 @@ export interface IpcContract {
   "theme:set": { args: [preference: ThemePreference]; result: null };
   "workspace:get": { args: []; result: Workspace };
   "series:create": {
-    args: [input: SeriesInput & { budget?: { usd: number; seconds?: number } }];
+    args: [
+      input: SeriesInput & { budget?: { usd: number; seconds?: number; model?: BudgetChoice } },
+    ];
     result: Series;
   };
   "series:update": {
@@ -617,10 +619,10 @@ export interface IpcContract {
   };
   "series:draft-guide": { args: [id: string]; result: Series };
   "series:delete": { args: [id: string]; result: null };
-  "series:budget-prices": { args: [seriesId: string]; result: PerSecByModel };
-  "series:new-budget-prices": { args: [models: SeriesModels | undefined]; result: PerSecByModel };
+  "series:budget-prices": { args: [seriesId: string]; result: BudgetPrices };
+  "series:new-budget-prices": { args: [models: SeriesModels | undefined]; result: BudgetPrices };
   "series:set-budget": {
-    args: [input: { seriesId: string; usd: number | null; seconds?: number }];
+    args: [input: { seriesId: string; usd: number | null; seconds?: number; model?: BudgetChoice }];
     result: BudgetSaved;
   };
   "series:pick-bookend": { args: []; result: StagedBookend | null };

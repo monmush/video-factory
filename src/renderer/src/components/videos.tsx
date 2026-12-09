@@ -1,5 +1,4 @@
 import { boardOrder, formatClock, formatSeconds } from "@shared/board";
-import { seriesPickedModels } from "@shared/cost/budget";
 import { priceWithSpentUsd, waitsForBudgetChoice } from "@shared/cost/budget-batch";
 import { spentUsd } from "@shared/cost/charges";
 import { costToFinishUsd, inFlightUsd, stagedToMake, stillToPayUsd } from "@shared/cost/estimate";
@@ -117,7 +116,8 @@ import {
   useWorkspace,
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
-import { OverBudgetChoices, VideosBudget } from "./budget-bar";
+import { AtCeilingActions, OverBudgetChoices, scriptsOf, VideosBudget } from "./budget-bar";
+import { BudgetPopover } from "./budget-chip";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
@@ -155,6 +155,7 @@ import { Tabs, TabsList, TabsTab } from "./ui/tabs";
 import { Textarea } from "./ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
+import { modelsFollowingBudget } from "./video-model-menu";
 
 const STOP_HOLD_MS = 1200;
 
@@ -238,19 +239,38 @@ function SeriesModelsChip({ sessionId }: { sessionId: string }) {
   const { error, run } = useAction();
   const session = sessions.find((s) => s.id === sessionId);
   const current = series.find((s) => s.id === session?.seriesId);
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
   if (!current) return null;
   const save = (models: SeriesModels) =>
     run(async () => {
       await api.invoke("series:update", { id: current.id, models });
       await refreshWorkspace();
     });
+  const model = current.budget?.model;
   return (
-    <span className="flex items-center gap-2">
+    <span ref={setAnchor} className="flex items-center gap-2">
       <ModelsChip
         value={current.models}
         onChange={save}
-        followed={resolvedModels(seriesPickedModels({ budget: current.budget }))}
+        {...(model
+          ? {
+              followed: modelsFollowingBudget(current.models, model),
+              budget: {
+                model,
+                onOpen: () => setBudgetOpen(true),
+              },
+            }
+          : {})}
       />
+      {model && (
+        <BudgetPopover
+          series={current}
+          open={budgetOpen}
+          onOpenChange={setBudgetOpen}
+          anchor={anchor}
+        />
+      )}
       {error && <span className="text-destructive-foreground">{error}</span>}
     </span>
   );
@@ -410,6 +430,7 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
         sessionId={sessionId}
         scriptIds={batch.sent.map((s) => s.id)}
         jobOf={batch.jobOf}
+        scripts={scriptsOf(batch.order)}
       />
       <MakeAll sessionId={sessionId} batch={batch} />
     </div>
@@ -483,33 +504,6 @@ function stagingLine({ status, reasons }: ScriptStaging): string | null {
   if (status === "failed") return "Lỗi dàn dựng";
   if (status === "outdated" && reasons[0]) return OUTDATED_TEXT[reasons[0]];
   return null;
-}
-
-function AtCeilingActions({
-  ids,
-  neededUsd,
-  run,
-}: {
-  ids: { sessionId: string; scriptId: string };
-  neededUsd: number;
-  run: (work: () => Promise<unknown>) => void;
-}) {
-  return (
-    <span className="flex items-center gap-2">
-      <Button variant="outline" onClick={() => run(() => api.invoke("video:stop-at-ceiling", ids))}>
-        Dừng
-      </Button>
-      <HoldButton
-        tone="outline"
-        onHold={() =>
-          run(() => api.invoke("video:continue-at-ceiling", { ...ids, shownUsd: neededUsd }))
-        }
-      >
-        Tiếp tục
-        <ButtonPrice>{formatCost(neededUsd)}</ButtonPrice>
-      </HoldButton>
-    </span>
-  );
 }
 
 function statusLine(
@@ -885,9 +879,9 @@ function VideoCard({
         staging.status === "staging" && (job?.planningSteps?.at(-1) ?? "Đọc kịch bản"),
       )}
     >
-      <div className="flex min-h-9 items-center gap-2.5">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <span className="w-5 text-xs text-muted-foreground tabular-nums">#{number}</span>
-        <h3 className="min-w-0 flex-1 truncate font-semibold">
+        <h3 className="min-w-32 flex-1 truncate font-semibold">
           {script.title}
           {script.version && (
             <span className="ml-1.5 text-xs font-normal text-muted-foreground">

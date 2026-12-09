@@ -1,15 +1,12 @@
 import { imageModel } from "../image-models";
 import type { JobModels } from "../models";
-import { soundModel, soundUsd } from "../sound-models";
 import type { DirectorLimits, VideoJob } from "../video-job";
-import { motionSide, unitUsdPerSec, videoModel } from "../video-models";
-import { TYPICAL_SHAPE_PER_PLANNED_SEC } from "./before-staging";
+import { type Pricing, TYPICAL_SHAPE_PER_PLANNED_SEC, unitUsdOf } from "./before-staging";
 import { costToFinishUsd, frameUsd, shotToMakeUsd, takenFromMaterial } from "./estimate";
 
 const FEWEST_PICTURES = 1;
-const SOUND_SEC_PRICED_PER_SOUND = 10;
 
-const motionUnitUsd = (models: JobModels) => motionSide(videoModel(models.motion)).usdPerSec;
+const motionUnitUsd = (models: JobModels) => unitUsdOf("motion", models);
 
 export function limitsFromBudget(
   models: JobModels,
@@ -17,10 +14,10 @@ export function limitsFromBudget(
   budgetUsd: number,
 ): DirectorLimits {
   const shape = TYPICAL_SHAPE_PER_PLANNED_SEC;
-  const pictureUsd = imageModel(models.image).fallbackUsd;
+  const pictureUsd = unitUsdOf("image", models);
   const fixedUsd =
-    promisedSec * shape.speakingClipSec * unitUsdPerSec(videoModel(models.speech), "speech") +
-    promisedSec * shape.sounds * soundUsd(soundModel(models.sound), SOUND_SEC_PRICED_PER_SOUND);
+    promisedSec * shape.speakingClipSec * unitUsdOf("speech", models) +
+    promisedSec * shape.sounds * unitUsdOf("sound", models);
   const room = Math.max(0, budgetUsd - fixedUsd);
   const pictures = Math.max(
     FEWEST_PICTURES,
@@ -50,4 +47,22 @@ export function tighterLimits(job: VideoJob, models: JobModels, budgetUsd: numbe
     pictures: Math.max(FEWEST_PICTURES, pictures.length - cutPictures),
     movingSec: movingSec - cutSec,
   };
+}
+
+const withoutBudgetUsd = ({ perSec }: Pricing, seconds: number) =>
+  seconds * (perSec.image + perSec.speech + perSec.motion + perSec.sound);
+
+export function priceBeforeStagingUsd(
+  pricing: Pricing,
+  seconds: number,
+  budgetUsd?: number,
+): number {
+  if (budgetUsd === undefined || !Number.isFinite(budgetUsd)) {
+    return withoutBudgetUsd(pricing, seconds);
+  }
+  const { models, perSec } = pricing;
+  const limits = limitsFromBudget(models, seconds, budgetUsd);
+  const pictures = Math.min(seconds * perSec.image, limits.pictures * unitUsdOf("image", models));
+  const moving = Math.min(seconds * perSec.motion, limits.movingSec * motionUnitUsd(models));
+  return seconds * (perSec.speech + perSec.sound) + pictures + moving;
 }

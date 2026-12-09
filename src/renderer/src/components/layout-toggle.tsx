@@ -11,7 +11,10 @@ const LAYOUTS: readonly { layout: BoardLayout; label: string; icon: ReactNode }[
 
 export function LayoutToggle({ sessionId, layout }: { sessionId: string; layout: BoardLayout }) {
   return (
-    <fieldset className="flex rounded-[var(--control-radius)] border p-0.5" aria-label="Kiểu xem">
+    <fieldset
+      className="flex rounded-[var(--control-radius)] border p-0.5 @max-xl:hidden"
+      aria-label="Kiểu xem"
+    >
       {LAYOUTS.map((option) => (
         <Button
           key={option.layout}
@@ -35,7 +38,7 @@ export function LayoutToggle({ sessionId, layout }: { sessionId: string; layout:
 
 export function StackToggle({ on }: { on: boolean }) {
   return (
-    <div className="flex rounded-[var(--control-radius)] border p-0.5">
+    <div className="flex rounded-[var(--control-radius)] border p-0.5 @max-xl:hidden">
       <Button
         variant="ghost-muted"
         size="icon-xs"

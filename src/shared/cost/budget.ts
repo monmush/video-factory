@@ -2,7 +2,8 @@ import { MAX_TARGET_SEC } from "../board";
 import { type JobModels, resolvedModels, type SeriesModels } from "../models";
 import { GUIDE_LENGTH_CHOICES } from "../series-guide";
 import type { VideoModelId } from "../video-models";
-import { ROOM_ABOVE_ESTIMATE } from "./before-staging";
+import { type Pricing, ROOM_ABOVE_ESTIMATE } from "./before-staging";
+import { priceBeforeStagingUsd } from "./director-limits";
 
 export const BUDGET_MODEL_ORDER = [
   "happy-wan",
@@ -18,7 +19,13 @@ export const SHORTEST_BUDGET_SEC = GUIDE_LENGTH_CHOICES[0];
 export interface SeriesBudget {
   usd: number;
   model: BudgetModelId;
+  auto: boolean;
 }
+
+export type BudgetChoice = BudgetModelId | null;
+
+export const choiceOf = (budget: Pick<SeriesBudget, "model" | "auto">): BudgetChoice =>
+  budget.auto ? null : budget.model;
 
 export interface BudgetSaved {
   budget: SeriesBudget | null;
@@ -27,7 +34,7 @@ export interface BudgetSaved {
   videoUsd: number | null;
 }
 
-export type PerSecByModel = Readonly<Record<BudgetModelId, number>>;
+export type BudgetPrices = Readonly<Record<BudgetModelId, Pricing>>;
 
 const CENT_ROUNDING_USD = 0.005;
 
@@ -38,93 +45,142 @@ export function seriesBudget(raw: unknown): SeriesBudget | undefined {
   const given = raw as Partial<SeriesBudget> | null | undefined;
   const usd = Number(given?.usd);
   if (!(usd > 0) || !isBudgetModelId(given?.model)) return undefined;
-  return { usd, model: given.model };
+  return { usd, model: given.model, auto: given.auto !== false };
 }
-
-export const videoPickedByHand = (chosen: SeriesModels | undefined) =>
-  Boolean(chosen?.speech && chosen.motion);
 
 export const modelsUnderBudget = (
   chosen: SeriesModels | undefined,
   model: BudgetModelId,
-): JobModels => resolvedModels({ speech: model, motion: model, ...chosen });
+): JobModels => resolvedModels({ ...chosen, speech: model, motion: chosen?.motion ?? model });
 
 export const seriesPickedModels = (series: {
   models?: SeriesModels;
-  budget?: SeriesBudget;
+  budget?: Pick<SeriesBudget, "model">;
 }): SeriesModels | undefined =>
   series.budget
-    ? { speech: series.budget.model, motion: series.budget.model, ...series.models }
+    ? {
+        ...series.models,
+        speech: series.budget.model,
+        motion: series.models?.motion ?? series.budget.model,
+      }
     : series.models;
 
-export function perSecByModel(
+export function budgetPricesOf(
   chosen: SeriesModels | undefined,
-  usdPerSec: (models: JobModels) => number,
-): PerSecByModel {
-  const table = {} as Record<BudgetModelId, number>;
-  for (const id of BUDGET_MODEL_ORDER) table[id] = usdPerSec(modelsUnderBudget(chosen, id));
+  pricing: (models: JobModels) => Pricing,
+): BudgetPrices {
+  const table = {} as Record<BudgetModelId, Pricing>;
+  for (const id of BUDGET_MODEL_ORDER) table[id] = pricing(modelsUnderBudget(chosen, id));
   return table;
 }
 
-export const priceAtUsd = (seconds: number, model: BudgetModelId, table: PerSecByModel) =>
-  seconds * table[model];
-
-export const longestSecWithin = (usd: number, model: BudgetModelId, table: PerSecByModel) =>
-  Math.min(MAX_TARGET_SEC, Math.floor(usd / table[model] + 1e-9));
+export const priceAtUsd = (
+  seconds: number,
+  model: BudgetModelId,
+  table: BudgetPrices,
+  budgetUsd?: number,
+) => priceBeforeStagingUsd(table[model], seconds, budgetUsd);
 
 export const fitsBudget = (priceUsd: number, budgetUsd: number) =>
   priceUsd <= budgetUsd + CENT_ROUNDING_USD;
 
-const cheapest = (table: PerSecByModel): BudgetModelId =>
-  BUDGET_MODEL_ORDER.reduce((best, id) => (table[id] < table[best] ? id : best));
+export const modelFits = (
+  usd: number,
+  seconds: number,
+  model: BudgetModelId,
+  table: BudgetPrices,
+) => fitsBudget(priceAtUsd(seconds, model, table, usd), usd);
 
-export function autoModel(usd: number, seconds: number, table: PerSecByModel): BudgetModelId {
+export function longestSecWithin(usd: number, model: BudgetModelId, table: BudgetPrices): number {
+  for (let sec = MAX_TARGET_SEC; sec > 0; sec--) {
+    if (modelFits(usd, sec, model, table)) return sec;
+  }
+  return 0;
+}
+
+const cheapest = (seconds: number, table: BudgetPrices, usd?: number): BudgetModelId =>
+  BUDGET_MODEL_ORDER.reduce((best, id) =>
+    priceAtUsd(seconds, id, table, usd) < priceAtUsd(seconds, best, table, usd) ? id : best,
+  );
+
+export function autoModel(usd: number, seconds: number, table: BudgetPrices): BudgetModelId {
   return (
-    BUDGET_MODEL_ORDER.find((id) => fitsBudget(priceAtUsd(seconds, id, table), usd)) ??
-    cheapest(table)
+    BUDGET_MODEL_ORDER.find((id) => modelFits(usd, seconds, id, table)) ??
+    cheapest(seconds, table, usd)
   );
 }
 
-export const lengthFitsBudget = (usd: number, seconds: number, table: PerSecByModel) =>
-  BUDGET_MODEL_ORDER.some((id) => fitsBudget(priceAtUsd(seconds, id, table), usd));
+export const modelOfChoice = (
+  choice: BudgetChoice,
+  usd: number,
+  seconds: number,
+  table: BudgetPrices,
+): BudgetModelId => choice ?? autoModel(usd, seconds, table);
 
-export const shortestVideoUsd = (table: PerSecByModel) =>
-  priceAtUsd(SHORTEST_BUDGET_SEC, cheapest(table), table);
+export const choiceFits = (
+  choice: BudgetChoice,
+  usd: number,
+  seconds: number,
+  table: BudgetPrices,
+) =>
+  choice === null
+    ? BUDGET_MODEL_ORDER.some((id) => modelFits(usd, seconds, id, table))
+    : modelFits(usd, seconds, choice, table);
 
-export const budgetTooSmall = (usd: number, table: PerSecByModel) =>
+export const choiceThatFits = (
+  choice: BudgetChoice,
+  usd: number,
+  seconds: number,
+  table: BudgetPrices,
+): BudgetChoice => (choice !== null && modelFits(usd, seconds, choice, table) ? choice : null);
+
+export const lengthFitsBudget = (usd: number, seconds: number, table: BudgetPrices) =>
+  choiceFits(null, usd, seconds, table);
+
+const NOTHING_LEFT_FOR_PICTURES_USD = 0;
+
+export const shortestVideoUsd = (table: BudgetPrices) =>
+  priceAtUsd(
+    SHORTEST_BUDGET_SEC,
+    cheapest(SHORTEST_BUDGET_SEC, table, NOTHING_LEFT_FOR_PICTURES_USD),
+    table,
+    NOTHING_LEFT_FOR_PICTURES_USD,
+  );
+
+export const budgetTooSmall = (usd: number, table: BudgetPrices) =>
   !lengthFitsBudget(usd, SHORTEST_BUDGET_SEC, table);
 
-export function longestLengthWithin(usd: number, table: PerSecByModel): number | null {
-  const fitting = GUIDE_LENGTH_CHOICES.filter((sec) => lengthFitsBudget(usd, sec, table));
+export function longestLengthWithin(
+  usd: number,
+  table: BudgetPrices,
+  choice: BudgetChoice = null,
+): number | null {
+  const fitting = GUIDE_LENGTH_CHOICES.filter((sec) => choiceFits(choice, usd, sec, table));
   return fitting.at(-1) ?? null;
 }
 
-export const lengthForBudget = (usd: number, current: number, table: PerSecByModel) =>
-  lengthFitsBudget(usd, current, table) ? current : longestLengthWithin(usd, table);
+export const lengthForBudget = (
+  usd: number,
+  current: number,
+  table: BudgetPrices,
+  choice: BudgetChoice = null,
+) => (choiceFits(choice, usd, current, table) ? current : longestLengthWithin(usd, table, choice));
 
 export interface BudgetRow {
   model: BudgetModelId;
   longestSec: number;
   priceUsd: number;
   fits: boolean;
-  auto: boolean;
 }
 
-export function budgetRows(
-  usd: number,
-  seconds: number,
-  table: PerSecByModel,
-  byHand: boolean,
-): BudgetRow[] {
-  const picked = byHand ? null : autoModel(usd, seconds, table);
+export function budgetRows(usd: number, seconds: number, table: BudgetPrices): BudgetRow[] {
   return BUDGET_MODEL_ORDER.map((model) => {
-    const priceUsd = priceAtUsd(seconds, model, table);
+    const priceUsd = priceAtUsd(seconds, model, table, usd);
     return {
       model,
       longestSec: longestSecWithin(usd, model, table),
       priceUsd,
       fits: fitsBudget(priceUsd, usd),
-      auto: model === picked,
     };
   });
 }

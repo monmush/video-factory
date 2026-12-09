@@ -1,10 +1,18 @@
+import { boardOrder } from "@shared/board";
 import { batchSpending } from "@shared/cost/batch-spending";
-import { type BatchBudget, type BatchLine, batchTotal } from "@shared/cost/budget-batch";
+import {
+  type BatchBudget,
+  type BatchLine,
+  batchTotal,
+  fitsByStagingAgain,
+  priceWithSpentUsd,
+  waitsForBudgetChoice,
+} from "@shared/cost/budget-batch";
 import { formatCost } from "@shared/credits";
-import type { ShortenReport } from "@shared/ipc";
+import type { Script, ShortenReport } from "@shared/ipc";
 import type { VideoJob } from "@shared/video-job";
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
 import { useAction } from "@/lib/use-action";
@@ -12,6 +20,8 @@ import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
 import { Button } from "./ui/button";
+import { ButtonPrice, HoldButton } from "./ui/hold-button";
+import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 
 export function useBatchBudget(sessionId: string): BatchBudget | null {
   const board = useBoard(sessionId);
@@ -35,83 +45,116 @@ export function useBatchBudget(sessionId: string): BatchBudget | null {
 export const lineOf = (budget: BatchBudget | null, scriptId: string): BatchLine | null =>
   budget?.lines.find((l) => l.scriptId === scriptId) ?? null;
 
-function TotalAgainstBudget({
-  label,
+export const overBudgetOnCard = (line: BatchLine | null): line is BatchLine =>
+  Boolean(line?.over && !line.kept);
+
+function BudgetMeter({
   usd,
   capUsd,
+  count,
+  children,
 }: {
-  label: string;
   usd: number;
   capUsd: number;
+  count: number;
+  children: ReactNode;
 }) {
-  const over = usd > capUsd;
+  const over = usd > capUsd + 0.005;
+  const filled = Math.min(100, capUsd > 0 ? (usd / capUsd) * 100 : 0);
   return (
-    <span className="flex min-w-40 flex-col gap-1 text-xs tabular-nums">
-      <span className={cn("text-muted-foreground", over && "text-destructive-foreground")}>
-        {label} {formatCost(usd)} trên {formatCost(capUsd)}
-      </span>
-      <span className="h-1 overflow-hidden rounded-full bg-muted">
-        <span
-          className={cn("block h-full rounded-full bg-primary", over && "bg-destructive")}
-          style={{ width: `${Math.min(100, capUsd > 0 ? (usd / capUsd) * 100 : 0)}%` }}
-        />
-      </span>
-    </span>
-  );
-}
-
-export function ScriptsBudget({
-  sessionId,
-  scriptIds,
-  disabled,
-}: {
-  sessionId: string;
-  scriptIds: readonly string[];
-  disabled?: boolean;
-}) {
-  const budget = useBatchBudget(sessionId);
-  const { error, run, fail } = useAction();
-  if (!budget || scriptIds.length === 0) return null;
-  const total = batchTotal(budget, scriptIds);
-  const over = total.over.filter((id) => !lineOf(budget, id)?.exact);
-  const shorten = () =>
-    run(async () => {
-      const text = shortenReportText(
-        await api.invoke("budget:shorten", { sessionId, scriptIds: over }),
-      );
-      if (text) fail(text);
-    });
-  return (
-    <>
-      {error && <span className="text-xs text-destructive-foreground">{error}</span>}
-      {over.length > 0 && (
-        <span className="flex items-center gap-2 text-xs">
-          {over.length} kịch bản vượt ngân sách
-          <Button variant="outline" size="xs" disabled={disabled} onClick={shorten}>
-            Rút gọn
-          </Button>
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={count > 0 ? `Ngân sách, ${count} mục vượt` : "Ngân sách"}
+            className={cn(
+              "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--control-radius)] px-2 text-xs whitespace-nowrap tabular-nums outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/50",
+              over ? "text-destructive-foreground" : "text-muted-foreground",
+            )}
+          />
+        }
+      >
+        <span className="flex flex-col gap-1">
+          <span>
+            {formatCost(usd)}
+            <span className="@max-md:hidden"> / {formatCost(capUsd)}</span>
+          </span>
+          <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
+            <span
+              className={cn("block h-full rounded-full", over ? "bg-destructive" : "bg-primary/60")}
+              style={{ width: `${filled}%` }}
+            />
+          </span>
         </span>
-      )}
-      <TotalAgainstBudget label="Khoảng" usd={total.usd} capUsd={total.capUsd} />
-    </>
+        {count > 0 && (
+          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[0.625rem] leading-none font-medium text-white">
+            {count}
+          </span>
+        )}
+      </PopoverTrigger>
+      <PopoverPopup
+        side="bottom"
+        align="end"
+        className="w-[26rem]"
+        initialFocus={(openedBy) => openedBy === "keyboard"}
+      >
+        <div className="-mx-1 flex max-h-[min(36rem,70vh)] flex-col gap-3 overflow-y-auto px-1 text-sm">
+          {children}
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
-export function StagingBudget({
-  sessionId,
-  scriptIds,
+function Summary({ children }: { children: ReactNode }) {
+  return <p className="text-muted-foreground">{children}</p>;
+}
+
+function AllAction({ children }: { children: ReactNode }) {
+  return <div className="flex justify-end">{children}</div>;
+}
+
+function OverRow({
+  number,
+  script,
+  children,
 }: {
-  sessionId: string;
-  scriptIds: readonly string[];
+  number: number;
+  script: Script | undefined;
+  children: ReactNode;
 }) {
-  const budget = useBatchBudget(sessionId);
-  if (!budget || scriptIds.length === 0) return null;
-  const total = batchTotal(budget, scriptIds);
-  return <TotalAgainstBudget label="Tổng" usd={total.usd} capUsd={total.capUsd} />;
+  return (
+    <li className="flex flex-col gap-1.5 border-t pt-2.5">
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
+        <span className="min-w-0 truncate">{script?.title || script?.hook || "Kịch bản"}</span>
+      </span>
+      {children}
+    </li>
+  );
 }
 
 const shortenReportText = (report: ShortenReport) =>
   report.notShortened.length ? `${report.notShortened.length} kịch bản chưa rút gọn được` : null;
+
+function useShorten(sessionId: string) {
+  const { error, run, fail } = useAction();
+  const [busy, setBusy] = useState(false);
+  const shorten = (scriptIds: string[]) =>
+    run(async () => {
+      setBusy(true);
+      try {
+        const text = shortenReportText(
+          await api.invoke("budget:shorten", { sessionId, scriptIds }),
+        );
+        if (text) fail(text);
+      } finally {
+        setBusy(false);
+      }
+    });
+  return { error, busy, shorten };
+}
 
 function useFit(sessionId: string) {
   const { error, run, fail } = useAction();
@@ -130,31 +173,156 @@ function useFit(sessionId: string) {
   return { error, run, busy, bringIntoBudget };
 }
 
-export function StagingOverBudget({
+export interface ScriptsOf {
+  scriptOf: (id: string) => Script | undefined;
+  numberOf: (id: string) => number;
+}
+
+export function scriptsOf(scripts: Script[]): ScriptsOf {
+  const ordered = boardOrder(scripts);
+  return {
+    scriptOf: (id) => scripts.find((s) => s.id === id),
+    numberOf: (id) => ordered.findIndex((s) => s.id === id) + 1,
+  };
+}
+
+function OverLines({
+  sessionId,
+  budget,
+  over,
+  scripts,
+  disabled,
+}: {
+  sessionId: string;
+  budget: BatchBudget;
+  over: readonly string[];
+  scripts: ScriptsOf;
+  disabled?: boolean | undefined;
+}) {
+  const estimated = over.filter((id) => !lineOf(budget, id)?.exact);
+  const staged = over.filter((id) => lineOf(budget, id)?.exact);
+  const shortening = useShorten(sessionId);
+  const fitting = useFit(sessionId);
+  if (over.length === 0) return null;
+  return (
+    <>
+      {estimated.length > 1 && (
+        <AllAction>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={disabled || shortening.busy}
+            onClick={() => shortening.shorten(estimated)}
+          >
+            {shortening.busy && <LoaderCircle className="animate-spin" />}
+            Rút gọn cả {estimated.length}
+          </Button>
+        </AllAction>
+      )}
+      {staged.length > 1 && (
+        <AllAction>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={fitting.busy}
+            onClick={() => fitting.bringIntoBudget(staged)}
+          >
+            {fitting.busy && <LoaderCircle className="animate-spin" />}
+            Đưa cả {staged.length} về ngân sách
+          </Button>
+        </AllAction>
+      )}
+      {(shortening.error ?? fitting.error) && (
+        <p className="text-destructive-foreground">{shortening.error ?? fitting.error}</p>
+      )}
+      <ul className="flex flex-col gap-2.5">
+        {over.map((id) => {
+          const line = lineOf(budget, id);
+          if (!line) return null;
+          return (
+            <OverRow key={id} number={scripts.numberOf(id)} script={scripts.scriptOf(id)}>
+              {line.exact ? (
+                <OverBudgetChoices
+                  sessionId={sessionId}
+                  scriptId={id}
+                  usd={line.usd}
+                  fitted={line.fitted}
+                />
+              ) : (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-destructive-foreground tabular-nums">
+                    Khoảng {formatCost(line.usd)}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={disabled || shortening.busy}
+                    onClick={() => shortening.shorten([id])}
+                  >
+                    Rút gọn
+                  </Button>
+                </span>
+              )}
+            </OverRow>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+const perVideo = (budget: BatchBudget) => `ngân sách ${formatCost(budget.budgetUsd)} mỗi video`;
+
+export function ScriptsBudget({
   sessionId,
   scriptIds,
+  scripts,
+  disabled,
 }: {
   sessionId: string;
   scriptIds: readonly string[];
+  scripts: ScriptsOf;
+  disabled?: boolean;
 }) {
   const budget = useBatchBudget(sessionId);
-  const { error, busy, bringIntoBudget } = useFit(sessionId);
   if (!budget || scriptIds.length === 0) return null;
-  const over = batchTotal(budget, scriptIds).over.filter((id) => lineOf(budget, id)?.exact);
-  if (over.length === 0 && !error) return null;
+  const total = batchTotal(budget, scriptIds);
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2.5 text-sm">
-      {over.length > 0 && (
-        <>
-          <span>{over.length} video vượt ngân sách</span>
-          <Button variant="outline" size="xs" disabled={busy} onClick={() => bringIntoBudget(over)}>
-            {busy && <LoaderCircle className="animate-spin" />}
-            Đưa cả {over.length} về ngân sách
-          </Button>
-        </>
-      )}
-      {error && <span className="text-destructive-foreground">{error}</span>}
-    </div>
+    <BudgetMeter usd={total.usd} capUsd={total.capUsd} count={total.over.length}>
+      <Summary>
+        {scriptIds.some((id) => !lineOf(budget, id)?.exact) ? "Ước tính" : "Giá"} {scriptIds.length}{" "}
+        kịch bản chưa gửi làm video, {perVideo(budget)}.
+      </Summary>
+      <OverLines
+        sessionId={sessionId}
+        budget={budget}
+        over={total.over}
+        scripts={scripts}
+        disabled={disabled}
+      />
+    </BudgetMeter>
+  );
+}
+
+export function StagingBudget({
+  sessionId,
+  scriptIds,
+  scripts,
+}: {
+  sessionId: string;
+  scriptIds: readonly string[];
+  scripts: ScriptsOf;
+}) {
+  const budget = useBatchBudget(sessionId);
+  if (!budget || scriptIds.length === 0) return null;
+  const total = batchTotal(budget, scriptIds);
+  return (
+    <BudgetMeter usd={total.usd} capUsd={total.capUsd} count={total.over.length}>
+      <Summary>
+        Giá {scriptIds.length} video chưa bắt đầu tạo, {perVideo(budget)}.
+      </Summary>
+      <OverLines sessionId={sessionId} budget={budget} over={total.over} scripts={scripts} />
+    </BudgetMeter>
   );
 }
 
@@ -221,14 +389,91 @@ export function OverBudgetActions({
   );
 }
 
+export function AtCeilingActions({
+  ids,
+  neededUsd,
+  run,
+  size = "default",
+}: {
+  ids: { sessionId: string; scriptId: string };
+  neededUsd: number;
+  run: (work: () => Promise<unknown>) => void;
+  size?: "default" | "xs";
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <Button
+        variant="outline"
+        size={size}
+        onClick={() => run(() => api.invoke("video:stop-at-ceiling", ids))}
+      >
+        Dừng
+      </Button>
+      <HoldButton
+        tone="outline"
+        size={size}
+        onHold={() =>
+          run(() => api.invoke("video:continue-at-ceiling", { ...ids, shownUsd: neededUsd }))
+        }
+      >
+        Tiếp tục
+        <ButtonPrice>{formatCost(neededUsd)}</ButtonPrice>
+      </HoldButton>
+    </span>
+  );
+}
+
+function CeilingRow({
+  sessionId,
+  scriptId,
+  neededUsd,
+}: {
+  sessionId: string;
+  scriptId: string;
+  neededUsd: number;
+}) {
+  const { error, run } = useAction();
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="text-destructive-foreground tabular-nums">
+        Cần thêm {formatCost(neededUsd)}
+      </span>
+      <AtCeilingActions ids={{ sessionId, scriptId }} neededUsd={neededUsd} run={run} size="xs" />
+      {error && <span className="text-destructive-foreground">{error}</span>}
+    </span>
+  );
+}
+
+function spendingParts(made: {
+  spentUsd: number;
+  underwayUsd: number;
+  toMakeUsd: number;
+  counted: number;
+}): string[] {
+  return [
+    made.spentUsd > 0 ? `Đã chi ${formatCost(made.spentUsd)}` : "",
+    made.underwayUsd > 0 ? `đang gửi ${formatCost(made.underwayUsd)}` : "",
+    made.toMakeUsd > 0
+      ? `còn tạo khoảng ${formatCost(made.toMakeUsd)} cho ${made.counted} video`
+      : "",
+  ].filter(Boolean);
+}
+
+function sentenceOf(parts: string[]): string {
+  const text = parts.join(", ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
+
 export function VideosBudget({
   sessionId,
   scriptIds,
   jobOf,
+  scripts,
 }: {
   sessionId: string;
   scriptIds: readonly string[];
   jobOf: (scriptId: string) => VideoJob | undefined;
+  scripts: ScriptsOf;
 }) {
   const budget = useBatchBudget(sessionId);
   if (!budget || scriptIds.length === 0) return null;
@@ -236,14 +481,68 @@ export function VideosBudget({
     scriptIds.map((id) => ({ priceUsd: lineOf(budget, id)?.usd ?? 0, job: jobOf(id) })),
     budget.budgetUsd,
   );
+  const waiting = scriptIds.filter((id) => waitsForBudgetChoice(jobOf(id), budget.budgetUsd));
+  const atCeiling = scriptIds.filter((id) => jobOf(id)?.atCeiling);
+  const restage = waiting.filter((id) => {
+    const job = jobOf(id);
+    return job ? fitsByStagingAgain(job) : false;
+  });
   return (
-    <>
-      {made.settled && (
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {made.done} video xong, {made.inside} video trong ngân sách
-        </span>
+    <BudgetMeter usd={made.totalUsd} capUsd={made.capUsd} count={waiting.length + atCeiling.length}>
+      <Summary>
+        {sentenceOf([...spendingParts(made), perVideo(budget)])}
+        {made.settled && ` ${made.done} video xong, ${made.inside} trong ngân sách.`}
+        {made.madeBeforeBudget > 0 &&
+          ` Không tính ${made.madeBeforeBudget} video bắt đầu trước khi có ngân sách.`}
+      </Summary>
+      <FitAll sessionId={sessionId} scriptIds={restage} />
+      {waiting.length + atCeiling.length > 0 && (
+        <ul className="flex flex-col gap-2.5">
+          {atCeiling.map((id) => (
+            <OverRow key={id} number={scripts.numberOf(id)} script={scripts.scriptOf(id)}>
+              <CeilingRow
+                sessionId={sessionId}
+                scriptId={id}
+                neededUsd={jobOf(id)?.atCeiling?.neededUsd ?? 0}
+              />
+            </OverRow>
+          ))}
+          {waiting.map((id) => {
+            const job = jobOf(id);
+            if (!job) return null;
+            return (
+              <OverRow key={id} number={scripts.numberOf(id)} script={scripts.scriptOf(id)}>
+                <OverBudgetChoices
+                  sessionId={sessionId}
+                  scriptId={id}
+                  usd={priceWithSpentUsd(job)}
+                  fitted={Boolean(job.fitToBudget)}
+                  stagesAgain={fitsByStagingAgain(job)}
+                />
+              </OverRow>
+            );
+          })}
+        </ul>
       )}
-      <TotalAgainstBudget label="Tổng" usd={made.totalUsd} capUsd={made.capUsd} />
-    </>
+    </BudgetMeter>
+  );
+}
+
+function FitAll({ sessionId, scriptIds }: { sessionId: string; scriptIds: string[] }) {
+  const { error, busy, bringIntoBudget } = useFit(sessionId);
+  if (scriptIds.length < 2) return null;
+  return (
+    <AllAction>
+      {error && <span className="text-destructive-foreground">{error}</span>}
+      <Button
+        variant="outline"
+        size="xs"
+        disabled={busy}
+        onClick={() => bringIntoBudget(scriptIds)}
+      >
+        {busy && <LoaderCircle className="animate-spin" />}
+        Đưa cả {scriptIds.length} về ngân sách
+      </Button>
+    </AllAction>
   );
 }

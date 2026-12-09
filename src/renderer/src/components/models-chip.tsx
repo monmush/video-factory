@@ -11,7 +11,7 @@ import {
   withModel,
 } from "@shared/models";
 import { AudioLines, Clapperboard, Image, type LucideIcon, MessagesSquare } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { cn } from "@/lib/utils";
 import {
   Menu,
@@ -92,6 +92,11 @@ export function KindChoices({
   );
 }
 
+export interface SpeechInBudget {
+  model: string;
+  onOpen: () => void;
+}
+
 export function ModelRows({
   value,
   onPick,
@@ -100,6 +105,7 @@ export function ModelRows({
   clearLabel,
   followed,
   priceOf,
+  budget,
 }: {
   value: SeriesModels | undefined;
   onPick: (kind: ModelKind, id: string | null) => void;
@@ -108,6 +114,7 @@ export function ModelRows({
   clearLabel: string;
   followed: JobModels;
   priceOf?: PriceOf;
+  budget?: SpeechInBudget | undefined;
 }) {
   const picked = MODEL_KINDS.some(({ kind }) => value?.[kind]);
   return (
@@ -115,6 +122,18 @@ export function ModelRows({
       {MODEL_KINDS.map(({ kind, label }) => {
         const Icon = KIND_ICON[kind];
         const id = value?.[kind];
+        if (kind === "speech" && budget) {
+          return (
+            <MenuItem key={kind} onClick={budget.onOpen}>
+              <Icon aria-hidden />
+              <span className="flex-1 pr-3">{label}</span>
+              <span className="max-w-40 truncate text-xs font-medium text-foreground">
+                {modelName(kind, budget.model)}
+              </span>
+            </MenuItem>
+          );
+        }
+        const shownFollowed = budget && followed[kind] !== AUTO_MODELS[kind];
         return (
           <MenuSub key={kind}>
             <MenuSubTrigger>
@@ -126,7 +145,11 @@ export function ModelRows({
                   id ? "font-medium text-foreground" : "text-muted-foreground",
                 )}
               >
-                {id ? modelName(kind, id) : followLabel}
+                {id
+                  ? modelName(kind, id)
+                  : shownFollowed
+                    ? modelName(kind, followed[kind])
+                    : followLabel}
               </span>
             </MenuSubTrigger>
             <MenuPopup side="inline-end" align="start" className={SUBMENU_POPUP}>
@@ -152,15 +175,39 @@ export function ModelRows({
   );
 }
 
+function budgetModelsLabel(value: SeriesModels | undefined, speech: string): string {
+  const others = MODEL_KINDS.filter(({ kind }) => kind !== "speech" && value?.[kind]).length;
+  const name = modelName("speech", speech);
+  return others ? `${name} +${others}` : name;
+}
+
 export function ModelsMenu({
   trigger,
   ...rows
 }: Parameters<typeof ModelRows>[0] & { trigger: ReactNode }) {
+  const budgetAfterClose = useRef(false);
+  const { budget } = rows;
   return (
-    <Menu>
+    <Menu
+      onOpenChangeComplete={(open) => {
+        if (open || !budgetAfterClose.current) return;
+        budgetAfterClose.current = false;
+        budget?.onOpen();
+      }}
+    >
       {trigger}
       <MenuPopup align="start" className="min-w-72">
-        <ModelRows {...rows} />
+        <ModelRows
+          {...rows}
+          budget={
+            budget && {
+              ...budget,
+              onOpen: () => {
+                budgetAfterClose.current = true;
+              },
+            }
+          }
+        />
       </MenuPopup>
     </Menu>
   );
@@ -171,11 +218,13 @@ export function ModelsChip({
   onChange,
   labelled = true,
   followed = AUTO_MODELS,
+  budget,
 }: {
   value: SeriesModels | undefined;
   onChange: (next: SeriesModels) => void;
   labelled?: boolean;
   followed?: JobModels;
+  budget?: SpeechInBudget | undefined;
 }) {
   return (
     <ModelsMenu
@@ -184,11 +233,12 @@ export function ModelsChip({
           render={
             <SettingChip
               {...(labelled ? { label: MODELS_LABEL } : { "aria-label": MODELS_LABEL })}
-              value={pickedLabel(value)}
+              value={budget ? budgetModelsLabel(value, budget.model) : pickedLabel(value)}
             />
           }
         />
       }
+      budget={budget}
       value={value}
       onPick={(kind, id) => onChange(withModel(value, kind, id))}
       onClear={() => onChange({})}

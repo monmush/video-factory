@@ -1,7 +1,6 @@
 import { formatSeconds } from "@shared/board";
-import { seriesPickedModels } from "@shared/cost/budget";
+import { choiceFits, choiceOf } from "@shared/cost/budget";
 import type { Series, SeriesUpdate } from "@shared/ipc";
-import { resolvedModels } from "@shared/models";
 import {
   GUIDE_SLOT_LABEL,
   GUIDE_SLOTS,
@@ -19,7 +18,7 @@ import {
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { SeriesAssetFields, type SeriesAssetIds } from "@/components/asset-picker";
-import { BUDGET_LABEL, BudgetChip } from "@/components/budget-chip";
+import { BudgetChip, useSeriesBudgetPrices } from "@/components/budget-chip";
 import { SeriesBookendFields } from "@/components/series-bookends";
 import { Button } from "@/components/ui/button";
 import {
@@ -155,6 +154,14 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
   const saveGuide = (edit: GuideEdit) =>
     saver.save({ guide: series.guide ? edit : firstGuideEdit(series, edit) });
 
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const openBudget = () => setBudgetOpen(true);
+  const prices = useSeriesBudgetPrices(series);
+  const lengthAffordable = (sec: number) =>
+    !series.budget ||
+    !prices ||
+    choiceFits(choiceOf(series.budget), series.budget.usd, sec, prices);
+
   const saveAssets = (next: SeriesAssetIds) => {
     const field = ASSET_FIELDS.find((f) => !sameIds(next[f], series[f]));
     if (field) void saver.save({ [field]: next[field] });
@@ -183,47 +190,47 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
       </SettingsGroup>
 
       <SettingsGroup title="Video">
-        <div className="grid w-full grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-          <FieldLabel>Độ dài</FieldLabel>
-          <Guessed guessed={unconfirmed && guide.targetSecGuessed}>
-            <ChoiceChip
-              label="Độ dài"
-              value={targetSec}
-              disabled={drafting}
-              choices={lengthChoices(targetSec).map((sec) => ({
-                value: sec,
-                label: formatSeconds(sec),
-              }))}
-              onChange={(sec) => void saveGuide({ targetSec: sec })}
-            />
-          </Guessed>
-          <FieldLabel>{BUDGET_LABEL}</FieldLabel>
-          <div className="flex min-w-0">
-            <BudgetChip series={series} />
-          </div>
-          {series.productIds.length > 0 && (
-            <>
-              <FieldLabel>Nhắc sản phẩm</FieldLabel>
-              <Guessed guessed={unconfirmed && guide.productMentionGuessed}>
-                <ChoiceChip
-                  label="Nhắc sản phẩm"
-                  value={guide.productMention}
-                  disabled={drafting}
-                  choices={PRODUCT_MENTIONS.map((m) => ({
-                    value: m,
-                    label: PRODUCT_MENTION_LABEL[m],
-                  }))}
-                  onChange={(productMention) => void saveGuide({ productMention })}
-                />
-              </Guessed>
-            </>
-          )}
-        </div>
         <SeriesOutputFields
           models={series.models}
           onModels={(models) => void saver.save({ models })}
-          followed={resolvedModels(seriesPickedModels({ budget: series.budget }))}
+          budget={{
+            chip: <BudgetChip series={series} open={budgetOpen} onOpenChange={setBudgetOpen} />,
+            model: series.budget?.model ?? null,
+            onOpen: openBudget,
+          }}
+          length={
+            <Guessed guessed={unconfirmed && guide.targetSecGuessed}>
+              <ChoiceChip
+                label="Độ dài"
+                value={targetSec}
+                disabled={drafting}
+                choices={lengthChoices(targetSec).map((sec) => ({
+                  value: sec,
+                  label: formatSeconds(sec),
+                  disabled: !lengthAffordable(sec),
+                }))}
+                onChange={(sec) => void saveGuide({ targetSec: sec })}
+              />
+            </Guessed>
+          }
         />
+        {series.productIds.length > 0 && (
+          <div className="grid w-full grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+            <FieldLabel>Nhắc sản phẩm</FieldLabel>
+            <Guessed guessed={unconfirmed && guide.productMentionGuessed}>
+              <ChoiceChip
+                label="Nhắc sản phẩm"
+                value={guide.productMention}
+                disabled={drafting}
+                choices={PRODUCT_MENTIONS.map((m) => ({
+                  value: m,
+                  label: PRODUCT_MENTION_LABEL[m],
+                }))}
+                onChange={(productMention) => void saveGuide({ productMention })}
+              />
+            </Guessed>
+          </div>
+        )}
         <SeriesBookendFields
           seriesId={series.id}
           saved={series.bookends}
@@ -505,7 +512,7 @@ function ChoiceChip<T extends string | number>({
 }: {
   label: string;
   value: T;
-  choices: { value: T; label: string }[];
+  choices: { value: T; label: string; disabled?: boolean }[];
   disabled?: boolean;
   onChange: (value: T) => void;
 }) {
@@ -529,7 +536,11 @@ function ChoiceChip<T extends string | number>({
           }}
         >
           {choices.map((choice) => (
-            <MenuRadioItem key={choice.value} value={choice.value}>
+            <MenuRadioItem
+              key={choice.value}
+              value={choice.value}
+              disabled={choice.disabled ?? false}
+            >
               {choice.label}
             </MenuRadioItem>
           ))}
