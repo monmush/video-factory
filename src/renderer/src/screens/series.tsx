@@ -269,7 +269,7 @@ function SessionRow({ session, showDate }: { session: Session; showDate: boolean
         Đang viết
       </>
     );
-  else if (session.approvedAt) state = `Đã duyệt ${ready} kịch bản`;
+  else if (session.approvedAt && ready > 0) state = `Đã duyệt ${ready} kịch bản`;
   else if (ready > 0)
     state = (
       <>
