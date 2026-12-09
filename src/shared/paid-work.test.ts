@@ -148,7 +148,7 @@ describe("quit confirmation", () => {
   it("says what keeps being billed, what continues later and what is lost", () => {
     expect(quitConfirmation({ videos: 2, requests: 3, usd: 1.5 }, 1)).toEqual({
       message: "Đang tạo 2 video",
-      detail: `3 yêu cầu đã gửi vẫn chạy và vẫn tính tiền (~$1.50). ${REOPEN} 1 bước đang tạo sẽ mất nếu thoát bây giờ.`,
+      detail: `3 yêu cầu đã gửi vẫn chạy và vẫn tính tiền (~$1.50). ${REOPEN} 1 bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.`,
     });
   });
 
@@ -169,7 +169,8 @@ describe("quit confirmation", () => {
   it("with only a blocking step running, says only that it is lost", () => {
     expect(quitConfirmation(nothing, 2)).toEqual({
       message: "Đang tạo dở",
-      detail: "2 bước đang tạo sẽ mất nếu thoát bây giờ.",
+      detail:
+        "2 bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.",
     });
   });
 });
@@ -179,7 +180,8 @@ describe("closing the window", () => {
     expect(windowCloseConfirmation(0)).toBeNull();
     expect(windowCloseConfirmation(1)).toEqual({
       message: "Đang tạo dở",
-      detail: "1 bước đang tạo sẽ mất nếu đóng cửa sổ bây giờ.",
+      detail:
+        "1 bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.",
     });
   });
 });

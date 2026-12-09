@@ -160,6 +160,9 @@ export interface Confirmation {
 
 const owed = (usd: number) => `~${formatCost(usd)}`;
 
+const stopsAndResumesFree = (steps: number) =>
+  `${steps} bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.`;
+
 export function quitConfirmation(work: PaidWork, blockingCalls: number): Confirmation | null {
   if (!work.videos && !work.requests && !blockingCalls) return null;
   const sentences = [
@@ -169,7 +172,7 @@ export function quitConfirmation(work: PaidWork, blockingCalls: number): Confirm
     work.videos || work.requests
       ? "Mở lại ứng dụng để nhận kết quả và tạo tiếp phần còn lại."
       : null,
-    blockingCalls ? `${blockingCalls} bước đang tạo sẽ mất nếu thoát bây giờ.` : null,
+    blockingCalls ? stopsAndResumesFree(blockingCalls) : null,
   ];
   return {
     message: work.videos ? `Đang tạo ${work.videos} video` : "Đang tạo dở",
@@ -181,7 +184,7 @@ export function windowCloseConfirmation(blockingCalls: number): Confirmation | n
   if (!blockingCalls) return null;
   return {
     message: "Đang tạo dở",
-    detail: `${blockingCalls} bước đang tạo sẽ mất nếu đóng cửa sổ bây giờ.`,
+    detail: stopsAndResumesFree(blockingCalls),
   };
 }
 
