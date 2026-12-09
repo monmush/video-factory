@@ -82,7 +82,7 @@ function BudgetMeter({
           </span>
           <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
             <span
-              className={cn("block h-full rounded-full", over ? "bg-destructive" : "bg-primary/60")}
+              className={cn("block h-full rounded-full", over ? "bg-destructive" : "bg-muted-foreground/50")}
               style={{ width: `${filled}%` }}
             />
           </span>
