@@ -55,12 +55,12 @@ import {
   sceneActionLabel,
   useNamedNote,
 } from "./shot-brief";
-import { CardMenu, planningWork, useCard } from "./staging-card";
+import { CardMenu, planningWork, useCard, Versions } from "./staging-card";
 import { StagingPrice } from "./staging-price";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
-import { BackToList } from "./video-table";
+import { ListNav, type ListPlace } from "./video-table";
 
 const WIDE_PX = 650;
 const FILTER_FROM_SCENES = 12;
@@ -174,7 +174,7 @@ export function StagingFocus({
   placeReady,
   scene,
   onScene,
-  onBack,
+  place,
 }: {
   sessionId: string;
   script: Script;
@@ -184,7 +184,7 @@ export function StagingFocus({
   placeReady: boolean;
   scene: number | null;
   onScene: (scene: number) => void;
-  onBack: () => void;
+  place: ListPlace;
 }) {
   const card = useCard(sessionId, script, batch, budget, placeReady);
   const { job, staging } = card;
@@ -210,13 +210,16 @@ export function StagingFocus({
       {...planningWork(script, staging, job)}
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5">
-        <BackToList onBack={onBack} />
+        <ListNav place={place} previousLabel="Video trước" nextLabel="Video sau" />
         <h2 className="flex min-w-48 flex-1 items-baseline gap-1.5">
           <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
           <span className="line-clamp-2 leading-snug font-semibold">{script.title}</span>
-          {script.version && (
-            <span className="shrink-0 text-xs text-muted-foreground">bản {script.version}</span>
-          )}
+          <Versions
+            sessionId={sessionId}
+            script={script}
+            batch={batch}
+            onPick={(member) => place.show(member.id)}
+          />
         </h2>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {card.ready ? (
@@ -301,7 +304,7 @@ export function StagingFocus({
             setSelection(next);
             onScene(next.active + 1);
           }}
-          onBack={onBack}
+          onBack={place.onBack}
         />
       ) : null}
       <BoardToast sessionId={sessionId} />

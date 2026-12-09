@@ -5,6 +5,8 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Kịch bản và Dàn dựng hiện cùng một danh sách, cùng thứ tự; video đã tạo vẫn nằm đúng chỗ của nó.",
+  "Bấm một kịch bản để mở riêng, rồi chuyển sang kịch bản trước hoặc sau; các bản của một kịch bản chọn ở ô 2/4.",
   "Khi một câu thoại bị từ chối, video báo đúng câu đó, không gửi lại lời cũ và gợi ý lời khác để tạo tiếp.",
   'Trong bảng chi phí, "Ảnh trượt" nay gọi là "Ảnh tĩnh".',
   "Đặt ngân sách cho mỗi video trong cài đặt series: ứng dụng chọn mô hình vừa tiền, và video không tự chi quá mức đó.",
@@ -14,7 +16,7 @@ export const nextBuildChanges: string[] = [
   "Thêm độ dài video 20 giây.",
   "Trang series gọn hơn: video gần đây ở trên cùng, cài đặt, ghi nhớ và tư liệu chia thành ba thẻ.",
   "Ngân sách gọn trong một ô trên thanh công cụ; bấm vào để xem và xử lý các video vượt.",
-  "Kịch bản đang rút gọn ghi rõ trên thẻ, giữ nguyên chỗ và số, và hoàn tác được.",
+  "Kịch bản đang rút gọn ghi rõ trong danh sách, giữ nguyên chỗ và số, và hoàn tác được.",
   "Dàn dựng cho thấy giá và độ dài của từng video, và chỉ nhắc khi video cần bạn xem lại; mở một video để xem từng cảnh là nói, ảnh tĩnh hay chuyển động.",
   "Mỗi cảnh trong Dàn dựng hiện ảnh to của chính nó, ghi rõ đâu là lời thoại, mô tả cảnh và ảnh; danh sách khung hình riêng đã bỏ.",
   "Số của kịch bản không còn đổi khi nhân bản, xóa hay ghim; bản nhân bản giữ luôn dàn dựng.",

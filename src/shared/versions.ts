@@ -1,6 +1,5 @@
 import { boardOrder } from "./board";
 import type { Script } from "./ipc";
-import type { StagingStatus } from "./staging-status";
 
 export const versionRoot = (s: Pick<Script, "id" | "versionOf">) => s.versionOf ?? s.id;
 
@@ -110,15 +109,3 @@ export const underIds = (stacks: readonly Stack[]): string[] =>
 
 export const stackOf = (stacks: readonly Stack[], scriptId: string): Stack | undefined =>
   stacks.find((stack) => stack.members.some((s) => s.id === scriptId));
-
-export const leftOutVersion = (
-  hidden: ReadonlySet<string>,
-  scriptId: string,
-  status: StagingStatus,
-  committed: readonly string[],
-) => hidden.has(scriptId) && status === "none" && !committed.includes(scriptId);
-
-export const shownOrder = (scripts: Script[], stacks: readonly Stack[], stacked: boolean) =>
-  stacked
-    ? stacks.flatMap((stack) => [stack.top, ...stack.members.filter((s) => s !== stack.top)])
-    : boardOrder(scripts);

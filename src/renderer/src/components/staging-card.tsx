@@ -17,9 +17,10 @@ import { agentWork } from "@/lib/wow-mode";
 import { lineOf, OverBudgetActions, overBudgetOnCard } from "./budget-bar";
 import { type Fact, Facts } from "./facts";
 import type { Batch } from "./make-all";
-import { StagingPrice } from "./staging-price";
+import { priceText, StagingPrice } from "./staging-price";
 import { Button } from "./ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { VersionControl } from "./video-table";
 
 function statusLine(
   script: Script,
@@ -196,33 +197,26 @@ export function CardMenu({
   );
 }
 
-export function Title({
+export const MADE = "Đã tạo video";
+
+export function Versions({
+  sessionId,
   script,
-  number,
-  quiet,
+  batch,
+  onPick,
 }: {
+  sessionId: string;
   script: Script;
-  number: number;
-  quiet?: boolean;
+  batch: Batch;
+  onPick?: (script: Script) => void;
 }) {
-  return (
-    <>
-      <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
-      <span
-        className={cn(
-          "line-clamp-2 min-w-0 font-semibold leading-snug text-balance",
-          quiet && "text-muted-foreground",
-        )}
-      >
-        {script.title}
-        {script.version && (
-          <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-            bản {script.version}
-          </span>
-        )}
-      </span>
-    </>
-  );
+  const keyOf = (member: Script) => {
+    const status = batch.stagingOfScript(member).status;
+    if (status === "started") return MADE;
+    const job = batch.jobOf(member.id);
+    return job && status === "ready" ? priceText(job) : null;
+  };
+  return <VersionControl sessionId={sessionId} script={script} keyOf={keyOf} onPick={onPick} />;
 }
 
 export const planningWork = (script: Script, staging: ScriptStaging, job: VideoJob | undefined) =>

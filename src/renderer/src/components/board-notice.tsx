@@ -1,4 +1,5 @@
 import { boardOrder, scriptNumber } from "@shared/board";
+import { useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { api } from "@/lib/api";
@@ -21,6 +22,7 @@ export function BoardToast({
   const board = useBoard(sessionId);
   const [notice, setNotice] = useBoardNotice(sessionId);
   const own = useAction();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!notice || notice.undoOf || notice.undoMany) return;
@@ -82,6 +84,24 @@ export function BoardToast({
         className="pointer-events-auto flex items-center gap-2 rounded-full border bg-popover py-1 pr-1 pl-4 text-popover-foreground shadow-lg"
       >
         {shown.text}
+        {shown.go && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full"
+            onClick={() => {
+              const scriptId = shown.go?.scriptId;
+              close();
+              void navigate({
+                to: "/sessions/$sessionId/scripts",
+                params: { sessionId },
+                search: { script: scriptId },
+              });
+            }}
+          >
+            {shown.go.label}
+          </Button>
+        )}
         {shown.undoOf && (
           <span className="text-muted-foreground tabular-nums">
             #{undone ? scriptNumber(undone) : 0}

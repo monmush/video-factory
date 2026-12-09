@@ -16,7 +16,6 @@ import { useEffect, useRef, useState } from "react";
 import { AssetPicker } from "@/components/asset-picker";
 import { ScriptsBudget, scriptsOf } from "@/components/budget-bar";
 import { DownloadStep, useHasDownloads } from "@/components/download-step";
-import { LayoutToggle, StackToggle } from "@/components/layout-toggle";
 import {
   OrderHold,
   type OrderVideos,
@@ -25,11 +24,12 @@ import {
   useSeriesPlaceIds,
 } from "@/components/ready-check";
 import { ScriptBoard } from "@/components/script-board";
+import { StackToggle } from "@/components/stack-toggle";
 import { StagingList, StagingToolbar } from "@/components/staging";
 import { Button } from "@/components/ui/button";
 import { VideosList, VideosToolbar } from "@/components/videos";
 import { api } from "@/lib/api";
-import { requestChatFocus, useBoard, useBoardView, useSessionLayout, useStacks } from "@/lib/board";
+import { requestChatFocus, useBoard, useBoardView, useStacks } from "@/lib/board";
 import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -182,7 +182,6 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const session = useWorkspace().sessions.find((s) => s.id === sessionId);
   const navigate = useNavigate();
   const [view] = useBoardView(sessionId);
-  const layout = useSessionLayout(sessionId);
   const opened = Boolean(useSearch({ from: "/sessions/$sessionId/scripts" }).script);
   const placeId = useSeriesPlaceId(sessionId);
   const placeReady = placeId !== null;
@@ -226,7 +225,6 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {scripts.length > 0 && !opened && <LayoutToggle sessionId={sessionId} layout={layout} />}
       {canStack && !opened && <StackToggle on={stacked} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
       <ScriptsBudget

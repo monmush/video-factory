@@ -1423,7 +1423,7 @@ export const TOOLS = [
   define({
     name: "shorten_scripts",
     description:
-      "Rút gọn các kịch bản chưa dàn dựng mà giá ước tính vượt ngân sách cho vừa độ dài của series, như nút Rút gọn ở bước Kịch bản: giữ ý chính và câu chốt. Miễn phí (dùng Claude của người dùng). numbers bỏ trống là mọi kịch bản vượt ngân sách theo read_prices. Kịch bản chưa có video được sửa tại chỗ; kịch bản đã bắt đầu tạo video được rút gọn trên bản mới của cùng thẻ, bản cũ giữ nguyên. Không tự dàn dựng lại. Video đã dàn dựng mà vượt thì dùng fit_to_budget. Xong thì xem giá mới bằng read_prices.",
+      "Rút gọn các kịch bản chưa dàn dựng mà giá ước tính vượt ngân sách cho vừa độ dài của series, như nút Rút gọn ở bước Kịch bản: giữ ý chính và câu chốt. Miễn phí (dùng Claude của người dùng). numbers bỏ trống là mọi kịch bản vượt ngân sách theo read_prices. Kịch bản chưa có video được sửa tại chỗ; kịch bản đã bắt đầu tạo video được rút gọn trên bản mới của cùng kịch bản, bản cũ giữ nguyên. Không tự dàn dựng lại. Video đã dàn dựng mà vượt thì dùng fit_to_budget. Xong thì xem giá mới bằng read_prices.",
     shape: { numbers: z.array(z.number().int().min(1)).min(1).max(30).optional() },
     pending: "Rút gọn kịch bản",
     cost: "own-ai",
@@ -1543,7 +1543,7 @@ export const TOOLS = [
       );
       return `Đã viết ${written.length} kịch bản:\n${lines.join("\n")}${
         failed
-          ? `\n${failed} kịch bản chưa viết được (người dùng có thể bấm Thử lại trên thẻ).`
+          ? `\n${failed} kịch bản chưa viết được (người dùng có thể bấm Thử lại trong menu của kịch bản).`
           : ""
       }`;
     },

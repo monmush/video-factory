@@ -1,13 +1,12 @@
-import { beingShortened, formatSeconds, scriptNumber } from "@shared/board";
+import { formatSeconds, scriptNumber } from "@shared/board";
 import type { BatchBudget } from "@shared/cost/budget-batch";
 import type { Script } from "@shared/ipc";
 import { NO_PLACE } from "@shared/series-place";
-import { stageable } from "@shared/staging-status";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { useSessionLayout } from "@/lib/board";
+import { useStacks } from "@/lib/board";
 import { useHasPlace } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -15,19 +14,18 @@ import { refreshWorkspace } from "@/lib/workspace";
 import { AssetPicker } from "./asset-picker";
 import { BoardToast } from "./board-notice";
 import { StagingBudget, scriptsOf, useBatchBudget } from "./budget-bar";
-import { LayoutToggle } from "./layout-toggle";
 import { type Batch, useBatch } from "./make-all";
 import { ReadyCheckDialog, useSeriesPlaceIds } from "./ready-check";
-import { PlanningSteps } from "./shot-brief";
-import { CardMenu, planningWork, Title, useCard } from "./staging-card";
+import { StackToggle } from "./stack-toggle";
+import { CardMenu, MADE, planningWork, useCard, Versions } from "./staging-card";
 import { StagingFocus } from "./staging-focus";
 import { Button } from "./ui/button";
 import {
   NUMBER_CELL,
+  placeIn,
   RowState,
   returnToRow,
   STATE_SPAN,
-  VIDEO_CARDS,
   type VideoColumn,
   VideoRow,
   VideoTable,
@@ -35,17 +33,12 @@ import {
 } from "./video-table";
 
 function onStagingStep(batch: Batch) {
-  const rows = batch.finished.filter(
-    (s) => (stageable(s) || beingShortened(s)) && !batch.leftOut(s),
-  );
+  const rows = batch.rows;
   const made = (s: Script) => batch.stagingOfScript(s).status === "started";
   const unstarted = rows.filter((s) => !made(s));
   const toStage = unstarted.filter((s) => batch.stagingOfScript(s).canStage);
   const toCommit = unstarted.filter(
-    (s) =>
-      batch.stagingOfScript(s).status === "ready" &&
-      !batch.committed.includes(s.id) &&
-      !batch.underStack(s),
+    (s) => batch.stagingOfScript(s).status === "ready" && !batch.committed.includes(s.id),
   );
   return { rows, made, unstarted, toStage, toCommit };
 }
@@ -71,6 +64,13 @@ function useVideoRoute(sessionId: string) {
         to: "/sessions/$sessionId/staging",
         params: { sessionId },
         search: { video: scriptId },
+      }),
+    show: (scriptId: string) =>
+      void navigate({
+        to: "/sessions/$sessionId/staging",
+        params: { sessionId },
+        search: { video: scriptId },
+        replace: true,
       }),
     back: () => {
       returnTo = search.video ?? null;
@@ -98,7 +98,6 @@ export function StagingList({ sessionId }: { sessionId: string }) {
   const batch = useBatch(sessionId);
   const placeReady = useHasPlace(sessionId);
   const budget = useBatchBudget(sessionId);
-  const layout = useSessionLayout(sessionId);
   const route = useVideoRoute(sessionId);
   const focused = batch && route.video ? batch.order.find((s) => s.id === route.video) : undefined;
   useReturnFocus(Boolean(batch) && !focused);
@@ -117,7 +116,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
         placeReady={placeReady}
         scene={route.scene}
         onScene={route.showScene}
-        onBack={route.back}
+        place={placeIn(onStagingStep(batch).rows, focused.id, route.show, route.back)}
       />
     );
   }
@@ -138,27 +137,15 @@ export function StagingList({ sessionId }: { sessionId: string }) {
       {!placeReady && unstarted.length > 0 && (
         <p className="mb-3 text-muted-foreground">{NO_PLACE}</p>
       )}
-      {layout === "gallery" ? (
-        <ul className={VIDEO_CARDS}>
-          {rows.map((script) =>
-            made(script) ? (
-              <MadeCard key={script.id} {...shared} script={script} number={number(script)} />
-            ) : (
-              <StagingCard key={script.id} {...shared} script={script} number={number(script)} />
-            ),
-          )}
-        </ul>
-      ) : (
-        <VideoTable label="Video" grid={ROW_GRID} columns={COLUMNS}>
-          {rows.map((script) =>
-            made(script) ? (
-              <MadeRow key={script.id} {...shared} script={script} number={number(script)} />
-            ) : (
-              <StagingRow key={script.id} {...shared} script={script} number={number(script)} />
-            ),
-          )}
-        </VideoTable>
-      )}
+      <VideoTable label="Video" grid={ROW_GRID} columns={COLUMNS}>
+        {rows.map((script) =>
+          made(script) ? (
+            <MadeRow key={script.id} {...shared} script={script} number={number(script)} />
+          ) : (
+            <StagingRow key={script.id} {...shared} script={script} number={number(script)} />
+          ),
+        )}
+      </VideoTable>
       <BoardToast sessionId={sessionId} />
     </section>
   );
@@ -172,13 +159,11 @@ interface Shared {
   onOpen: (scriptId: string) => void;
 }
 
-const MADE = "Đã tạo video";
-
-function SeeVideo({ sessionId, size }: { sessionId: string; size: "xs" | "sm" }) {
+function SeeVideo({ sessionId }: { sessionId: string }) {
   return (
     <Button
       variant="ghost-muted"
-      size={size}
+      size="sm"
       render={<Link to="/sessions/$sessionId/videos" params={{ sessionId }} />}
     >
       Xem video
@@ -187,126 +172,8 @@ function SeeVideo({ sessionId, size }: { sessionId: string; size: "xs" | "sm" })
   );
 }
 
-function MadeCard({
-  sessionId,
-  script,
-  number,
-  batch,
-  onOpen,
-}: Shared & { script: Script; number: number }) {
-  const open = batch.jobOf(script.id)?.plan ? () => onOpen(script.id) : undefined;
-  return (
-    <li className="flex flex-col rounded-xl border bg-card p-4">
-      <div className="flex items-start gap-2">
-        <button
-          type="button"
-          data-video-open={script.id}
-          disabled={!open}
-          onClick={open}
-          className="-mx-1 -my-0.5 flex min-w-0 flex-1 cursor-pointer items-baseline gap-1.5 rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-        >
-          <Title script={script} number={number} quiet />
-        </button>
-        <CardMenu sessionId={sessionId} script={script} canRestage={false} onRestage={() => {}} />
-      </div>
-      <p className="mt-1 flex min-h-7 items-center text-xs text-muted-foreground">{MADE}</p>
-      <span className="-mr-2 -mb-1 mt-auto self-end pt-2">
-        <SeeVideo sessionId={sessionId} size="xs" />
-      </span>
-    </li>
-  );
-}
-
-function StagingCard({
-  sessionId,
-  script,
-  number,
-  batch,
-  budget,
-  placeReady,
-  onOpen,
-}: Shared & { script: Script; number: number }) {
-  const card = useCard(sessionId, script, batch, budget, placeReady);
-  const { job, staging, ready, viewable } = card;
-  const open = viewable ? () => onOpen(script.id) : undefined;
-  const scenes = viewable?.shots.length ?? 0;
-  return (
-    <li
-      className="flex flex-col rounded-xl border bg-card p-4"
-      {...planningWork(script, staging, job)}
-    >
-      <div className="flex items-start gap-2">
-        <button
-          type="button"
-          data-video-open={script.id}
-          disabled={!open}
-          onClick={open}
-          className="-mx-1 -my-0.5 flex min-w-0 flex-1 cursor-pointer items-baseline gap-1.5 rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-        >
-          <Title script={script} number={number} />
-        </button>
-        <CardMenu
-          sessionId={sessionId}
-          script={script}
-          canRestage={placeReady && staging.status === "ready"}
-          onRestage={() => card.stage(true)}
-        />
-      </div>
-      {ready ? (
-        <>
-          <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            {card.price}
-            <span className="text-muted-foreground tabular-nums">
-              {formatSeconds(card.seconds)}
-            </span>
-          </div>
-          {card.attention && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-              {card.attention}
-            </div>
-          )}
-          {open && (
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              className="-mr-2 -mb-1 mt-auto self-end pt-2"
-              onClick={open}
-            >
-              Xem {scenes} cảnh
-            </Button>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="mt-2 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1">
-            {card.status}
-            <span className="ml-auto flex items-center gap-2.5 text-sm">{card.action}</span>
-          </div>
-          {job?.planning && (
-            <PlanningSteps
-              className="mt-2 min-h-[4.75rem]"
-              steps={job.planningSteps?.length ? job.planningSteps : ["Đọc kịch bản"]}
-            />
-          )}
-          {open && (
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              className="-ml-2 mt-2 self-start"
-              onClick={open}
-            >
-              Xem {scenes} cảnh
-            </Button>
-          )}
-        </>
-      )}
-      {card.error && <p className="mt-2 text-xs text-destructive-foreground">{card.error}</p>}
-    </li>
-  );
-}
-
 const ROW_GRID =
-  "grid-cols-[2.25rem_minmax(8rem,1fr)_9rem_1.75rem] @3xl:grid-cols-[2.25rem_minmax(8rem,1fr)_9rem_3rem_7rem_1.75rem]";
+  "grid-cols-[2.75rem_minmax(8rem,1fr)_9rem_2.5rem] @3xl:grid-cols-[2.75rem_minmax(8rem,1fr)_9rem_3rem_7rem_2.5rem]";
 
 const COLUMNS: VideoColumn[] = [
   { key: "price", label: "Giá" },
@@ -323,9 +190,15 @@ function MadeRow({
 }: Shared & { script: Script; number: number }) {
   const open = batch.jobOf(script.id)?.plan ? () => onOpen(script.id) : undefined;
   return (
-    <VideoRow script={script} number={number} onOpen={open} quiet>
-      <RowState className={STATE_SPAN} action={<SeeVideo sessionId={sessionId} size="sm" />}>
-        <span className="text-xs text-muted-foreground">{MADE}</span>
+    <VideoRow
+      script={script}
+      number={number}
+      onOpen={open}
+      quiet
+      marks={<Versions sessionId={sessionId} script={script} batch={batch} />}
+    >
+      <RowState className={STATE_SPAN} action={<SeeVideo sessionId={sessionId} />}>
+        <span className="hidden text-xs text-muted-foreground @3xl:inline">{MADE}</span>
       </RowState>
       <span className="flex items-center justify-end">
         <CardMenu sessionId={sessionId} script={script} canRestage={false} onRestage={() => {}} />
@@ -351,6 +224,7 @@ function StagingRow({
       script={script}
       number={number}
       onOpen={open}
+      marks={<Versions sessionId={sessionId} script={script} batch={batch} />}
       {...planningWork(script, staging, job)}
       below={
         (card.attention || card.error) && (
@@ -404,11 +278,11 @@ export function StagingToolbar({ sessionId }: { sessionId: string }) {
   const placeReady = useHasPlace(sessionId);
   const placeIds = useSeriesPlaceIds(sessionId);
   const [pickingPlace, setPickingPlace] = useState(false);
-  const layout = useSessionLayout(sessionId);
   const focused = Boolean(useSearch({ from: "/sessions/$sessionId/staging" }).video);
+  const { stacked, canStack } = useStacks(sessionId);
   const { error, run } = useAction();
   if (!batch) return null;
-  const { rows, unstarted, toStage, toCommit } = onStagingStep(batch);
+  const { unstarted, toStage, toCommit } = onStagingStep(batch);
   const staging = unstarted.filter((s) => batch.stagingOfScript(s).status === "staging").length;
   const allOutdated = toStage.every((s) => batch.stagingOfScript(s).status === "outdated");
   const stageAll = () =>
@@ -424,7 +298,7 @@ export function StagingToolbar({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2.5">
-      {rows.length > 0 && !focused && <LayoutToggle sessionId={sessionId} layout={layout} />}
+      {canStack && !focused && <StackToggle on={stacked} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
       {staging > 0 && (
         <span className="text-xs text-muted-foreground tabular-nums">{staging} đang dàn dựng</span>
