@@ -24,10 +24,30 @@ export const rejectsTheRequest = (status: number) =>
 
 const said = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
 
+type QueueStatus = { status?: unknown; error?: unknown; error_type?: unknown } | null;
+
 export function failureInStatus(status: unknown): string | null {
-  const s = status as { status?: unknown; error?: unknown; error_type?: unknown } | null;
+  const s = status as QueueStatus;
   if (s?.status !== "COMPLETED") return null;
   return said(s.error) ?? said(s.error_type);
+}
+
+const BRIEF_TROUBLE =
+  /^(downstream_service_(unavailable|error)|internal_server_error|internal_error|runner_)/;
+
+const briefTrouble = (errorType: unknown) =>
+  typeof errorType === "string" && BRIEF_TROUBLE.test(errorType);
+
+export const failedBrieflyInStatus = (status: unknown) =>
+  failureInStatus(status) !== null && briefTrouble((status as QueueStatus)?.error_type);
+
+function errorTypesOfTheRequest(body: unknown): string[] | null {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (!Array.isArray(detail) || detail.length === 0) return null;
+  const types = detail.map((item) => (item as { type?: unknown } | null)?.type);
+  return types.every((type): type is string => typeof type === "string" && type.length > 0)
+    ? types
+    : null;
 }
 
 export type CancelOutcome = "removed" | "may-complete" | "completed" | "unknown";
@@ -57,4 +77,10 @@ export function outcomeOnceStarted(queueStatus: unknown): CancelOutcome | null {
 export function unitPriceFrom(answer: unknown): number | null {
   const total = (answer as { total_cost?: unknown } | null)?.total_cost;
   return typeof total === "number" && Number.isFinite(total) && total > 0 ? total : null;
+}
+
+export function requestEndedIn(status: number, body: unknown): { busy: boolean } | null {
+  const types = errorTypesOfTheRequest(body);
+  if (types) return { busy: types.some(briefTrouble) };
+  return rejectsTheRequest(status) ? { busy: false } : null;
 }

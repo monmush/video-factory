@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   billableUnits,
   cancelOutcome,
+  failedBrieflyInStatus,
   failureInStatus,
   mayStillBeBilled,
   outcomeOnceStarted,
   rejectsTheRequest,
+  requestEndedIn,
   requestUrl,
   unitPriceFrom,
 } from "./fal-queue";
@@ -40,8 +42,35 @@ describe("a queued request's result", () => {
     expect(rejectsTheRequest(503)).toBe(false);
   });
 
-  it("is tried again on a 500 read, whatever its body says", () => {
-    expect(rejectsTheRequest(500)).toBe(false);
+  it("is read again after a bare gateway error: the request may still finish and bill", () => {
+    expect(requestEndedIn(503, null)).toBeNull();
+    expect(requestEndedIn(502, { detail: "Bad Gateway" })).toBeNull();
+    expect(requestEndedIn(500, { message: "Internal Server Error" })).toBeNull();
+    expect(requestEndedIn(429, { detail: [] })).toBeNull();
+  });
+
+  it("is over when the answer is the request's own error, even with a busy status", () => {
+    const downstreamUnavailable = {
+      detail: [
+        {
+          loc: ["body"],
+          msg: "Downstream service unavailable",
+          type: "downstream_service_unavailable",
+          url: "https://docs.fal.ai/errors#downstream_service_unavailable",
+          input: { prompt: "x" },
+        },
+      ],
+    };
+    expect(requestEndedIn(503, downstreamUnavailable)).toEqual({ busy: true });
+    expect(
+      requestEndedIn(500, { detail: [{ msg: "Boom", type: "internal_server_error" }] }),
+    ).toEqual({ busy: true });
+  });
+
+  it("is over and not worth sending again when the request itself was refused", () => {
+    const refused = { detail: [{ msg: "flagged", type: "content_policy_violation" }] };
+    expect(requestEndedIn(422, refused)).toEqual({ busy: false });
+    expect(requestEndedIn(404, null)).toEqual({ busy: false });
   });
 
   it("is priced from the unit price lookup only when it answers a positive number", () => {
@@ -57,6 +86,17 @@ describe("a finished request's status", () => {
     expect(failureInStatus(failed)).toBe("Runner crashed");
     expect(failureInStatus({ status: "COMPLETED", error_type: "runner_error" })).toBe(
       "runner_error",
+    );
+  });
+
+  it("is worth sending again only when the service itself had trouble", () => {
+    const failed = (error_type: string) => ({ status: "COMPLETED", error: "x", error_type });
+    expect(failedBrieflyInStatus(failed("downstream_service_unavailable"))).toBe(true);
+    expect(failedBrieflyInStatus(failed("runner_disconnected"))).toBe(true);
+    expect(failedBrieflyInStatus(failed("content_policy_violation"))).toBe(false);
+    expect(failedBrieflyInStatus({ status: "COMPLETED", error_type: "runner_error" })).toBe(true);
+    expect(failedBrieflyInStatus({ status: "IN_PROGRESS", error_type: "runner_error" })).toBe(
+      false,
     );
   });
 

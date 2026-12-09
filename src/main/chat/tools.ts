@@ -93,6 +93,7 @@ import {
   onlyRefusedLinesLeft,
   stopsForPreview,
   type VideoJob,
+  waitLine,
 } from "../../shared/video-job";
 import { findOne, SERIES_WORDS } from "../agent/lookup";
 import {
@@ -879,10 +880,15 @@ function videoStateLine(
         : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
     case "waiting":
       return "đang chờ tới lượt";
-    case "running":
-      return job.pause && !job.reviewed
-        ? "đang tạo các cảnh chính để người dùng duyệt"
-        : `đang tạo, ${doneShots(job)}/${job.shots.length} cảnh xong`;
+    case "running": {
+      const progress =
+        job.pause && !job.reviewed
+          ? "đang tạo các cảnh chính để người dùng duyệt"
+          : `đang tạo, ${doneShots(job)}/${job.shots.length} cảnh xong`;
+      return job.offline
+        ? `${progress}; ${waitLine(job.offline).toLocaleLowerCase("vi")}`
+        : progress;
+    }
     case "review":
       return `dừng chờ duyệt các cảnh chính và giọng; quay tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
     case "stopped":

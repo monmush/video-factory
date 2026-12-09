@@ -120,7 +120,12 @@ import {
   ownOrSeriesModels,
   type SeriesModels,
 } from "../../shared/models";
-import { isNetworkError, providerBusy } from "../../shared/net-error";
+import {
+  answeredByTheServer,
+  isNetworkError,
+  providerBusy,
+  retryDelayMs,
+} from "../../shared/net-error";
 import { OUTPUT_SIZE } from "../../shared/output-size";
 import { paceFor, scriptTargetSec } from "../../shared/pace";
 import {
@@ -135,6 +140,7 @@ import {
   videosBeingMade,
 } from "../../shared/paid-work";
 import { clocked, restartedClock } from "../../shared/phase-clock";
+import { pollTroubleVerdict } from "../../shared/poll-trouble";
 import { followProduct } from "../../shared/product-follow";
 import { productPhotoFile, productPhotos } from "../../shared/product-photos";
 import {
@@ -298,6 +304,7 @@ import {
   type StepAverages,
   segmentAnchor,
   segmentHeard,
+  sentAgainAfterBusy,
   settle,
   speechChoice,
   spokenLines,
@@ -469,6 +476,8 @@ const nowIso = () => new Date().toISOString();
 const jobs = new Map<string, VideoJob>();
 const busy = new Set<string>();
 const lastPoll = new Map<string, number>();
+const pollTroubles = new Map<string, number>();
+let providerReachedAtMs: number | null = null;
 const writes = new Map<string, Promise<unknown>>();
 const inProgress = new Map<string, Promise<void>>();
 const abandoned = new Map<string, VideoJob>();
@@ -2492,10 +2501,10 @@ function pump() {
     providerMode() === "live"
       ? pollEveryMs(POLL_MS.live, planned.filter(({ action }) => isPoll(action)).length)
       : POLL_MS.fixture;
-  const due = planned.filter(({ action, busyKey }) =>
-    isPoll(action)
-      ? now - (lastPoll.get(busyKey) ?? 0) >= pollEvery
-      : (actionsHeldUntil.get(busyKey) ?? 0) <= now,
+  const due = planned.filter(
+    ({ action, busyKey }) =>
+      (actionsHeldUntil.get(busyKey) ?? 0) <= now &&
+      (!isPoll(action) || now - (lastPoll.get(busyKey) ?? 0) >= pollEvery),
   );
   const limit = requestsAtOnce();
   const pass = withinBudget(due, placesTaken(all), limit);
@@ -2618,6 +2627,7 @@ async function offline(key: string, error: unknown): Promise<boolean> {
 }
 
 async function online(key: string) {
+  providerReachedAtMs = Date.now();
   if (jobs.get(key)?.offline) await update(key, backOnline);
 }
 
@@ -3124,14 +3134,10 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
   if (!frame?.requestId) return;
   let url = frame.resultUrl;
   if (!url) {
-    let result: StepPoll;
-    try {
-      result = await (frame.endpoint ? pollLiveFrame(job, frame) : pollFrame(job, frame));
-    } catch (error) {
-      if (await pollFailedInTime(key, { frame: frameId }, "still", frame, error)) return;
-      result = { state: "pending" };
-    }
-    await online(key);
+    const result = await pollAnswer(key, { frame: frameId }, "still", frame, () =>
+      frame.endpoint ? pollLiveFrame(job, frame) : pollFrame(job, frame),
+    );
+    if (!result) return;
     const outcome = await afterTheDeadline(
       key,
       { frame: frameId },
@@ -3157,6 +3163,7 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
     }
     if (result.state === "pending") return;
     if (result.state === "failed") {
+      if (await sentAgainAfterBusyAnswer(key, { frame: frameId }, frame.requestId, result)) return;
       await frameFailed(key, frameId, result.message);
       return;
     }
@@ -3226,25 +3233,87 @@ const overdue = (
   item: { requestId?: string; submittedAt?: string; cancelAsked?: CancelAsked },
 ) => pastDeadline(kind, item.submittedAt, cancelAskedFor(item)?.at, Date.now(), "pending") !== null;
 
+type PolledItem = { requestId?: string; submittedAt?: string; cancelAsked?: CancelAsked };
+
+async function pollAnswer(
+  key: string,
+  step: JobStep,
+  kind: RequestKind,
+  item: PolledItem,
+  poll: () => Promise<StepPoll>,
+): Promise<StepPoll | null> {
+  let result: StepPoll;
+  try {
+    result = await poll();
+  } catch (error) {
+    if (await pollFailedInTime(key, step, kind, item, error)) return null;
+    return { state: "pending" };
+  }
+  pollTroubles.delete(`${key}|${stepKey(step)}`);
+  await online(key);
+  return result;
+}
+
 async function pollFailedInTime(
   key: string,
   step: JobStep,
   kind: RequestKind,
-  item: { requestId?: string; submittedAt?: string; cancelAsked?: CancelAsked },
+  item: PolledItem,
   error: unknown,
 ): Promise<boolean> {
   if (!item.requestId) return true;
-  if (isNetworkError(error) || !overdue(kind, item)) {
-    if ("sound" in step) await soundPollThrew(key, step.sound, item.requestId, error);
-    else await pollThrew(key, step, item.requestId, error);
-    return true;
+  if (answeredByTheServer(error)) providerReachedAtMs = Date.now();
+  const verdict = pollTroubleVerdict(error, {
+    overdue: overdue(kind, item),
+    providerReachedAtMs,
+    nowMs: Date.now(),
+  });
+  switch (verdict) {
+    case "wait-offline":
+      if (!("sound" in step)) await offline(key, error);
+      return true;
+    case "poll-later":
+      pollLater(key, step, error);
+      return true;
+    case "local-failure":
+      if ("sound" in step) await soundPollThrew(key, step.sound, item.requestId, error);
+      else await localPollFailed(key, step, item.requestId, error);
+      return true;
+    case "deadline":
+      if (isNetworkError(error)) pollLater(key, step, error);
+      console.warn(`[video] ${stepKey(step)}: poll failed past its deadline:`, error);
+      return false;
   }
-  console.warn(`[video] ${stepKey(step)}: poll failed past its deadline:`, error);
-  return false;
 }
 
-async function pollThrew(key: string, step: JobStep, requestId: string, error: unknown) {
-  if (await offline(key, error)) return;
+function pollLater(key: string, step: JobStep, error: unknown) {
+  const busyKey = `${key}|${stepKey(step)}`;
+  const tries = (pollTroubles.get(busyKey) ?? 0) + 1;
+  pollTroubles.set(busyKey, tries);
+  actionsHeldUntil.set(busyKey, Date.now() + retryDelayMs(tries));
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(
+    `[video] ${stepKey(step)}: poll failed ${tries} in a row, polls again later: ${message}`,
+  );
+}
+
+async function sentAgainAfterBusyAnswer(
+  key: string,
+  step: JobStep,
+  requestId: string | undefined,
+  failed: { message: string; busy?: true },
+): Promise<boolean> {
+  const current = jobs.get(key);
+  if (!failed.busy || !current || !requestId) return false;
+  if (!sentAgainAfterBusy(current, step, requestId, failed.message, Date.now())) return false;
+  console.warn(
+    `[video] ${stepKey(step)}: the service failed the request, sends again: ${failed.message}`,
+  );
+  await update(key, (j) => sentAgainAfterBusy(j, step, requestId, failed.message, Date.now()) ?? j);
+  return true;
+}
+
+async function localPollFailed(key: string, step: JobStep, requestId: string, error: unknown) {
   console.warn("[video] poll:", error);
   const message = (error as Error).message || String(error);
   await update(key, (j) => localWorkFailed(j, step, requestId, message));
@@ -3356,14 +3425,10 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
   const dir = jobDir(job);
   let url = shot.resultUrl;
   if (!url) {
-    let result: StepPoll;
-    try {
-      result = await pollMotion(job, shot);
-    } catch (error) {
-      if (await pollFailedInTime(key, { shot: index }, "clip", shot, error)) return;
-      result = { state: "pending" };
-    }
-    await online(key);
+    const result = await pollAnswer(key, { shot: index }, "clip", shot, () =>
+      pollMotion(job, shot),
+    );
+    if (!result) return;
     const outcome = await afterTheDeadline(key, { shot: index }, "clip", shot, result.state, () =>
       cancelShot(job, shot),
     );
@@ -3387,6 +3452,7 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
     }
     if (result.state === "pending") return;
     if (result.state === "failed") {
+      if (await sentAgainAfterBusyAnswer(key, { shot: index }, shot.requestId, result)) return;
       await update(key, (j) => stepReportedFailure(j, { shot: index }, result.message));
       return;
     }
@@ -3712,14 +3778,10 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
   const dir = jobDir(job);
   let url = segment.resultUrl;
   if (!url) {
-    let result: StepPoll;
-    try {
-      result = await pollSegment(job, segment);
-    } catch (error) {
-      if (await pollFailedInTime(key, { segment: id }, "clip", segment, error)) return;
-      result = { state: "pending" };
-    }
-    await online(key);
+    const result = await pollAnswer(key, { segment: id }, "clip", segment, () =>
+      pollSegment(job, segment),
+    );
+    if (!result) return;
     const outcome = await afterTheDeadline(
       key,
       { segment: id },
@@ -3748,6 +3810,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     }
     if (result.state === "pending") return;
     if (result.state === "failed") {
+      if (await sentAgainAfterBusyAnswer(key, { segment: id }, segment.requestId, result)) return;
       await update(key, (j) => stepReportedFailure(j, { segment: id }, result.message));
       return;
     }
@@ -3912,14 +3975,8 @@ async function runPollSwap(key: string, job: VideoJob, id: string) {
   const { swap } = segment;
   let url = swap.resultUrl;
   if (!url) {
-    let result: StepPoll;
-    try {
-      result = await pollSwap(job, segment);
-    } catch (error) {
-      if (await pollFailedInTime(key, { swap: id }, "clip", swap, error)) return;
-      result = { state: "pending" };
-    }
-    await online(key);
+    const result = await pollAnswer(key, { swap: id }, "clip", swap, () => pollSwap(job, segment));
+    if (!result) return;
     const outcome = await afterTheDeadline(key, { swap: id }, "clip", swap, result.state, () =>
       cancelSwap(segment),
     );
@@ -3943,6 +4000,7 @@ async function runPollSwap(key: string, job: VideoJob, id: string) {
     }
     if (result.state === "pending") return;
     if (result.state === "failed") {
+      if (await sentAgainAfterBusyAnswer(key, { swap: id }, swap.requestId, result)) return;
       await update(key, (j) => stepReportedFailure(j, { swap: id }, result.message));
       return;
     }
@@ -4094,14 +4152,10 @@ async function runPollVoice(key: string, job: VideoJob, id: string) {
   if (!voice?.requestId || voice.ready) return;
   let url = voice.resultUrl;
   if (!url) {
-    let result: StepPoll;
-    try {
-      result = await pollVoice(job, voice);
-    } catch (error) {
-      if (await pollFailedInTime(key, { voice: id }, "voice", voice, error)) return;
-      result = { state: "pending" };
-    }
-    await online(key);
+    const result = await pollAnswer(key, { voice: id }, "voice", voice, () =>
+      pollVoice(job, voice),
+    );
+    if (!result) return;
     const outcome = await afterTheDeadline(key, { voice: id }, "voice", voice, result.state, () =>
       cancelVoice(voice),
     );
@@ -4125,6 +4179,7 @@ async function runPollVoice(key: string, job: VideoJob, id: string) {
     }
     if (result.state === "pending") return;
     if (result.state === "failed") {
+      if (await sentAgainAfterBusyAnswer(key, { voice: id }, voice.requestId, result)) return;
       await update(key, (j) => stepReportedFailure(j, { voice: id }, result.message));
       return;
     }
@@ -4186,14 +4241,10 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
   const maker = soundMaker(job);
   let url = sound.resultUrl;
   if (!url) {
-    let result: StepPoll;
-    try {
-      result = await maker.poll(job, sound);
-    } catch (error) {
-      if (isNetworkError(error)) return;
-      if (await pollFailedInTime(key, { sound: id }, "sound", sound, error)) return;
-      result = { state: "pending" };
-    }
+    const result = await pollAnswer(key, { sound: id }, "sound", sound, () =>
+      maker.poll(job, sound),
+    );
+    if (!result) return;
     const outcome = await afterTheDeadline(key, { sound: id }, "sound", sound, result.state, () =>
       maker.cancel(job, sound),
     );

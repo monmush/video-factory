@@ -269,7 +269,7 @@ const madeByEndpoint = (job: VideoJob, frame: JobFrame) =>
 
 export type StepPoll =
   | { state: "pending" }
-  | { state: "failed"; message: string }
+  | { state: "failed"; message: string; busy?: true }
   | { state: "done"; url: string; cost: ResultCost; seconds?: number };
 
 const FIXTURE_FRAME_MS = 3000;

@@ -60,6 +60,16 @@ export function isNetworkError(error: unknown): boolean {
 
 export const MAX_BUSY_ANSWERS = 5;
 
+export function answeredByTheServer(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current && typeof current === "object"; depth++) {
+    const e = current as ErrorLike;
+    if (typeof e.status === "number") return true;
+    current = e.cause;
+  }
+  return false;
+}
+
 export function providerBusy(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current && typeof current === "object"; depth++) {
@@ -71,6 +81,8 @@ export function providerBusy(error: unknown): boolean {
 }
 
 export const OFFLINE_MESSAGE = "Mất kết nối, sẽ thử lại";
+
+export const SERVICE_BUSY_MESSAGE = "Dịch vụ đang bận, đang thử lại";
 
 const FIRST_RETRY_MS = 5_000;
 const MAX_RETRY_MS = 60_000;

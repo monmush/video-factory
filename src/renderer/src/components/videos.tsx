@@ -21,7 +21,7 @@ import {
   type SeriesModels,
   unitPriceLabel,
 } from "@shared/models";
-import { isNetworkMessage, OFFLINE_MESSAGE } from "@shared/net-error";
+import { isNetworkMessage } from "@shared/net-error";
 import { scriptSeconds } from "@shared/pace";
 import { makingVideo, stillOwedHint } from "@shared/paid-work";
 import { phaseSecNow, timed, totalSec } from "@shared/phase-clock";
@@ -75,6 +75,7 @@ import {
   stopsForPreview,
   type TimedPhase,
   type VideoJob,
+  waitLine,
 } from "@shared/video-job";
 import { roleModels, type VideoModelId } from "@shared/video-models";
 import { SWAP_LABEL } from "@shared/voice-swap";
@@ -513,7 +514,7 @@ function statusLine(
   }
   if (!job || job.status === "idle") return [length];
   if (job.offline && (job.status === "running" || job.status === "waiting"))
-    return [OFFLINE_MESSAGE];
+    return [waitLine(job.offline)];
   const done = doneShots(job);
   const total = job.shots.length;
   switch (job.status) {

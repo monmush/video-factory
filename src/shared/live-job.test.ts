@@ -14,7 +14,7 @@ import {
   type ToolRecord,
 } from "./live-plan";
 import { AUTO_MODELS } from "./models";
-import { MAX_BUSY_ANSWERS } from "./net-error";
+import { MAX_BUSY_ANSWERS, OFFLINE_MESSAGE, SERVICE_BUSY_MESSAGE } from "./net-error";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import {
   applyLivePlan,
@@ -22,11 +22,13 @@ import {
   madeByProvider,
   newJob,
   nextActions,
+  sentAgainAfterBusy,
   shotAttemptFailed,
   stepReportedFailure,
   stepThrew,
   type VideoJob,
   waitingForNetwork,
+  waitLine,
 } from "./video-job";
 
 const NOW = "2026-11-13T10:00:00.000Z";
@@ -354,5 +356,55 @@ describe("network trouble", () => {
       job = stepThrew(job, { shot: 0 }, busy(), T0 + (10 + i) * 120_000);
     }
     expect(job.shots[0]).toMatchObject({ fallback: true, failures: 2 });
+  });
+
+  it("says the service is busy, not that the connection is lost, when the provider answered", () => {
+    const busy = Object.assign(new Error("Internal Server Error"), { status: 500 });
+    expect(waitLine(stepThrew(plannedJob(), { shot: 0 }, busy, T0).offline)).toBe(
+      SERVICE_BUSY_MESSAGE,
+    );
+    expect(waitLine(stepThrew(plannedJob(), { shot: 0 }, offlineError(), T0).offline)).toBe(
+      OFFLINE_MESSAGE,
+    );
+  });
+
+  it("sends a picture the service failed with a busy answer again, a bounded number of times", () => {
+    const message =
+      '[{"loc":["body"],"msg":"Downstream service unavailable","type":"downstream_service_unavailable"}]';
+    const sentAs = (job: VideoJob, requestId: string): VideoJob => ({
+      ...job,
+      offline: undefined,
+      frames: job.frames.map((f) =>
+        f.id === "kf:master" ? { ...f, requestId, submittedAt: NOW, endpoint: IMAGE } : f,
+      ),
+    });
+    let job = sentAs(plannedJob(), "req-0");
+    for (let i = 1; i < MAX_BUSY_ANSWERS; i++) {
+      const next = sentAgainAfterBusy(job, { frame: "kf:master" }, `req-${i - 1}`, message, T0);
+      expect(next?.frames[0]).toMatchObject({ busyAnswers: i, retried: false });
+      expect(next?.frames[0]?.requestId).toBeUndefined();
+      expect(next?.frames[0]?.error).toBeUndefined();
+      expect(waitLine(next?.offline)).toBe(SERVICE_BUSY_MESSAGE);
+      expect(nextActions({ ...(next as VideoJob), offline: undefined }, new Set())).toContainEqual({
+        kind: "frame",
+        frame: "kf:master",
+      });
+      job = sentAs(next as VideoJob, `req-${i}`);
+    }
+    expect(
+      sentAgainAfterBusy(job, { frame: "kf:master" }, `req-${MAX_BUSY_ANSWERS - 1}`, message, T0),
+    ).toBeNull();
+    job = stepReportedFailure(job, { frame: "kf:master" }, message);
+    expect(job.frames[0]).toMatchObject({ retried: true });
+    expect(job.frames[0]?.busyAnswers).toBeUndefined();
+  });
+
+  it("never withdraws a newer request than the one the service failed", () => {
+    const base = plannedJob();
+    const sent = {
+      ...base,
+      frames: base.frames.map((f) => (f.id === "kf:master" ? { ...f, requestId: "req-2" } : f)),
+    };
+    expect(sentAgainAfterBusy(sent, { frame: "kf:master" }, "req-1", "x", T0)).toBe(sent);
   });
 });

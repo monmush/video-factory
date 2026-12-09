@@ -17,9 +17,10 @@ import {
   billableUnits,
   type CancelOutcome,
   cancelOutcome,
+  failedBrieflyInStatus,
   failureInStatus,
   outcomeOnceStarted,
-  rejectsTheRequest,
+  requestEndedIn,
   requestUrl,
   unitPriceFrom,
 } from "./fal-queue";
@@ -82,6 +83,7 @@ export class ResultRejected extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly busy = false,
   ) {
     super(message);
   }
@@ -110,7 +112,8 @@ async function fetchResult(
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const message = errorMessage(body, res.status);
-    if (rejectsTheRequest(res.status)) throw new ResultRejected(message, res.status);
+    const ended = requestEndedIn(res.status, body);
+    if (ended) throw new ResultRejected(message, res.status, ended.busy);
     throw Object.assign(new Error(message), { status: res.status });
   }
   return { data: await res.json(), billedUnits: billableUnits(res.headers) };
@@ -152,7 +155,7 @@ export async function collectResult<T>(
   const failure = failureInStatus(final);
   if (failure) {
     await recordFailed({ provider: "fal", requestId });
-    throw new ResultRejected(failure, FAILED_IN_STATUS);
+    throw new ResultRejected(failure, FAILED_IN_STATUS, failedBrieflyInStatus(final));
   }
   const result = await fetchResult(endpoint, requestId);
   const data = result.data as T;
@@ -260,7 +263,10 @@ export async function falSubmit(
 export type FalPoll<T> =
   | { state: "pending"; started: boolean }
   | { state: "done"; data: T; cost: ResultCost }
-  | { state: "failed"; message: string };
+  | { state: "failed"; message: string; busy?: true };
+
+const failedPoll = (message: string, busy: boolean): FalPoll<never> =>
+  busy ? { state: "failed", message, busy } : { state: "failed", message };
 
 export async function falPoll<T>(
   fal: Fal,
@@ -279,7 +285,7 @@ export async function falPoll<T>(
   const failure = failureInStatus(status);
   if (failure) {
     await recordFailed({ provider: "fal", requestId });
-    return { state: "failed", message: failure };
+    return failedPoll(failure, failedBrieflyInStatus(status));
   }
   let result: Awaited<ReturnType<typeof fetchResult>>;
   try {
@@ -287,7 +293,7 @@ export async function falPoll<T>(
   } catch (error) {
     if (error instanceof ResultRejected) {
       await recordFailed({ provider: "fal", requestId });
-      return { state: "failed", message: error.message };
+      return failedPoll(error.message, error.busy);
     }
     throw error;
   }

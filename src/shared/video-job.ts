@@ -36,7 +36,14 @@ import {
   seriesModels,
   withModel,
 } from "./models";
-import { isNetworkError, MAX_BUSY_ANSWERS, providerBusy, retryDelayMs } from "./net-error";
+import {
+  isNetworkError,
+  MAX_BUSY_ANSWERS,
+  OFFLINE_MESSAGE,
+  providerBusy,
+  retryDelayMs,
+  SERVICE_BUSY_MESSAGE,
+} from "./net-error";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import {
   lineBlocked,
@@ -295,7 +302,7 @@ export interface VideoJob {
   picked?: true;
   savedAt?: string;
   error?: string;
-  offline?: { since: string; tries: number; retryAt: string; error: string };
+  offline?: { since: string; tries: number; retryAt: string; error: string; busy?: true };
   phaseStartedAt?: string;
   phaseSec?: Partial<Record<TimedPhase, number>>;
   clockAt?: string;
@@ -1402,7 +1409,12 @@ export const resumesOnStart = (job: VideoJob) =>
   (job.segments ?? []).some(swapInFlight) ||
   (job.voices ?? []).some(voiceInFlight);
 
-export function wentOffline(job: VideoJob, message: string, nowMs: number): VideoJob {
+export function wentOffline(
+  job: VideoJob,
+  message: string,
+  nowMs: number,
+  providerAnsweredBusy = false,
+): VideoJob {
   const failedInTheSameRoundAsAnotherStep = waitingForNetwork(job, nowMs);
   if (failedInTheSameRoundAsAnotherStep) return job;
   const tries = (job.offline?.tries ?? 0) + 1;
@@ -1413,9 +1425,13 @@ export function wentOffline(job: VideoJob, message: string, nowMs: number): Vide
       tries,
       retryAt: new Date(nowMs + retryDelayMs(tries)).toISOString(),
       error: message,
+      ...(providerAnsweredBusy ? { busy: true as const } : {}),
     },
   };
 }
+
+export const waitLine = (offline: VideoJob["offline"]) =>
+  offline?.busy ? SERVICE_BUSY_MESSAGE : OFFLINE_MESSAGE;
 
 export const stillToDrawAgain = (
   frame: JobFrame,
@@ -1874,10 +1890,25 @@ export function stepThrew(job: VideoJob, step: JobStep, error: unknown, nowMs: n
   if (providerBusy(error)) {
     const answers = busyAnswersOf(job, step) + 1;
     if (answers >= MAX_BUSY_ANSWERS) return failed();
-    return wentOffline(withBusyAnswers(job, step, answers), message, nowMs);
+    return wentOffline(withBusyAnswers(job, step, answers), message, nowMs, true);
   }
   if (isNetworkError(error)) return wentOffline(job, message, nowMs);
   return failed();
+}
+
+export function sentAgainAfterBusy(
+  job: VideoJob,
+  step: JobStep,
+  requestId: string,
+  message: string,
+  nowMs: number,
+): VideoJob | null {
+  if ("sound" in step) return null;
+  const answers = busyAnswersOf(job, step) + 1;
+  if (answers >= MAX_BUSY_ANSWERS) return null;
+  const withdrawn = requestWithdrawn(job, step, requestId);
+  if (stepItem(withdrawn, step) === stepItem(job, step)) return job;
+  return wentOffline(withBusyAnswers(withdrawn, step, answers), message, nowMs, true);
 }
 
 type PaidStep = Exclude<JobStep, { sound: string }>;

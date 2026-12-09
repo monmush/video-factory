@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  'Khi dịch vụ làm hỏng một ảnh hay cảnh, video tự gửi làm lại thay vì chờ mãi, và báo "Dịch vụ đang bận" thay vì "Mất kết nối".',
   "Kịch bản và Dàn dựng hiện cùng một danh sách, cùng thứ tự; video đã tạo vẫn nằm đúng chỗ của nó.",
   "Bấm một kịch bản để mở riêng, rồi dùng phím ← → để sang kịch bản hoặc video trước, sau; các bản của một kịch bản chọn ở ô 2/4.",
   "Khi một câu thoại bị từ chối, video báo đúng câu đó, không gửi lại lời cũ và gợi ý lời khác để tạo tiếp.",
