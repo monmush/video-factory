@@ -59,7 +59,7 @@ Data folder (`~/Library/Application Support/M5 Studio/`, moved there on first la
 - No comments in code; `pnpm check` fails on one (`pnpm check:comments [paths]`). The code is the single source of truth: carry intent in names, small functions, types and tests.
 - No workaround explained by a comment. Implement it the correct way, even when that is more effort.
 - Tests are only for behaviour that matters; never restate constants, test the language or cover dead code.
-- Renderer code never imports Node or Electron; every paid fal call goes through `falCall`.
+- Renderer code never imports Node or Electron; every paid fal call goes through `falSubmit` or `orderPaid`.
 
 ## Project-local skills
 
