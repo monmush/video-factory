@@ -11,7 +11,7 @@ import { AUTO_MODELS, type JobModels, type ModelKind, type SeriesModels } from "
 import type { ReactNode } from "react";
 import { BUDGET_LABEL } from "./budget-chip";
 import { type KindPricing, MODELS_LABEL, ModelsChip } from "./models-chip";
-import { LENGTH_LABEL, PRICE_LABEL, rowPrice } from "./video-price";
+import { againstBudget, LENGTH_LABEL, PRICE_LABEL } from "./video-price";
 
 export interface SeriesModelsView {
   followed: JobModels;
@@ -37,13 +37,10 @@ function pricingUnder(budget: BudgetAt, picked: SeriesModels | undefined): KindP
   };
   const rowOf = (kind: ModelKind, id: string) => rowsOf(kind).models.get(id);
   return {
-    priceOf: (kind, id) => {
+    autoModel: (kind) => rowsOf(kind).auto.id,
+    overBudget: (kind, id) => {
       const row = rowOf(kind, id);
-      return row ? rowPrice(row.priceUsd, budget.usd, row.fits) : "";
-    },
-    autoPriceOf: (kind) => {
-      const { auto } = rowsOf(kind);
-      return rowPrice(auto.priceUsd, budget.usd, auto.fits);
+      return row && !row.fits ? againstBudget(row.priceUsd, budget.usd) : null;
     },
     allowed: (kind, id) => Boolean(rowOf(kind, id)?.fits) || picked?.[kind] === id,
   };

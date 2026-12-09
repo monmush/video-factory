@@ -37,11 +37,9 @@ const KIND_ICON: Record<ModelKind, LucideIcon> = {
   sound: AudioLines,
 };
 
-export type PriceOf = (kind: ModelKind, id: string) => string;
-
 export interface KindPricing {
-  priceOf: PriceOf;
-  autoPriceOf: (kind: ModelKind) => string;
+  autoModel: (kind: ModelKind) => string;
+  overBudget: (kind: ModelKind, id: string) => string | null;
   allowed: (kind: ModelKind, id: string) => boolean;
 }
 
@@ -67,7 +65,6 @@ export function KindChoices({
   onPick,
   followLabel,
   followed,
-  priceOf = unitPriceLabel,
   pricing,
 }: {
   kind: ModelKind;
@@ -75,11 +72,10 @@ export function KindChoices({
   onPick: (id: string | null) => void;
   followLabel: string;
   followed: string;
-  priceOf?: PriceOf;
   pricing?: KindPricing | undefined;
 }) {
   const models = MODEL_KINDS.find((k) => k.kind === kind)?.models ?? [];
-  const price = pricing?.priceOf ?? priceOf;
+  const auto = pricing?.autoModel(kind) ?? followed;
   return (
     <MenuRadioGroup
       value={value ?? FOLLOW}
@@ -88,8 +84,8 @@ export function KindChoices({
       <MenuRadioItem value={FOLLOW}>
         <PickerRow
           name={followLabel}
-          note={modelName(kind, followed)}
-          price={pricing ? pricing.autoPriceOf(kind) : price(kind, followed)}
+          note={modelName(kind, auto)}
+          price={unitPriceLabel(kind, auto)}
         />
       </MenuRadioItem>
       {models.map((model) => (
@@ -98,7 +94,10 @@ export function KindChoices({
           value={model.id}
           disabled={pricing ? !pricing.allowed(kind, model.id) : false}
         >
-          <PickerRow name={model.name} price={price(kind, model.id)} />
+          <PickerRow
+            name={model.name}
+            price={pricing?.overBudget(kind, model.id) ?? unitPriceLabel(kind, model.id)}
+          />
         </MenuRadioItem>
       ))}
     </MenuRadioGroup>
@@ -112,7 +111,6 @@ export function ModelRows({
   followLabel,
   clearLabel,
   followed,
-  priceOf,
   pricing,
   kinds = MODEL_KIND_ORDER,
 }: {
@@ -122,7 +120,6 @@ export function ModelRows({
   followLabel: string;
   clearLabel: string;
   followed: JobModels;
-  priceOf?: PriceOf;
   pricing?: KindPricing | undefined;
   kinds?: readonly ModelKind[];
 }) {
@@ -159,7 +156,6 @@ export function ModelRows({
                 onPick={(next) => onPick(kind, next)}
                 followLabel={followLabel}
                 followed={followed[kind]}
-                priceOf={priceOf}
                 pricing={pricing}
               />
             </MenuPopup>

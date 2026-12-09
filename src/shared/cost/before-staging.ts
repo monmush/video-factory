@@ -1,11 +1,9 @@
-import { imageModel } from "../image-models";
 import type { Script } from "../ipc";
-import { type JobModels, MODEL_KIND_ORDER, type ModelKind } from "../models";
+import { type JobModels, MODEL_KIND_ORDER, type ModelKind, unitPrice } from "../models";
 import { promisedSec, scriptSeconds } from "../pace";
 import { soundModel, soundUsd } from "../sound-models";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
-import { motionSide, unitUsdPerSec, videoModel } from "../video-models";
 import { VOICE_MODELS } from "../voice-models";
 import type { Charge } from "./charges";
 import { costToFinishUsd, unknownPriceSteps } from "./estimate";
@@ -58,11 +56,9 @@ export const kindsMade = (speaks: boolean): readonly ModelKind[] =>
 export function unitUsdOf(kind: ModelKind, models: JobModels): number {
   switch (kind) {
     case "image":
-      return imageModel(models.image).fallbackUsd;
     case "speech":
-      return unitUsdPerSec(videoModel(models.speech), "speech");
     case "motion":
-      return motionSide(videoModel(models.motion)).usdPerSec;
+      return unitPrice(kind, models[kind]).usd;
     case "sound":
       return soundUsd(soundModel(models.sound), SOUND_SEC_PRICED_PER_SOUND);
   }
