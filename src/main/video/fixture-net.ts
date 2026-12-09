@@ -23,3 +23,14 @@ export function fixtureTimesForShot(variable: string, shotNumber: number): numbe
   }
   return 0;
 }
+
+export const fixtureRefusedWords = (): string[] =>
+  (process.env.HYAN_FIXTURE_REFUSE_WORDS ?? "")
+    .split(",")
+    .map((w) => w.trim().toLocaleLowerCase("vi"))
+    .filter(Boolean);
+
+export const FIXTURE_REFUSAL = "content_policy_violation: the input was flagged (fixture)";
+
+export const fixtureRefuses = (text: string) =>
+  fixtureRefusedWords().some((word) => text.toLocaleLowerCase("vi").includes(word));

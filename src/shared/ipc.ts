@@ -793,6 +793,10 @@ export interface IpcContract {
     args: [input: { sessionId: string; scriptId: string; line: number; text: string }];
     result: null;
   };
+  "video:suggest-words": {
+    args: [input: { sessionId: string; scriptId: string; line: number }];
+    result: { text: string | null };
+  };
   "video:restore": {
     args: [input: { sessionId: string; scriptId: string }];
     result: null;
@@ -942,6 +946,7 @@ export const IPC_CHANNELS = [
   "video:retry-shot",
   "video:fix",
   "video:draft-words",
+  "video:suggest-words",
   "video:restore",
   "video:remake",
   "video:fresh-picture",

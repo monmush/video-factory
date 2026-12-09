@@ -123,6 +123,12 @@ import {
   subtitlesWanted,
 } from "../../shared/recut";
 import {
+  lineRefused,
+  refusedLineRefusal,
+  refusedLines,
+  refusesSending,
+} from "../../shared/refused-words";
+import {
   type CancelAsked,
   cancelAskedFor,
   downloadFailedMessage,
@@ -211,9 +217,10 @@ import {
   fixPriceUsd,
   fixScenes,
   fixScope,
+  lineWordsDraftable,
   MADE_THE_OLD_WAY,
   restorePrevious,
-  wordsChangeable,
+  rewordsRefusedLines,
 } from "../../shared/video-fix";
 import {
   actionKey,
@@ -242,8 +249,10 @@ import {
   newJob,
   nextActions,
   nextAverage,
+  onlyRefusedLinesLeft,
   placedOnTimeline,
   plannedFrame,
+  refusedWordsHeldBack,
   repaced,
   requestWithdrawn,
   resumeJob,
@@ -272,6 +281,7 @@ import {
   withDialogue,
   withOwnModel,
   withSpeech,
+  withTriedModel,
   withVoicesChosen,
   withVoicesKept,
 } from "../../shared/video-job";
@@ -300,7 +310,12 @@ import {
   voicesToRecord,
   voiceToSend,
 } from "../../shared/voice-step";
-import { type SwappingSegment, swapping, type VoiceSwap } from "../../shared/voice-swap";
+import {
+  SWAP_MODEL,
+  type SwappingSegment,
+  swapping,
+  type VoiceSwap,
+} from "../../shared/voice-swap";
 import { pinnedVoiceChoice } from "../../shared/voice-takes";
 import {
   characterVoice,
@@ -364,6 +379,7 @@ import {
   stillClip,
 } from "./ffmpeg";
 import { onLatest, unchangedSince } from "./latest";
+import { rewordRefusedLine } from "./line-rewording";
 import { lookPath, lookStill, readLook, saveLook } from "./look";
 import {
   availabilityIn,
@@ -1097,6 +1113,7 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
     await update(key, (job) => retryNetworkNow(job, Date.now()));
     return null;
   }
+  assertNotOnlyRefusedLines(current);
   const { find, series, placeId } = await boardNow(sessionId);
   const script = find(scriptId);
   assertStagedToMake(current, script, placeId);
@@ -1127,6 +1144,11 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
   });
   if (behind) throw new Error(STAGING_BEHIND);
   return null;
+}
+
+function assertNotOnlyRefusedLines(job: VideoJob | undefined) {
+  const refused = job && onlyRefusedLinesLeft(job) ? refusedLines(job)[0] : undefined;
+  if (refused) throw new Error(refusedLineRefusal(refused));
 }
 
 const seriesPlaceIn = (ws: Workspace, sessionId: string) =>
@@ -1692,7 +1714,9 @@ export async function fix(
   }
   const run = (j: VideoJob) => applyFix(j, changes, nowIso());
   await assertPlaceForFix(job, changes);
-  await scriptFollowsVideo(await update(keyOf(sessionId, scriptId), run));
+  const reworded = rewordsRefusedLines(job, changes);
+  if (reworded) await assertRoomFor(1);
+  await scriptFollowsVideo(await update(keyOf(sessionId, scriptId), run), reworded);
   return null;
 }
 
@@ -1703,17 +1727,32 @@ export async function draftWords(
   text: string,
 ): Promise<VideoJob> {
   const job = await jobOf(sessionId, scriptId);
-  if (!wordsChangeable(job)) throw new Error("Chỉ đổi lời được trên video đã xong");
+  if (!lineWordsDraftable(job, line)) throw new Error("Chỉ đổi lời được trên video đã xong");
   const drafted = withWordDraft(job, line, text);
   if (JSON.stringify(drafted.wordDrafts) === JSON.stringify(job.wordDrafts)) return job;
   const next = await update(keyOf(sessionId, scriptId), (j) =>
-    wordsChangeable(j) ? withWordDraft(j, line, text) : j,
+    lineWordsDraftable(j, line) ? withWordDraft(j, line, text) : j,
   );
   return next ?? job;
 }
 
-async function scriptFollowsVideo(job: VideoJob | null | undefined): Promise<void> {
-  if (!job || job.dubbed || !(job.final || job.previous?.final)) return;
+export async function suggestWords(
+  sessionId: string,
+  scriptId: string,
+  line: number,
+): Promise<string | null> {
+  const job = await jobOf(sessionId, scriptId);
+  if (!lineRefused(job, line)) throw new Error(`Câu ${line + 1} không bị từ chối`);
+  const text = await rewordRefusedLine(job, line);
+  if (text) await draftWords(sessionId, scriptId, line, text);
+  return text;
+}
+
+async function scriptFollowsVideo(
+  job: VideoJob | null | undefined,
+  reworded = false,
+): Promise<void> {
+  if (!job || job.dubbed || !(job.final || job.previous?.final || reworded)) return;
   try {
     await followVideoWords(job.sessionId, job.scriptId, job.lines);
   } catch (error) {
@@ -3209,6 +3248,7 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
   if (segment?.state !== "queued" || segment.requestId || !frame?.file) return;
   if (jobs.get(key)?.status !== "running") return;
   if (await heldByAnEarlierSend(key, { segment: id })) return;
+  let tried: string | undefined;
   try {
     await assertFfmpegBeforeAnyPaidStep();
     const voice = voiceOf(job, segment.characterId);
@@ -3226,6 +3266,10 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
       );
       return;
     }
+    if (refusesSending(segment.refused, "segment", model.id, segment.text)) {
+      await update(key, (j) => refusedWordsHeldBack(j, { segment: id }));
+      return;
+    }
     const voicePath = await voiceSampleFor(job, model, samplePath(voice.file));
     if (!voicePath) {
       await update(key, (j) => withSegmentModelsPassedOver(j, id, [model.id], "voice-short"));
@@ -3239,6 +3283,7 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
       await patchSegmentOf(key, id)({ sending: undefined });
       return;
     }
+    tried = model.id;
     const requestId = await submitSegment({
       job,
       segment: marked,
@@ -3263,9 +3308,28 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
     );
     if (stored) await online(key);
   } catch (error) {
-    if (await uncertainSubmission(key, { segment: id }, error)) return;
-    if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
-    else await update(key, (j) => stepThrew(j, { segment: id }, error, Date.now()));
+    await segmentSubmitThrew(key, id, tried, error);
+  }
+}
+
+async function segmentSubmitThrew(
+  key: string,
+  id: string,
+  tried: string | undefined,
+  error: unknown,
+) {
+  if (await uncertainSubmission(key, { segment: id }, error)) return;
+  if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
+  else {
+    const refusedWith = mishapOfError(error) === "refused" ? tried : undefined;
+    await update(key, (j) =>
+      stepThrew(
+        refusedWith ? withTriedModel(j, id, refusedWith) : j,
+        { segment: id },
+        error,
+        Date.now(),
+      ),
+    );
   }
 }
 
@@ -3274,11 +3338,16 @@ async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment)
   if (segment.state !== "queued" || segment.requestId) return;
   if (jobs.get(key)?.status !== "running") return;
   if (await heldByAnEarlierSend(key, { segment: id })) return;
+  let tried: string | undefined;
   try {
     await assertFfmpegBeforeAnyPaidStep();
     const reader = readerOf(voiceOf(job, segment.characterId));
     if (!reader) {
       await update(key, (j) => stepReportedFailure(j, { segment: id }, NO_MODEL_TAKES_IT));
+      return;
+    }
+    if (refusesSending(segment.refused, "segment", readerModel(reader), segment.text)) {
+      await update(key, (j) => refusedWordsHeldBack(j, { segment: id }));
       return;
     }
     const sending = await markSending(key, { segment: id });
@@ -3288,6 +3357,7 @@ async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment)
       await patchSegmentOf(key, id)({ sending: undefined });
       return;
     }
+    tried = readerModel(reader);
     const requestId = await submitReading({ job, segment: marked, reader });
     const stored = await keepSentId({ segment: id }, () =>
       patchSegmentOf(
@@ -3303,9 +3373,7 @@ async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment)
     );
     if (stored) await online(key);
   } catch (error) {
-    if (await uncertainSubmission(key, { segment: id }, error)) return;
-    if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
-    else await update(key, (j) => stepThrew(j, { segment: id }, error, Date.now()));
+    await segmentSubmitThrew(key, id, tried, error);
   }
 }
 
@@ -3465,6 +3533,10 @@ async function runSubmitSwap(key: string, job: VideoJob, id: string) {
   if (!segment || !swapping(segment) || segment.swap.state !== "queued") return;
   if (segment.swap.requestId || jobs.get(key)?.status !== "running") return;
   if (await heldByAnEarlierSend(key, { swap: id })) return;
+  if (refusesSending(segment.refused, "swap", SWAP_MODEL.id, segment.text)) {
+    await update(key, (j) => refusedWordsHeldBack(j, { swap: id }));
+    return;
+  }
   try {
     await assertFfmpegBeforeAnyPaidStep();
     const voice = voiceOf(job, segment.characterId);

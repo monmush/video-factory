@@ -23,6 +23,7 @@ import {
 import { makingVideo } from "../../shared/paid-work";
 import { missingProductProblem, mixProblem } from "../../shared/product-mix";
 import { type Blocker, committedIds, type ReadyCheck, readyCheck } from "../../shared/ready-check";
+import { refusedLineRefusal, refusedLines } from "../../shared/refused-words";
 import { MERGE_WISH } from "../../shared/scene-actions";
 import {
   directionText,
@@ -46,7 +47,12 @@ import {
   type StagingStatus,
   stageable,
 } from "../../shared/staging-status";
-import { canFix, type FixChange, wordsChangeable } from "../../shared/video-fix";
+import {
+  canFix,
+  type FixChange,
+  lineWordsDraftable,
+  refusedLinesRewordable,
+} from "../../shared/video-fix";
 import {
   doneShots,
   followSeriesModels,
@@ -54,6 +60,7 @@ import {
   frameProducts,
   isGenerated,
   jobPhase,
+  onlyRefusedLinesLeft,
   stopsForPreview,
   type VideoJob,
 } from "../../shared/video-job";
@@ -302,6 +309,13 @@ function describeVideo(
       ? 'Có bản trước lần sửa gần nhất (người dùng tự bấm "Bản trước" để quay lại).'
       : "",
     `Lời thoại:\n${job.lines.map((l, i) => `${i + 1}. ${l.speaker}: ${l.text}`).join("\n")}`,
+    refusedLines(job).length
+      ? `Câu bị từ chối vì nội dung (lời này không được gửi lại; phải đổi lời trước khi thử lại: draft_line_words, rồi change_words${outside ? " của fix_video" : " của propose_video_fix"}):\n${refusedLines(
+          job,
+        )
+          .map((r) => `câu ${r.line + 1}: ${r.words}`)
+          .join("\n")}`
+      : "",
     waitingDrafts(job).length
       ? `Lời mới đang chờ làm lại (video chưa đổi; người dùng giữ nút ở cảnh trong bước Video, hoặc change_words):\n${waitingDrafts(
           job,
@@ -611,6 +625,8 @@ function startRefusal(
   if (job.status === "done") return "đã xong";
   if (failedUnpaid(job)) return "dàn dựng bị lỗi trước khi tốn tiền (stage_scripts)";
   if (placeNeededButGone(job, assets)) return PLACE_GONE;
+  const refused = onlyRefusedLinesLeft(job) ? refusedLines(job)[0] : undefined;
+  if (refused) return refusedLineRefusal(refused);
   return null;
 }
 
@@ -736,7 +752,9 @@ function videoStateLine(
     case "failed":
       return failedUnpaid(job)
         ? "dàn dựng bị lỗi (stage_scripts)"
-        : `lỗi giữa chừng${job.error ? `: ${outsideError(job.error)}` : ""}; tạo tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
+        : refusedLines(job).length
+          ? `${refusedLines(job).map(refusedLineRefusal).join(" ")} (đổi lời bằng draft_line_words hoặc change_words)`
+          : `lỗi giữa chừng${job.error ? `: ${outsideError(job.error)}` : ""}; tạo tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
     case "done":
       return "xong";
   }
@@ -819,7 +837,7 @@ async function fixToMake(
   const job = await video.jobFor(sessionId, script.id);
   if (!job) throw new Error(`#${number} chưa có video nên chưa có gì để sửa.`);
   if (job.packedAt) throw new Error(`${PACKED_NO_FIX}.`);
-  if (!canFix(job)) {
+  if (!canFix(job) && !refusedLinesRewordable(job)) {
     throw new Error(
       `Video #${number} chưa sửa được lúc này: ${videoStateLine(job, script, { status: "started", reasons: [] }, await seriesPlaceOf(sessionId))}.`,
     );
@@ -850,7 +868,7 @@ const remadeParts = (
 ) => (wordsTitle(fixes) && price.scenes.length ? scenesText(price.scenes) : fixParts(price));
 
 const FIX_CHANGES_TEXT =
-  "redo_shot (quay lại một cảnh; cảnh speaker thì tạo lại đoạn lời nói của nó; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại), change_words (đổi chữ của một hay nhiều câu thoại của video đã xong, cùng người nói, cùng vị trí: chỉ đoạn lời có chữ đổi được tạo lại, kịch bản và dàn dựng theo lời mới, cùng kịch bản, không có bản mới).";
+  "redo_shot (quay lại một cảnh; cảnh speaker thì tạo lại đoạn lời nói của nó; cảnh wide/detail thì vẽ lại khung hình của nó), redo_still (vẽ lại khung hình toàn cảnh hoặc của một nhân vật, kéo theo mọi cảnh dùng nó), replace_line (đổi thứ người xem thấy trong một câu thoại), change_words (đổi chữ của một hay nhiều câu thoại của video đã xong, cùng người nói, cùng vị trí: chỉ đoạn lời có chữ đổi được tạo lại, kịch bản và dàn dựng theo lời mới, cùng kịch bản, không có bản mới; cũng là cách duy nhất để video lỗi có câu bị từ chối tạo tiếp: lời mới giữ ý, giọng điệu và gần bằng số âm tiết, không chê bai ngoại hình hay xúc phạm ai, rồi video tạo tiếp phần còn lại).";
 
 export const TOOLS = [
   define({
@@ -1522,7 +1540,8 @@ export const TOOLS = [
       const job = await video.jobFor(host.sessionId, script.id);
       if (!job) return `#${number} chưa có video nên chưa có gì để sửa.`;
       if (job.packedAt) return `${PACKED_NO_FIX}.`;
-      if (!canFix(job)) return `Video #${number} ${STATUS[job.status]}.`;
+      if (!canFix(job) && !refusedLinesRewordable(job))
+        return `Video #${number} ${STATUS[job.status]}.`;
       const fixes = toChanges(changes, job, (await getWorkspace()).assets, script);
       const title = wordsTitle(fixes);
       if (title) host.label(`${title}, video #${number}`);
@@ -1569,10 +1588,10 @@ export const TOOLS = [
       const job = await video.jobFor(host.sessionId, script.id);
       if (!job) return `#${number} chưa có video.`;
       if (job.packedAt) return `${PACKED_NO_FIX}.`;
-      if (!wordsChangeable(job)) {
-        return `Chỉ đổi lời được trên video đã xong; video #${number} ${STATUS[job.status]}.`;
-      }
       if (!job.lines[line - 1]) return `Video #${number} có ${job.lines.length} câu.`;
+      if (!lineWordsDraftable(job, line - 1)) {
+        return `Chỉ đổi lời được trên video đã xong hoặc ở câu bị từ chối; video #${number} ${STATUS[job.status]}.`;
+      }
       const saved = await video.draftWords(host.sessionId, script.id, line - 1, text);
       const drafts = waitingDrafts(saved);
       if (!drafts.length) return `#${number} không còn lời nào chờ làm lại.`;

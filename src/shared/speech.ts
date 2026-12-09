@@ -1,6 +1,7 @@
 import { splitTrailingCue } from "./cues";
 import { type Mishap, SPEECH_CUT_OFF, withMishaps } from "./mishaps";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
+import type { RefusedWords } from "./refused-words";
 import type { CancelAsked } from "./request-deadline";
 import { type Alignment, estimatePartSec, type LineChars } from "./shot-plan";
 import type { JobShot } from "./video-job";
@@ -55,6 +56,7 @@ export interface JobSegment extends SpeechSegment {
   speech?: SpeechBounds;
   rate?: number;
   swap?: VoiceSwap;
+  refused?: RefusedWords;
   mishaps?: Mishap[];
   error?: string;
 }

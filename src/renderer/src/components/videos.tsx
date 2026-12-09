@@ -34,6 +34,7 @@ import {
   redoKind,
   redoTargets,
 } from "@shared/redo-targets";
+import { lineBlocked, refusedLines, refusedLineText } from "@shared/refused-words";
 import { sceneNotes } from "@shared/scene-notes";
 import { READ_LABEL } from "@shared/speech-reading";
 import { OUTDATED_TEXT, readyToMake } from "@shared/staging-status";
@@ -63,6 +64,7 @@ import {
   jobPhase,
   madeByProvider,
   modelsOf,
+  onlyRefusedLinesLeft,
   remainingSec,
   type StepAverages,
   segmentAnchor,
@@ -93,7 +95,7 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { addRefs, editAsNewVersion, requestChatFocus, useBoard } from "@/lib/board";
-import { sceneRequestTaken, useSceneRequest } from "@/lib/scene-request";
+import { requestScene, sceneRequestTaken, useSceneRequest } from "@/lib/scene-request";
 import { type ScriptStaging, STAGE_LABEL, stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -793,6 +795,8 @@ function VideoCard({
         {STAGE_LABEL[staging.status]}
       </Button>
     ) : null;
+  } else if (onlyRefusedLinesLeft(job)) {
+    cost = shownCost;
   } else {
     cost = shownCost;
     action = (
@@ -951,6 +955,7 @@ function VideoCard({
           </span>
         )}
       </div>
+      {job && <RefusedLines job={job} />}
       {job?.planningSteps && (job.planning || jobPhase(job) === "plan") && (
         <PlanningSteps steps={job.planningSteps} className="mt-2 ml-7.5" />
       )}
@@ -964,6 +969,46 @@ function VideoCard({
         <JobBody job={job} number={number} run={run} playhead={playhead} />
       )}
     </li>
+  );
+}
+
+function RefusedLines({ job }: { job: VideoJob }) {
+  const { error, run } = useAction();
+  const [asking, setAsking] = useState<number | null>(null);
+  const refused = refusedLines(job);
+  if (!refused.length) return null;
+  const suggest = (line: number) =>
+    run(async () => {
+      setAsking(line);
+      try {
+        const { text } = await api.invoke("video:suggest-words", {
+          sessionId: job.sessionId,
+          scriptId: job.scriptId,
+          line,
+        });
+        requestScene({ scriptId: job.scriptId, line, ...(text ? { words: text } : {}) });
+      } finally {
+        setAsking(null);
+      }
+    });
+  return (
+    <div className="mt-1 flex flex-col gap-1 pl-7.5 text-xs">
+      {refused.map((r) => (
+        <div key={r.line} className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="min-w-0 text-destructive-foreground">{refusedLineText(r)}</span>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={asking !== null}
+            onClick={() => suggest(r.line)}
+          >
+            {asking === r.line ? <LoaderCircle className="animate-spin" /> : <WandSparkles />}
+            Gợi ý lời khác
+          </Button>
+        </div>
+      ))}
+      {error && <span className="text-destructive-foreground">{error}</span>}
+    </div>
   );
 }
 
@@ -1070,6 +1115,7 @@ function JobBody({
   const phase = jobPhase(job);
   const [picked, setPicked] = useState<number | null>(null);
   const [preview, setPreview] = useState<WordsPreview | null>(null);
+  const [offered, setOffered] = useState<{ words: string; at: number } | null>(null);
   const sceneRequest = useSceneRequest(job.scriptId);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1077,6 +1123,8 @@ function JobBody({
     sceneRequestTaken(sceneRequest);
     const scene = sceneToOpen(job, sceneRequest.line);
     if (scene === undefined) return;
+    const { words } = sceneRequest;
+    setOffered((o) => (words ? { words, at: (o?.at ?? 0) + 1 } : null));
     setPicked(scene);
     requestAnimationFrame(() => body.current?.scrollIntoView({ block: "center" }));
   }, [sceneRequest, job]);
@@ -1133,9 +1181,10 @@ function JobBody({
 
   const bar = selected && (
     <RedoBar
-      key={selected.index}
+      key={`${selected.index}:${offered?.at ?? 0}`}
       job={job}
       shot={selected}
+      offered={offered?.words}
       number={number}
       run={run}
       onClose={() => setPicked(null)}
@@ -1277,6 +1326,7 @@ function RedoBar({
   run,
   onClose,
   onPreview,
+  offered,
 }: {
   job: VideoJob;
   shot: JobShot;
@@ -1284,20 +1334,23 @@ function RedoBar({
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   onClose: () => void;
   onPreview: (preview: WordsPreview | null) => void;
+  offered?: string;
 }) {
   const [note, setNote] = useState("");
-  const retry = failedAt(job, shot);
+  const failedSegment = failedSegmentAt(job, shot.index);
+  const blocked = Boolean(failedSegment && lineBlocked(failedSegment));
+  const retry = failedAt(job, shot) && !blocked;
   const reading = retry && retriesAReading(job, shot);
-  const targets = retry ? (["clip"] as RedoTarget[]) : redoTargets(job, shot);
+  const targets = retry || blocked ? (["clip"] as RedoTarget[]) : redoTargets(job, shot);
   const [target, setTarget] = useState<RedoTarget>(targets[0] ?? "clip");
-  const kind = retry && failedSegmentAt(job, shot.index) ? "speech" : redoKind(shot, target);
-  const asksWish = retry ? !reading : asksForWishAndModel(target);
-  const choosesModel = retry ? retriedByAModel(job, shot) : asksForWishAndModel(target);
+  const kind = (retry || blocked) && failedSegment ? "speech" : redoKind(shot, target);
+  const asksWish = retry ? !reading : !blocked && asksForWishAndModel(target);
+  const choosesModel = retry ? retriedByAModel(job, shot) : !blocked && asksForWishAndModel(target);
   const [model, setModel] = useState<string>(() => madeWith(job, shot, kind));
   const line = shot.lineIndex;
-  const asksWords = !retry && wordsChangeable(job) && lineSpeaks(job, line);
+  const asksWords = blocked || (!retry && wordsChangeable(job) && lineSpeaks(job, line));
   const current = job.lines[line]?.text ?? "";
-  const [words, setWords] = useState(() => draftOf(job, line)?.text ?? current);
+  const [words, setWords] = useState(() => offered ?? draftOf(job, line)?.text ?? current);
   const wordsChanged = asksWords && cleanWords(words) !== cleanWords(current);
   useDraftSaving(job, line, words, asksWords);
   const wordsField = useRef<HTMLTextAreaElement>(null);
@@ -1306,6 +1359,7 @@ function RedoBar({
   const ids = { sessionId: job.sessionId, scriptId: job.scriptId };
   const typed = asksWish ? note.trim() : "";
   const changesWith = (id?: string): FixChange[] => {
+    if (blocked) return wordChanges(job, line, words);
     if (!wordsChanged) return [redoChange(job, shot, target, typed, id)];
     if (target === "picture") {
       return [...wordChanges(job, line, words), redoChange(job, shot, target, typed, id)];
@@ -1393,9 +1447,9 @@ function RedoBar({
           aria-label={`Cảnh ${shot.index + 1}: muốn đổi gì`}
         />
       )}
-      {(!retry || choosesModel) && (
+      {((!retry && !blocked) || choosesModel) && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {!retry && (
+          {!retry && !blocked && (
             <div className="flex items-center gap-1.5 pl-1">
               <span className="text-xs whitespace-nowrap text-muted-foreground">Làm lại</span>
               <Tabs
@@ -1445,11 +1499,13 @@ function RedoBar({
         </span>
         {problem ? (
           <span className="text-xs text-destructive-foreground">{problem}</span>
+        ) : blocked && !wordsChanged ? (
+          <span className="text-xs text-muted-foreground">Đổi lời để tạo tiếp</span>
         ) : (
           (retry || price !== null) && (
             <HoldButton size="xs" tone="outline" onHold={send}>
               <RotateCw />
-              {retry ? "Giữ để thử lại" : "Giữ để làm lại"}
+              {retry ? "Giữ để thử lại" : blocked ? "Giữ để tạo tiếp" : "Giữ để làm lại"}
               {price !== null && <ButtonPrice>~{formatCost(price)}</ButtonPrice>}
             </HoldButton>
           )
@@ -1557,7 +1613,9 @@ function ShotTile({
   const url = (file: string) => mediaUrl.video(job.sessionId, job.scriptId, file);
   const image = frame?.file ? url(frame.file) : null;
   const drawing = !frame?.file && job.status === "running" && jobPhase(job) === "frames";
-  const speechFailed = Boolean(failedSegmentAt(job, shot.index));
+  const failedSpeech = failedSegmentAt(job, shot.index);
+  const speechFailed = Boolean(failedSpeech);
+  const wordsRefused = Boolean(failedSpeech && lineBlocked(failedSpeech));
   const speaking = (job.segments ?? []).some(
     (s) =>
       s.state === "rendering" && s.swap?.state !== "stopped" && segmentAnchor(s) === shot.index,
@@ -1764,8 +1822,8 @@ function ShotTile({
         {(shot.state === "failed" || speechFailed) && onPick && (
           <span className="absolute inset-0 grid place-items-center bg-black/30">
             <Button variant="outline" size="xs" aria-pressed={Boolean(selected)} onClick={onPick}>
-              <RotateCw />
-              Thử lại
+              {wordsRefused ? <Pencil /> : <RotateCw />}
+              {wordsRefused ? "Đổi lời" : "Thử lại"}
             </Button>
           </span>
         )}

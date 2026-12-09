@@ -13,6 +13,7 @@ import { plannedShotSec } from "./live-plan";
 import { TOO_LONG_TO_SAY } from "./mishaps";
 import { segmentEstimateUsd, segmentModelOf } from "./model-requests";
 import { currentModelId, type ModelKind } from "./models";
+import { lineBlocked, lineRefused, refusedLineRefusal, refusedLines } from "./refused-words";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
 import {
   type DialogueSource,
@@ -36,6 +37,7 @@ import {
   type JobShot,
   jobPace,
   madeByProvider,
+  resumeJob,
   retryShot,
   segmentAnchor,
   type VideoJob,
@@ -142,11 +144,12 @@ export class FixError extends Error {}
 export function applyFix(job: VideoJob, changes: FixChange[], now: string): VideoJob {
   if (job.dubbed) throw new FixError(MADE_THE_OLD_WAY);
   if (job.packedAt) throw new FixError(PACKED_NO_FIX);
-  if (!canFix(job)) throw new FixError("Video này đang được tạo, chưa sửa được");
+  const rewording = rewordsRefusedLines(job, changes);
+  if (!canFix(job) && !rewording) throw new FixError(notFixableNow(job));
   if (!changes.length) throw new FixError("Không có gì để sửa");
   if (changes.some((c) => !FIX_OPS.includes(c.op))) throw new FixError(SPEECH_FIXED);
   if (changes.some((c) => speechFixRefused(job, c))) throw new FixError(SPEECH_FIXED);
-  if (changes.some((c) => c.op === "change_words") && !wordsChangeable(job)) {
+  if (changes.some((c) => c.op === "change_words") && !wordsChangeable(job) && !rewording) {
     throw new FixError(WORDS_ONLY_ON_A_FINISHED_VIDEO);
   }
   const lines = changes.flatMap((c) => (c.op === "change_words" ? [c.line] : []));
@@ -159,8 +162,10 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
       : {}),
   };
   for (const change of changes) next = applyChange(next, change);
-  next = withSpeechRemade(job, withSpeech(next));
-  return {
+  next = rewording
+    ? withRefusedLinesReworded(job, withSpeech(next))
+    : withSpeechRemade(job, withSpeech(next));
+  const fixed: VideoJob = {
     ...withoutStaleDrafts(next),
     status: "waiting",
     queuedAt: now,
@@ -168,6 +173,43 @@ export function applyFix(job: VideoJob, changes: FixChange[], now: string): Vide
     error: undefined,
     phaseStartedAt: undefined,
     assembleProgress: undefined,
+  };
+  return rewording ? resumeJob({ ...fixed, status: "failed", queuedAt: job.queuedAt }, now) : fixed;
+}
+
+const NOT_FIXABLE_NOW = "Video này đang được tạo, chưa sửa được";
+
+function notFixableNow(job: VideoJob): string {
+  const refused = refusedLines(job)[0];
+  return refused && !makingNow(job) ? refusedLineRefusal(refused) : NOT_FIXABLE_NOW;
+}
+
+const makingNow = (job: VideoJob) => job.status === "running" || job.status === "waiting";
+
+export const refusedLinesRewordable = (job: VideoJob) =>
+  !job.dubbed &&
+  !job.packedAt &&
+  (job.status === "failed" || job.status === "stopped") &&
+  refusedLines(job).length > 0;
+
+export function rewordsRefusedLines(job: VideoJob, changes: readonly FixChange[]): boolean {
+  if (canFix(job) || !refusedLinesRewordable(job) || !changes.length) return false;
+  return changes.every((c) => c.op === "change_words" && lineRefused(job, c.line));
+}
+
+export const lineWordsDraftable = (job: VideoJob, line: number) =>
+  wordsChangeable(job) || (!job.dubbed && !job.packedAt && lineRefused(job, line));
+
+function withRefusedLinesReworded(before: VideoJob, job: VideoJob): VideoJob {
+  if (before.dialogue) return withSpeechRemade(before, job);
+  if (!job.spokenBefore) return job;
+  const kept = new Set((job.segments ?? []).filter(segmentDone).map((s) => s.id));
+  return {
+    ...job,
+    spokenBefore: {
+      ...job.spokenBefore,
+      pieces: job.spokenBefore.pieces.filter((p) => kept.has(p.segment)),
+    },
   };
 }
 
@@ -375,6 +417,7 @@ function redoStill(job: VideoJob, frameId: string, note?: string, model?: string
 const LINE_EMPTY = "Câu thoại đang trống";
 const WORDS_SAME = "Lời thoại không đổi";
 const NO_SPEECH_IN_LINE = "Câu này không có lời nói để làm lại";
+const REFUSED_PART_UNCHANGED = (line: number) => `Phần bị từ chối của câu ${line + 1} chưa đổi lời`;
 const WORDS_DO_NOT_SPLIT =
   "Lời mới không chia được cho các cảnh của câu này. Giữ dấu câu ở chỗ chuyển cảnh.";
 
@@ -413,9 +456,12 @@ function changeWords(
   if (!current) throw new FixError(`Không có câu thoại ${line + 1}`);
   const words = cleanWords(text);
   if (!words) throw new FixError(LINE_EMPTY);
-  if (words === cleanWords(current.text)) throw new FixError(WORDS_SAME);
   const segments = (job.segments ?? []).filter((g) => g.line === line);
-  if (!segments.some(segmentDone)) throw new FixError(NO_SPEECH_IN_LINE);
+  const refused = segments.some(lineBlocked);
+  if (words === cleanWords(current.text)) {
+    throw new FixError(refused ? refusedLineRefusal({ line, words }) : WORDS_SAME);
+  }
+  if (!segments.some(segmentDone) && !refused) throw new FixError(NO_SPEECH_IN_LINE);
   const own = job.shots.filter((s) => s.lineIndex === line);
   const parts = splitLineWords(
     own.map((s) => s.text),
@@ -453,6 +499,9 @@ function changeWords(
   };
   for (const g of remade.values()) {
     if (!segmentModelOf(next, g)) throw new FixError(TOO_LONG_TO_SAY);
+  }
+  if ((next.segments ?? []).some((g) => g.line === line && lineBlocked(g))) {
+    throw new FixError(REFUSED_PART_UNCHANGED(line));
   }
   return next;
 }
@@ -642,7 +691,8 @@ function liveAfterFix(
 
 export function fixPriceUsd(job: VideoJob, changes: FixChange[], now: string): number {
   const after = costToFinishUsd(applyFix(job, changes, now)) ?? 0;
-  return Math.max(0, after - (costToFinishUsd(job) ?? 0));
+  const before = rewordsRefusedLines(job, changes) ? 0 : (costToFinishUsd(job) ?? 0);
+  return Math.max(0, after - before);
 }
 
 export function fixScope(job: VideoJob, changes: FixChange[], now: string) {

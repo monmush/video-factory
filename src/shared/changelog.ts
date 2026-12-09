@@ -6,6 +6,7 @@ export interface Release {
 
 export const nextBuildChanges: string[] = [
   "Video làm xong giờ giữ sát độ dài đã hẹn, các câu nói chậm được đọc nhanh hơn một chút.",
+  "Khi một câu thoại bị từ chối, video báo đúng câu đó, không gửi lại lời cũ và gợi ý lời khác để tạo tiếp.",
 ];
 
 const RELEASES: Release[] = [

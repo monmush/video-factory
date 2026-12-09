@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 export interface SceneRequest {
   scriptId: string;
   line: number;
+  words?: string;
 }
 
 let pending: SceneRequest | null = null;

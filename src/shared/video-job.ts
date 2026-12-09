@@ -38,6 +38,13 @@ import {
 } from "./models";
 import { isNetworkError, MAX_BUSY_ANSWERS, providerBusy, retryDelayMs } from "./net-error";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
+import {
+  lineBlocked,
+  modelUnblocks,
+  type RefusedStep,
+  refusalOf,
+  refusedLineRefusal,
+} from "./refused-words";
 import type { CancelAsked } from "./request-deadline";
 import type { RestageBasis } from "./restage";
 import type { Reworded, RewordedFrom } from "./reworded";
@@ -76,6 +83,7 @@ import {
   segmentKept,
   segmentLocalWorkFailed,
   segmentOpen,
+  segmentRemade,
   segmentRetried,
   segmentTriedAfresh,
   segmentWithdrawn,
@@ -961,7 +969,9 @@ export function resumeJob(job: VideoJob, now: string): VideoJob {
       ? {
           segments: job.segments.map((s) =>
             s.state === "failed"
-              ? segmentOrSwapRetried(s)
+              ? lineBlocked(s)
+                ? s
+                : segmentOrSwapRetried(s)
               : s.state === "stopped"
                 ? { ...s, state: "queued" as const, retried: false, error: undefined }
                 : swapResumed(s),
@@ -1013,6 +1023,10 @@ export function retryShot(
   const shot = job.shots[index];
   const segment = failedSegmentAt(job, index);
   if (shot?.state !== "failed" && !segment) return job;
+  const blocked = Boolean(segment && lineBlocked(segment));
+  if (segment && blocked && !modelUnblocks(segment, model)) {
+    throw new Error(refusedLineRefusal(refusedLineOf(job, segment)));
+  }
   const again = {
     state: "queued" as const,
     retried: false,
@@ -1046,11 +1060,13 @@ export function retryShot(
       ? {
           segments: job.segments?.map((s) =>
             s.id === segment.id
-              ? swapFailed(s)
-                ? swapRetried(s)
-                : asksForANewResult(s, note, model)
-                  ? withPick(segmentTriedAfresh(s), model)
-                  : segmentRetried(s)
+              ? blocked
+                ? segmentRemade(s, model)
+                : swapFailed(s)
+                  ? swapRetried(s)
+                  : asksForANewResult(s, note, model)
+                    ? withPick(segmentTriedAfresh(s), model)
+                    : segmentRetried(s)
               : s,
           ),
         }
@@ -1502,8 +1518,71 @@ export function stepReportedFailure(
   kind: MishapKind = mishapOfMessage(message),
   at = new Date().toISOString(),
 ): VideoJob {
+  if (kind === "refused" && lineStep(step)) return lineRefused(job, step, message, at);
   const failed = attemptOfStepFailed(job, step, message, kind, at);
   return gaveUpOnLastTry(job, failed, step, message);
+}
+
+type LineStep = { segment: string } | { swap: string };
+
+const lineStep = (step: JobStep): step is LineStep => "segment" in step || "swap" in step;
+
+const lineStepId = (step: LineStep) => ("swap" in step ? step.swap : step.segment);
+
+export const refusedLineOf = (job: Pick<VideoJob, "lines">, segment: Pick<JobSegment, "line">) => ({
+  line: segment.line,
+  words: job.lines[segment.line]?.text ?? "",
+});
+
+function withLineStep(
+  job: VideoJob,
+  step: LineStep,
+  change: (s: JobSegment, refusedStep: RefusedStep) => JobSegment,
+): VideoJob {
+  if ("swap" in step) return withSwapOf(job, step.swap, (s) => change(s, "swap"));
+  return {
+    ...job,
+    segments: job.segments?.map((s) => (s.id === step.segment ? change(s, "segment") : s)),
+  };
+}
+
+const gaveUpAt = (s: JobSegment, refusedStep: RefusedStep, message: string) =>
+  refusedStep === "swap" && swapping(s) ? swapGaveUp(s, message) : segmentGaveUp(s, message);
+
+const refusedModelOf = (s: JobSegment, refusedStep: RefusedStep) =>
+  refusedStep === "swap" ? SWAP_MODEL.id : (s.model ?? "");
+
+function lineRefused(job: VideoJob, step: LineStep, message: string, at: string): VideoJob {
+  return withLineStep(job, step, (s, refusedStep) => {
+    const model = refusedModelOf(s, refusedStep);
+    const refused = {
+      ...gaveUpAt(s, refusedStep, message),
+      refused: refusalOf(refusedStep, model, s.text),
+    };
+    return withMishaps(refused, ["refused"], at, model || undefined);
+  });
+}
+
+export function refusedWordsHeldBack(job: VideoJob, step: LineStep): VideoJob {
+  const segment = job.segments?.find((s) => s.id === lineStepId(step));
+  if (!segment) return job;
+  const message = refusedLineRefusal(refusedLineOf(job, segment));
+  return withLineStep(job, step, (s, refusedStep) => gaveUpAt(s, refusedStep, message));
+}
+
+export const withTriedModel = (job: VideoJob, id: string, model: string): VideoJob => ({
+  ...job,
+  segments: job.segments?.map((s) => (s.id === id ? { ...s, model } : s)),
+});
+
+export function onlyRefusedLinesLeft(job: VideoJob): boolean {
+  const segments = job.segments ?? [];
+  if (!segments.some(lineBlocked)) return false;
+  return (
+    segments.every((s) => s.state === "done" || lineBlocked(s)) &&
+    !job.frames.some((f) => !f.file && f.error) &&
+    !(job.voices ?? []).some(voiceFailed)
+  );
 }
 
 function attemptOfStepFailed(
