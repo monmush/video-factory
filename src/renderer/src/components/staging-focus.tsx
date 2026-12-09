@@ -21,7 +21,6 @@ import {
   treatmentOf,
   treatmentRoute,
 } from "@shared/staging-facts";
-import { OUTDATED_TEXT } from "@shared/staging-status";
 import { wordsChangeable } from "@shared/video-fix";
 import { type JobFrame, type JobShot, jobPace, type VideoJob } from "@shared/video-job";
 import { useNavigate } from "@tanstack/react-router";
@@ -194,7 +193,6 @@ export function StagingFocus({
   const onScreen = inventory.filter((u) => u.number !== null).length;
   const whole = (planned?.direction ?? []).filter((d) => !d.words);
   const summary = script.staging?.trim() ?? "";
-  const pending = staging.status === "outdated" && staging.reasons.length > 0;
   const [selection, setSelection] = useState<Selection>(() =>
     single(Math.max(0, Math.min((scene ?? 1) - 1, (planned?.shots.length ?? 1) - 1)), planned),
   );
@@ -213,9 +211,9 @@ export function StagingFocus({
         <Button variant="ghost-muted" size="icon-sm" aria-label="Về danh sách" onClick={onBack}>
           <ArrowLeft />
         </Button>
-        <h2 className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <h2 className="flex min-w-48 flex-1 items-baseline gap-1.5">
           <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
-          <span className="truncate text-base font-semibold">{script.title}</span>
+          <span className="line-clamp-2 text-base leading-snug font-semibold">{script.title}</span>
           {script.version && (
             <span className="shrink-0 text-xs text-muted-foreground">bản {script.version}</span>
           )}
@@ -272,11 +270,6 @@ export function StagingFocus({
               Ý của bạn ({whole.length})
             </Button>
           )}
-          {pending && (
-            <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-              {staging.reasons.map((r) => OUTDATED_TEXT[r]).join(", ")}
-            </span>
-          )}
         </div>
       )}
       {planned && summaryOpen && summary && <Summary text={summary} />}
@@ -327,12 +320,11 @@ export function StagingFocus({
 function Summary({ text }: { text: string }) {
   const named = useNamedNote(text);
   return (
-    <p
-      className="max-w-3xl border-b px-6 py-3 text-sm leading-relaxed whitespace-pre-line"
-      data-selectable
-    >
-      {named}
-    </p>
+    <div className="border-b px-6 py-3">
+      <p className="max-w-3xl text-sm leading-relaxed whitespace-pre-line" data-selectable>
+        {named}
+      </p>
+    </div>
   );
 }
 
@@ -645,9 +637,11 @@ function SceneFilter({
             value={filter ?? "all"}
             onValueChange={(value) => onFilter(value === "all" ? null : (value as Route))}
           >
-            <MenuRadioItem value="all">Tất cả</MenuRadioItem>
+            <MenuRadioItem value="all" closeOnClick>
+              Tất cả
+            </MenuRadioItem>
             {routes.map((r) => (
-              <MenuRadioItem key={r} value={r}>
+              <MenuRadioItem key={r} value={r} closeOnClick>
                 {ROUTE_LABEL[r]} ({counts.get(r)})
               </MenuRadioItem>
             ))}

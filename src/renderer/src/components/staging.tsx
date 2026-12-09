@@ -298,8 +298,8 @@ function StagingCard({
             {card.price}
             {card.overBudget}
           </div>
-          <div className="mt-2 flex items-end gap-3">
-            <ul className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs tabular-nums">
+          <div className="mt-2 flex flex-wrap items-end justify-end gap-x-3 gap-y-1">
+            <ul className="flex min-w-0 grow basis-56 flex-col gap-0.5 text-xs tabular-nums">
               {facts && factLines(facts, card.seconds).map((line) => <li key={line}>{line}</li>)}
               {script.notShortened && (
                 <li className="text-destructive-foreground">Chưa rút gọn được</li>
@@ -342,8 +342,9 @@ function StagingCard({
 }
 
 const ROW_GRID =
-  "grid grid-cols-[auto_minmax(0,1fr)_auto_auto] @3xl:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto_auto_auto_auto]";
+  "grid grid-cols-[auto_minmax(8rem,1fr)_auto_auto] @3xl:grid-cols-[auto_minmax(8rem,1fr)_repeat(6,auto)_auto] @5xl:grid-cols-[auto_minmax(8rem,1fr)_repeat(7,auto)_auto]";
 const WIDE_CELL = "hidden @3xl:block text-right";
+const WIDEST_CELL = "hidden @5xl:block text-right";
 
 function StagingRows({
   scripts,
@@ -351,13 +352,13 @@ function StagingRows({
   ...shared
 }: Shared & { scripts: Script[]; number: (script: Script) => number }) {
   return (
-    <div className={cn(ROW_GRID, "gap-x-5 text-sm")}>
+    <div className={cn(ROW_GRID, "gap-x-4 text-sm")}>
       <div className="col-span-full grid grid-cols-subgrid border-b px-3 pb-1.5 text-xs text-muted-foreground">
         <span />
         <span />
         <span>Giá</span>
         <span className={WIDE_CELL}>Cảnh</span>
-        <span className={WIDE_CELL}>Độ dài</span>
+        <span className={WIDEST_CELL}>Độ dài</span>
         <span className={WIDE_CELL}>Khung hình</span>
         <span className={WIDE_CELL}>Ảnh mới</span>
         <span className={WIDE_CELL}>Giây nói</span>
@@ -400,13 +401,18 @@ function StagingRow({
           className="-mx-1 block max-w-full cursor-pointer truncate rounded-md px-1 py-1 text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:no-underline"
         >
           {script.title}
+          {script.version && (
+            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+              bản {script.version}
+            </span>
+          )}
         </button>
       </span>
       {ready ? (
         <>
           <span>{card.price}</span>
           <span className={WIDE_CELL}>{cell(facts?.scenes)}</span>
-          <span className={WIDE_CELL}>{formatSeconds(card.seconds)}</span>
+          <span className={WIDEST_CELL}>{formatSeconds(card.seconds)}</span>
           <span className={WIDE_CELL}>{cell(facts?.onScreen)}</span>
           <span className={WIDE_CELL}>{cell(facts?.newPictures)}</span>
           <span className={WIDE_CELL}>{cell(facts?.speakingSec)}</span>
@@ -420,10 +426,10 @@ function StagingRow({
               {job.planningSteps?.at(-1)}
             </span>
           )}
+          <span className="ml-auto flex items-center">{card.action}</span>
         </span>
       )}
       <span className="flex items-center justify-end gap-1.5">
-        {!ready && card.action}
         <CardMenu
           sessionId={sessionId}
           script={script}
