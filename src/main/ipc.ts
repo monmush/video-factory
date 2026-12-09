@@ -1,7 +1,6 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import { clampTarget } from "../shared/board";
-import { seriesModels } from "../shared/models";
 import { anotherTakeModels } from "../shared/copy-job";
 import { DATA_COPY_EXTENSION } from "../shared/data-copy";
 import {
@@ -15,6 +14,7 @@ import {
   type VoiceMakeAsk,
   type VoiceSampleAsk,
 } from "../shared/ipc";
+import { seriesModels } from "../shared/models";
 import { isPictureShape, pictureModelIdOf } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
 import { isStarterKind } from "../shared/starters";
@@ -721,7 +721,9 @@ export function registerIpc() {
   });
 }
 
-function budgetAsked(given: { usd?: unknown; seconds?: unknown } | undefined): BudgetAsked | undefined {
+function budgetAsked(
+  given: { usd?: unknown; seconds?: unknown } | undefined,
+): BudgetAsked | undefined {
   if (typeof given?.usd !== "number") return undefined;
   const seconds = clampTarget(given.seconds);
   return seconds === null ? { usd: given.usd } : { usd: given.usd, seconds };

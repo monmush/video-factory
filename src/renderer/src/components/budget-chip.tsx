@@ -35,9 +35,7 @@ const NO_BUDGET = "Không";
 
 export function BudgetChip({ series }: { series: Series }) {
   const [open, setOpen] = useState(false);
-  const [table, tableError] = usePrices(open, () =>
-    api.invoke("series:budget-prices", series.id),
-  );
+  const [table, tableError] = usePrices(open, () => api.invoke("series:budget-prices", series.id));
   const usd = series.budget?.usd;
   const save = async (asked: BudgetAsked | null) => {
     await api.invoke("series:set-budget", {
@@ -85,9 +83,7 @@ export function NewSeriesBudgetChip({
   targetSec: number;
 }) {
   const [open, setOpen] = useState(false);
-  const [table, tableError] = usePrices(open, () =>
-    api.invoke("series:new-budget-prices", models),
-  );
+  const [table, tableError] = usePrices(open, () => api.invoke("series:new-budget-prices", models));
   const save = async (asked: BudgetAsked | null) => {
     onChange(
       asked && table
@@ -269,7 +265,9 @@ function BudgetPanel({
           </ul>
         </>
       )}
-      {(error ?? tableError) && <p className="text-destructive-foreground">{error ?? tableError}</p>}
+      {(error ?? tableError) && (
+        <p className="text-destructive-foreground">{error ?? tableError}</p>
+      )}
       <div className="flex justify-end gap-2">
         {usd !== undefined && (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void save(null)}>

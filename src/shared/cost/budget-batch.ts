@@ -5,6 +5,7 @@ import { scriptSeconds } from "../pace";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
 import { fitsBudget, overBudget } from "./budget";
+import { committedUsd } from "./ceiling";
 import { spentUsd } from "./charges";
 import { costToFinishUsd, stagedToMake } from "./estimate";
 
@@ -17,18 +18,34 @@ export interface BatchLine {
   fitted: boolean;
 }
 
+export const notMakingNow = (job: Pick<VideoJob, "status">) =>
+  job.status !== "running" && job.status !== "waiting" && job.status !== "done";
+
+export const beforeItsCeiling = (job: VideoJob) =>
+  job.ceilingUsd === undefined && notMakingNow(job);
+
+export const priceWithSpentUsd = (job: VideoJob) => committedUsd(job) + (costToFinishUsd(job) ?? 0);
+
+export const mayKeepOverBudget = (job: VideoJob | null | undefined): job is VideoJob =>
+  stagedToMake(job) && beforeItsCeiling(job);
+
+export const fitsByStagingAgain = (job: VideoJob) => videoUntouched(job);
+
 export const waitsForBudgetChoice = (
   job: VideoJob | null | undefined,
   budgetUsd: number | undefined,
 ): job is VideoJob =>
   budgetUsd !== undefined &&
-  stagedToMake(job) &&
-  videoUntouched(job) &&
+  mayKeepOverBudget(job) &&
   !job.keptOverBudget &&
-  overBudget(costToFinishUsd(job) ?? 0, budgetUsd);
+  overBudget(priceWithSpentUsd(job), budgetUsd);
 
-export const overBudgetRefusal = (job: VideoJob, budgetUsd: number) =>
-  `Video vượt ngân sách: ${formatCost(costToFinishUsd(job) ?? 0)} trên ${formatCost(budgetUsd)}. Chọn Đưa về ngân sách hoặc Giữ nguyên.`;
+export function overBudgetRefusal(job: VideoJob, budgetUsd: number): string {
+  const over = `${formatCost(priceWithSpentUsd(job))} trên ${formatCost(budgetUsd)}`;
+  return fitsByStagingAgain(job)
+    ? `Video vượt ngân sách: ${over}. Chọn Đưa về ngân sách hoặc Giữ nguyên.`
+    : `Video bắt đầu trước khi có ngân sách và vượt: đã chi ${formatCost(committedUsd(job))}, tổng khoảng ${over}. Chọn Giữ nguyên để tạo tiếp.`;
+}
 
 export interface BatchBudget {
   budgetUsd: number;

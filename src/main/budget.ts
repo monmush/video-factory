@@ -15,13 +15,19 @@ import {
   type PerSecByModel,
   perSecByModel,
   priceAtUsd,
-  SHORTEST_BUDGET_SEC,
   type SeriesBudget,
+  SHORTEST_BUDGET_SEC,
   seriesPickedModels,
   shortestVideoUsd,
 } from "../shared/cost/budget";
-import { type BatchBudget, type BatchLine, batchLines } from "../shared/cost/budget-batch";
-import { committedUsd } from "../shared/cost/ceiling";
+import {
+  type BatchBudget,
+  type BatchLine,
+  batchLines,
+  waitsForBudgetChoice,
+} from "../shared/cost/budget-batch";
+import { withCeilingFromBudget } from "../shared/cost/budget-start";
+import { ceilingWait, committedUsd } from "../shared/cost/ceiling";
 import { spentUsd } from "../shared/cost/charges";
 import { costToFinishUsd } from "../shared/cost/estimate";
 import { formatCost } from "../shared/credits";
@@ -215,12 +221,31 @@ const longestFor = (usd: number, model: BudgetModelId, table: PerSecByModel) => 
 const startedJob = (job: VideoJob | undefined): job is VideoJob =>
   Boolean(job && job.status !== "idle");
 
-function lineText(number: number, line: BatchLine, job: VideoJob | undefined): string {
+function startedTags(job: VideoJob, budgetUsd: number | undefined): string[] {
+  const wait = job.status === "done" ? undefined : ceilingWait(job);
+  const next =
+    job.ceilingUsd === undefined ? withCeilingFromBudget(job, budgetUsd).ceilingUsd : undefined;
+  return [
+    job.ceilingUsd !== undefined ? `trần ${formatCost(job.ceilingUsd)}` : null,
+    wait
+      ? `đang chờ ở trần, cần thêm ${formatCost(wait.neededUsd)} để xong (continue_video hoặc stop_video)`
+      : null,
+    waitsForBudgetChoice(job, budgetUsd)
+      ? "bắt đầu trước khi có ngân sách và vượt, chưa tạo tiếp được cho tới khi người dùng giữ nguyên (keep_over_budget)"
+      : next !== undefined
+        ? `bắt đầu trước khi có ngân sách; tạo tiếp thì có trần ${formatCost(next)}`
+        : null,
+  ].filter((tag): tag is string => Boolean(tag));
+}
+
+function lineText(
+  number: number,
+  line: BatchLine,
+  job: VideoJob | undefined,
+  budgetUsd: number | undefined,
+): string {
   if (startedJob(job)) {
-    const tags = [
-      job.ceilingUsd !== undefined ? `trần ${formatCost(job.ceilingUsd)}` : null,
-      job.atCeiling ? `đang chờ ở trần, cần thêm ${formatCost(job.atCeiling.neededUsd)}` : null,
-    ].filter(Boolean);
+    const tags = startedTags(job, budgetUsd);
     const { spent, underway, toMake } = madeSoFar(job);
     return `#${number}: đã chi ${formatCost(spent)}, đang gửi ${formatCost(underway)}, còn tạo khoảng ${formatCost(toMake)}${tags.length ? ` (${tags.join("; ")})` : ""}`;
   }
@@ -265,7 +290,7 @@ export async function pricesText(sessionId: string, amountUsd?: number): Promise
     ? `Ngân sách mỗi video ${formatCost(budget.usd)}, trần khi tạo ${formatCost(ceilingOfBudget(budget.usd))}. Độ dài series ${targetSec} giây, Tự động đang dùng ${modelName("speech", seriesPickedModels(series)?.speech ?? budget.model)}.`
     : `Series chưa đặt ngân sách. Độ dài series ${targetSec} giây.`;
   const batch = lines.length
-    ? `${lines.map((l) => lineText(numberOf(l.scriptId), l, jobs.get(l.scriptId))).join("\n")}\nTổng ${lines.length} video, gồm đã chi, đang gửi và còn tạo: ${formatCost(total)}${
+    ? `${lines.map((l) => lineText(numberOf(l.scriptId), l, jobs.get(l.scriptId), budget?.usd)).join("\n")}\nTổng ${lines.length} video, gồm đã chi, đang gửi và còn tạo: ${formatCost(total)}${
         budget ? ` trên ${formatCost(lines.length * budget.usd)}` : ""
       }.`
     : "Chưa có kịch bản nào để tính giá.";

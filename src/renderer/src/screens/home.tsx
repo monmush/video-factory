@@ -1,3 +1,4 @@
+import { seriesPickedModels } from "@shared/cost/budget";
 import {
   availableFormat,
   byHandAfterPicking,
@@ -12,15 +13,14 @@ import {
   startersForChosenFormat,
 } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
-import { seriesPickedModels } from "@shared/cost/budget";
 import { resolvedModels, type SeriesModels } from "@shared/models";
 import { seriesTargetSec } from "@shared/series-guide";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AssetDialog } from "@/components/asset-dialog";
-import { type NewSeriesBudget, NewSeriesBudgetChip } from "@/components/budget-chip";
 import { SeriesAssetFields } from "@/components/asset-picker";
+import { type NewSeriesBudget, NewSeriesBudgetChip } from "@/components/budget-chip";
 import { Composer } from "@/components/composer";
 import { FormatCard, FreeFormatRow } from "@/components/format-card";
 import { SeriesOutputFields } from "@/components/video-model-menu";
@@ -198,9 +198,7 @@ export function HomePage() {
             <SeriesOutputFields
               models={models}
               onModels={setModels}
-              {...(budget
-                ? { followed: resolvedModels(seriesPickedModels({ budget })) }
-                : {})}
+              {...(budget ? { followed: resolvedModels(seriesPickedModels({ budget })) } : {})}
               budget={
                 <NewSeriesBudgetChip
                   value={budget}

@@ -138,7 +138,10 @@ function directionGuide(
 export const newSeriesTargetSec = (
   format: AvailableFormat | null,
   direction: NewSeriesDirection | undefined,
-) => (direction ? directionGuide(direction, format).targetSec : seriesTargetSec({ format: format?.kind }));
+) =>
+  direction
+    ? directionGuide(direction, format).targetSec
+    : seriesTargetSec({ format: format?.kind });
 
 export function createSeries(
   given: SeriesInput | ((ws: Readonly<Workspace>) => SeriesInput),

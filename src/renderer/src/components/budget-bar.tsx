@@ -167,11 +167,13 @@ export function OverBudgetChoices({
   scriptId,
   usd,
   fitted,
+  stagesAgain = true,
 }: {
   sessionId: string;
   scriptId: string;
   usd: number;
   fitted: boolean;
+  stagesAgain?: boolean;
 }) {
   const { error, run, busy, bringIntoBudget } = useFit(sessionId);
   return (
@@ -179,15 +181,17 @@ export function OverBudgetChoices({
       <span className="text-destructive-foreground tabular-nums">
         {fitted ? `Vẫn vượt, ${formatCost(usd)}` : formatCost(usd)}
       </span>
-      <Button
-        variant="outline"
-        size="xs"
-        disabled={busy}
-        onClick={() => bringIntoBudget([scriptId])}
-      >
-        {busy && <LoaderCircle className="animate-spin" />}
-        Đưa về ngân sách
-      </Button>
+      {stagesAgain && (
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={busy}
+          onClick={() => bringIntoBudget([scriptId])}
+        >
+          {busy && <LoaderCircle className="animate-spin" />}
+          Đưa về ngân sách
+        </Button>
+      )}
       <Button
         variant="outline"
         size="xs"
