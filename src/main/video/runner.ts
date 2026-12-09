@@ -2252,6 +2252,7 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
     if (live) await writeJsonAtomic(join(jobDir(job), "live-plan.json"), live);
     measuredSince("plan", startedAt);
     const available = await availabilityIn(job.seriesId);
+    const firstOfSeries = !(await readLook(job.seriesId));
     await update(key, (j) => {
       if (j.plan || j.createdAt !== job.createdAt) return j;
       const { planningSteps: _, restageFrom: __, rewordedFrom: from, ...rest } = j;
@@ -2261,7 +2262,7 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
         withSpeech({
           ...planned,
           stagedDirection: job.direction ?? [],
-          ...(live && !j.reviewed ? { pause: true } : {}),
+          ...(live ? { pause: firstOfSeries && !j.reviewed } : {}),
           phaseStartedAt: nowIso(),
         }),
       );
