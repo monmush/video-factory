@@ -717,8 +717,8 @@ async function loadAll(): Promise<void> {
   await loadAverages();
   const loadedJobs = await withStoreAsItIs(await readJobs(await getWorkspace()));
   for (const { job } of loadedJobs) jobs.set(jobKey(job), job);
-  for (const { job, folder } of loadedJobs.filter(({ changed }) => changed)) {
-    writeJsonAtomic(join(folder, JOB_FILE), job).catch((error) =>
+  for (const { job } of loadedJobs.filter(({ changed }) => changed)) {
+    save(jobKey(job), job).catch((error) =>
       console.error(`[video] ${jobKey(job)}: could not save after loading`, error),
     );
   }
