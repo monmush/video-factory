@@ -71,6 +71,7 @@ Picture models (`src/shared/image-models.ts`): GPT Image 2.6 (Tự động), Nan
 - **Network trouble is not a failure** (`src/shared/net-error.ts`): a lost connection, DNS, timeouts and HTTP 408, 429 and 5xx leave the step as it was, with saved request ids kept and polled. The job stays running and marked offline, retries after 5, 10, 20 and 40 seconds and then every minute, and the card says "Mất kết nối, sẽ thử lại" with "Thử lại" to try now. `HYAN_FIXTURE_OFFLINE=<seconds>` simulates an outage.
 - **Subtitles go on last** and clips are kept without them, so restyling later is free.
 - Scripts committed before jobs existed show as not started; nothing starts by itself on upgrade.
+- **A video keeps its place (9 December 2026).** The place is fixed on the video when Dàn dựng starts (`placeId` on the job, `src/shared/series-place.ts`), and every still, retry, redo and fix of that video is drawn in it. A started video never changes its place when the series changes. A staged video that has not started goes out of date with "Bối cảnh đã đổi" when the series' place is no longer its place, and is staged again (free) before it can be made. Old videos are given the series' place as it is on their first load in this build. "Nhân bản" and "Tạo bản khác" take the series' place at their own staging and do not carry a shot list staged in another place. Limit: only which place is kept; the photos and description of that Thư viện item are still read when each still is drawn.
 
 ## Several videos at once (2 December 2026; built, seen in fixture mode only)
 
