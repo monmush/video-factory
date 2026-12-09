@@ -1,4 +1,4 @@
-export type LeftOutWhy = "staging-failed" | "over-maximum" | "refused" | "gone";
+export type LeftOutWhy = "staging-failed" | "unknown-price" | "over-maximum" | "refused" | "gone";
 
 export interface OrderStart {
   scriptId: string;
@@ -27,8 +27,10 @@ export interface VideoOrder {
 }
 
 export type OrderScript =
-  | { kind: "waiting" }
+  | { kind: "staging" }
+  | { kind: "unstaged" }
   | { kind: "staged"; usd: number }
+  | { kind: "unpriced" }
   | { kind: "failed" }
   | { kind: "started"; usd: number }
   | { kind: "gone" };
@@ -66,13 +68,15 @@ export function nextInOrder(
     if (state.kind === "started") {
       step.seen.push({ scriptId, usd: state.usd });
       running += state.usd;
-    } else if (state.kind === "failed") {
+    } else if (state.kind === "failed" || state.kind === "unstaged") {
       step.leftOut.push({ scriptId, why: "staging-failed" });
+    } else if (state.kind === "unpriced") {
+      step.leftOut.push({ scriptId, why: "unknown-price" });
     } else if (state.kind === "gone") {
       step.leftOut.push({ scriptId, why: "gone" });
     } else if (overMaximum) {
       step.leftOut.push({ scriptId, why: "over-maximum" });
-    } else if (state.kind === "waiting") {
+    } else if (state.kind === "staging") {
       break;
     } else if (running + state.usd <= order.maxUsd + MONEY_EPSILON) {
       step.start.push({ scriptId, usd: state.usd });
@@ -84,6 +88,22 @@ export function nextInOrder(
   }
   return step;
 }
+
+export const toStageAgain = (
+  order: VideoOrder,
+  stateOf: (scriptId: string) => OrderScript,
+): string[] => unsettledIds(order).filter((id) => stateOf(id).kind === "unstaged");
+
+export const stoppedByHand = (order: VideoOrder, scriptId: string, now: string): VideoOrder =>
+  orderOpen(order) && unsettledIds(order).includes(scriptId)
+    ? recorded(order, [], [{ scriptId, why: "staging-failed" }], now)
+    : order;
+
+export const outsideOpenOrder = (scriptIds: readonly string[], order: VideoOrder | undefined) => {
+  if (!orderOpen(order)) return [...scriptIds];
+  const held = new Set(unsettledIds(order));
+  return scriptIds.filter((id) => !held.has(id));
+};
 
 export function recorded(
   order: VideoOrder,

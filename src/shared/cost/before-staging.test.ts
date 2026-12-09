@@ -6,7 +6,7 @@ import { promisedSec, scriptSeconds } from "../pace";
 import { LINES } from "../shot-list.fixture";
 import type { VideoJob } from "../video-job";
 import { orderPrice, ROOM_ABOVE_ESTIMATE, typicalUsdPerSec } from "./before-staging";
-import { costToFinishUsd } from "./estimate";
+import { costToFinishUsd, unknownPriceSteps } from "./estimate";
 
 const TARGET_SEC = 45;
 
@@ -68,6 +68,24 @@ describe("the price of an order before staging", () => {
     expect(price.exact).toBe(false);
     expect(price.lines[1]?.usd).toBeCloseTo(unstaged);
     expect(price.maxUsd).toBeCloseTo(price.estimateUsd * (1 + ROOM_ABOVE_ESTIMATE));
+  });
+
+  it("leaves out a staged script with a step of unknown price", () => {
+    const staged = stagedFor("a");
+    const unpriced: VideoJob = {
+      ...staged,
+      segments: staged.segments?.map((s, i) => (i === 0 ? { ...s, atLeastSec: 999 } : s)),
+    };
+    expect(unknownPriceSteps(unpriced)).toBeGreaterThan(0);
+    const price = orderPrice({
+      scripts: [script("a", unpriced.productIds), script("b")],
+      jobOf: (id) => (id === "a" ? unpriced : undefined),
+      models: AUTO_MODELS,
+      seriesTargetSec: TARGET_SEC,
+      seriesJobs: [],
+    });
+    expect(price.unpriced).toEqual(["a"]);
+    expect(price.lines.map((l) => l.scriptId)).toEqual(["b"]);
   });
 
   it("prices an unstaged script from the series' videos on the same models", () => {

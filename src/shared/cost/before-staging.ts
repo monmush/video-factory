@@ -7,7 +7,7 @@ import { soundModel, soundUsd } from "../sound-models";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
 import { motionSide, speechSide, videoModel } from "../video-models";
-import { costToFinishUsd, stagedToMake } from "./estimate";
+import { costToFinishUsd, stagedToMake, unknownPriceSteps } from "./estimate";
 
 export const ROOM_ABOVE_ESTIMATE = 0.3;
 
@@ -54,6 +54,7 @@ export interface OrderLine {
 
 export interface OrderPrice {
   lines: OrderLine[];
+  unpriced: string[];
   estimateUsd: number;
   maxUsd: number;
   exact: boolean;
@@ -75,20 +76,27 @@ export function orderPrice({
   seriesJobs,
 }: OrderPriceInput): OrderPrice {
   const perSec = seriesUsdPerSec(models, seriesJobs) ?? typicalUsdPerSec(models);
-  const lines = scripts.map((script): OrderLine => {
+  const unpricedNow = (script: Script) => {
     const job = jobOf(script.id);
-    return readyToMake(job, script)
-      ? { scriptId: script.id, usd: costToFinishUsd(job) ?? 0, staged: true }
-      : {
-          scriptId: script.id,
-          usd: scriptSeconds(script, seriesTargetSec) * perSec,
-          staged: false,
-        };
-  });
+    return readyToMake(job, script) && unknownPriceSteps(job) > 0;
+  };
+  const lines = scripts
+    .filter((s) => !unpricedNow(s))
+    .map((script): OrderLine => {
+      const job = jobOf(script.id);
+      return readyToMake(job, script)
+        ? { scriptId: script.id, usd: costToFinishUsd(job) ?? 0, staged: true }
+        : {
+            scriptId: script.id,
+            usd: scriptSeconds(script, seriesTargetSec) * perSec,
+            staged: false,
+          };
+    });
   const estimateUsd = lines.reduce((n, l) => n + l.usd, 0);
   const exact = lines.every((l) => l.staged);
   return {
     lines,
+    unpriced: scripts.filter(unpricedNow).map((s) => s.id),
     estimateUsd,
     maxUsd: exact ? estimateUsd : estimateUsd * (1 + ROOM_ABOVE_ESTIMATE),
     exact,

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   nextInOrder,
   type OrderScript,
+  outsideOpenOrder,
   recorded,
+  stoppedByHand,
+  toStageAgain,
   unsettledIds,
   unusedUsd,
   usedUsd,
@@ -27,7 +30,7 @@ const order = (
 const states =
   (given: Record<string, OrderScript>) =>
   (id: string): OrderScript =>
-    given[id] ?? { kind: "waiting" };
+    given[id] ?? { kind: "staging" };
 
 function playOut(start: VideoOrder, given: Record<string, OrderScript>): VideoOrder {
   const step = nextInOrder(start, states(given));
@@ -54,7 +57,7 @@ describe("an order of videos", () => {
   it("waits for an earlier script still staging before starting a later one", () => {
     const step = nextInOrder(
       order(["a", "b"], 50),
-      states({ a: { kind: "waiting" }, b: { kind: "staged", usd: 3 } }),
+      states({ a: { kind: "staging" }, b: { kind: "staged", usd: 3 } }),
     );
     expect(step.start).toEqual([]);
   });
@@ -75,7 +78,7 @@ describe("an order of videos", () => {
       states({
         a: { kind: "started", usd: 6 },
         b: { kind: "started", usd: 7 },
-        c: { kind: "waiting" },
+        c: { kind: "staging" },
       }),
     );
     expect(step.start).toEqual([]);
@@ -86,6 +89,59 @@ describe("an order of videos", () => {
     const last = nextInOrder(after, states({ c: { kind: "staged", usd: 8 } }));
     expect(last.start).toEqual([]);
     expect(last.leftOut).toEqual([{ scriptId: "c", why: "over-maximum" }]);
+  });
+
+  it("asks again for a script whose staging was dropped by an edit, and waits while it stages", () => {
+    const start = order(["a", "b"], 50);
+    const edited = states({ a: { kind: "unstaged" }, b: { kind: "staged", usd: 3 } });
+    expect(toStageAgain(start, edited)).toEqual(["a"]);
+    const stagingAgain = nextInOrder(
+      start,
+      states({ a: { kind: "staging" }, b: { kind: "staged", usd: 3 } }),
+    );
+    expect(stagingAgain.start).toEqual([]);
+    expect(stagingAgain.leftOut).toEqual([]);
+  });
+
+  it("leaves out a script whose staging cannot begin, and the later ones go on", () => {
+    const made = playOut(order(["a", "b"], 50), {
+      a: { kind: "unstaged" },
+      b: { kind: "staged", usd: 3 },
+    });
+    expect(made.leftOut).toEqual([{ scriptId: "a", why: "staging-failed" }]);
+    expect(made.started).toEqual([{ scriptId: "b", usd: 3 }]);
+  });
+
+  it("leaves out at once a script whose staging was stopped by hand", () => {
+    const stopped = stoppedByHand(order(["a", "b"], 50), "a", NOW);
+    expect(stopped.leftOut).toEqual([{ scriptId: "a", why: "staging-failed" }]);
+    const made = playOut(stopped, { b: { kind: "staged", usd: 3 } });
+    expect(made.started).toEqual([{ scriptId: "b", usd: 3 }]);
+    expect(made.endedAt).toBe(NOW);
+  });
+
+  it("leaves out a staged video with a step of unknown price without holding back the rest", () => {
+    const made = playOut(order(["a", "b"], 50), {
+      a: { kind: "unpriced" },
+      b: { kind: "staged", usd: 3 },
+    });
+    expect(made.leftOut).toEqual([{ scriptId: "a", why: "unknown-price" }]);
+    expect(made.started).toEqual([{ scriptId: "b", usd: 3 }]);
+  });
+
+  it("counts a video found started toward the maximum", () => {
+    const step = nextInOrder(
+      order(["a", "b"], 10),
+      states({ a: { kind: "started", usd: 7 }, b: { kind: "staged", usd: 5 } }),
+    );
+    expect(step.start).toEqual([]);
+    expect(step.leftOut).toEqual([{ scriptId: "b", why: "over-maximum" }]);
+  });
+
+  it("keeps a batch press away from the scripts an open order still has to start", () => {
+    const open = order(["a", "b", "c"], 50, { started: [{ scriptId: "a", usd: 4 }] });
+    expect(outsideOpenOrder(["a", "b", "c", "old"], open)).toEqual(["a", "old"]);
+    expect(outsideOpenOrder(["b", "old"], { ...open, endedAt: NOW })).toEqual(["b", "old"]);
   });
 
   it("gives back what the started videos did not use of the reserved amount", () => {
