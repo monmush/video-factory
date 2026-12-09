@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { stepEstimates } from "./cost/estimate";
 import { plannedJob } from "./job.fixture";
-import { segmentAskedSec, shotAskedSec } from "./model-requests";
-import { frameInventory, scenesText, stagingFacts, treatmentOf } from "./staging-facts";
+import {
+  frameInventory,
+  frameOfScene,
+  pictureState,
+  scenesText,
+  sharesEarlierPicture,
+  treatmentOf,
+} from "./staging-facts";
 import type { VideoJob } from "./video-job";
 
 const WIDE = 1;
@@ -28,65 +33,29 @@ describe("what the viewer sees", () => {
 });
 
 describe("pictures", () => {
-  it("counts a picture shared by scenes once and numbers it by first use", () => {
-    const job = plannedJob();
-    const inventory = frameInventory(job);
-    const an = inventory.find((u) => u.frame.id === "kf:an");
+  it("gives a shared picture to the first scene and tells the later ones whose it is", () => {
+    const inventory = frameInventory(plannedJob());
+    const an = frameOfScene(inventory, 4);
+    expect(an?.frame.id).toBe("kf:an");
     expect(an?.scenes).toEqual([0, 4]);
-    expect(an?.number).toBe(1);
-    expect(stagingFacts(job)?.onScreen).toBe(4);
+    expect(an && sharesEarlierPicture(an, 0)).toBeNull();
+    expect(an && sharesEarlierPicture(an, 4)).toBe(0);
   });
 
-  it("lists a reference picture no scene shows and still counts it as a new picture", () => {
+  it("shows a picture no scene uses as a reference of the scenes made from it", () => {
     const job = withoutTheWide(plannedJob());
-    const master = frameInventory(job).find((u) => u.frame.id === "kf:master");
-    expect(master?.number).toBeNull();
-    expect(master?.toMake).toBe(true);
-    expect(master?.feeds.length).toBeGreaterThan(0);
-    const facts = stagingFacts(job);
-    expect(facts?.onScreen).toBe(3);
-    expect(facts?.newPictures).toBe(
-      stepEstimates(job).filter((s) => s.key.startsWith("frame:") && s.usd).length,
-    );
+    const inventory = frameInventory(job);
+    expect(inventory.some((u) => u.frame.id === "kf:master")).toBe(false);
+    expect(frameOfScene(inventory, 2)?.references.map((f) => f.id)).toEqual(["kf:master"]);
+    expect(frameOfScene(frameInventory(plannedJob()), 2)?.references).toEqual([]);
   });
 
-  it("does not count a picture taken from material as new", () => {
-    const job = plannedJob();
-    const reused: VideoJob = {
-      ...job,
-      frames: job.frames.map((f) => (f.id === "kf:an" ? { ...f, materialFile: "an.png" } : f)),
-    };
-    expect(stagingFacts(reused)?.newPictures).toBe((stagingFacts(job)?.newPictures ?? 0) - 1);
-    const madeAfresh: VideoJob = {
-      ...reused,
-      frames: reused.frames.map((f) => (f.id === "kf:an" ? { ...f, fresh: true } : f)),
-    };
-    expect(stagingFacts(madeAfresh)?.newPictures).toBe(stagingFacts(job)?.newPictures);
-  });
-});
-
-describe("seconds to generate", () => {
-  it("counts each paid speaking segment once at the length the model is asked for", () => {
-    const job = plannedJob();
-    const asked = (job.segments ?? []).map((s) => segmentAskedSec(job, s) ?? 0);
-    expect(stagingFacts(job)?.speakingSec).toBe(asked.reduce((n, s) => n + s, 0));
-    const wide = job.shots[WIDE] as VideoJob["shots"][number];
-    expect(stagingFacts(job)?.movingSec).toBe(shotAskedSec(job, wide));
-  });
-
-  it("leaves out a moving scene that replays a clip from material", () => {
-    const job = plannedJob();
-    const replayed: VideoJob = {
-      ...job,
-      shots: job.shots.map((s) =>
-        s.index === WIDE ? { ...s, materialClip: { id: "c", file: "c.mp4", seconds: 4 } } : s,
-      ),
-    };
-    expect(stagingFacts(replayed)?.movingSec).toBe(0);
-  });
-
-  it("has no facts while the plan is being made", () => {
-    expect(stagingFacts({ ...plannedJob(), planning: true })).toBeNull();
+  it("marks a picture taken from material as reused until the operator asks for a new one", () => {
+    const an = plannedJob().frames.find((f) => f.id === "kf:an") as VideoJob["frames"][number];
+    expect(pictureState(an)).toBe("new");
+    expect(pictureState({ ...an, materialFile: "an.png" })).toBe("reused");
+    expect(pictureState({ ...an, materialFile: "an.png", fresh: true })).toBe("new");
+    expect(pictureState({ ...an, materialFile: "an.png", file: "an-made.png" })).toBe("made");
   });
 });
 

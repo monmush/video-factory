@@ -12,11 +12,14 @@ import {
   type SceneAction,
   sceneAction,
 } from "@shared/scene-actions";
+import { isRead } from "@shared/speech";
 import {
   type FrameUse,
   frameInventory,
   frameOfScene,
+  pictureState,
   scenesText,
+  sharesEarlierPicture,
   TREATMENT_ROUTES,
   treatmentOf,
   treatmentRoute,
@@ -58,12 +61,11 @@ import { StagingPrice } from "./staging-price";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
-import { Tabs, TabsList, TabsTab } from "./ui/tabs";
 
 const WIDE_PX = 650;
 const FILTER_FROM_SCENES = 12;
 
-type View = "scenes" | "frames";
+type Filter = Route | "reused";
 
 function useWidth() {
   const [width, setWidth] = useState<number | null>(null);
@@ -123,6 +125,8 @@ function useSceneTools(sessionId: string, script: Script, job: VideoJob, editabl
       return character?.name ?? line?.speaker ?? shot.speaker ?? "";
     },
     framing: (shot: JobShot) => sceneFraming(shot, keyframes),
+    read: (shot: JobShot) =>
+      Boolean(job.segments?.some((s) => isRead(s) && s.shots.includes(shot.index))),
     seconds: (shot: JobShot) => sceneSeconds(shot, jobPace(job)),
     pendingWish,
     toMerge,
@@ -185,12 +189,10 @@ export function StagingFocus({
   const card = useCard(sessionId, script, batch, budget, placeReady);
   const { job, staging } = card;
   const started = staging.status === "started";
-  const [view, setView] = useState<View>("scenes");
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [wishesOpen, setWishesOpen] = useState(false);
   const planned = job?.plan && !job.planning ? job : null;
   const inventory = planned ? frameInventory(planned) : [];
-  const onScreen = inventory.filter((u) => u.number !== null).length;
   const whole = (planned?.direction ?? []).filter((d) => !d.words);
   const summary = script.staging?.trim() ?? "";
   const [selection, setSelection] = useState<Selection>(() =>
@@ -240,14 +242,8 @@ export function StagingFocus({
           />
         </div>
       </header>
-      {planned && (
+      {planned && (summary || whole.length > 0) && (
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-          <Tabs value={view} onValueChange={(next) => setView(next as View)}>
-            <TabsList>
-              <TabsTab value="scenes">Cảnh</TabsTab>
-              <TabsTab value="frames">Khung hình ({onScreen})</TabsTab>
-            </TabsList>
-          </Tabs>
           {summary && (
             <Button
               variant="ghost-muted"
@@ -300,8 +296,6 @@ export function StagingFocus({
           script={script}
           job={planned}
           inventory={inventory}
-          view={view}
-          onView={setView}
           editableStatus={editableStatus}
           outdated={staging.status === "outdated"}
           selection={selection}
@@ -378,8 +372,6 @@ function Planned({
   script,
   job,
   inventory,
-  view,
-  onView,
   editableStatus,
   outdated,
   selection,
@@ -390,8 +382,6 @@ function Planned({
   script: Script;
   job: VideoJob;
   inventory: FrameUse[];
-  view: View;
-  onView: (view: View) => void;
   editableStatus: boolean;
   outdated: boolean;
   selection: Selection;
@@ -402,16 +392,20 @@ function Planned({
   const [areaRef, width] = useWidth();
   const wide = width === null || width >= WIDE_PX;
   const [inspecting, setInspecting] = useState(false);
-  const [filter, setFilter] = useState<Route | null>(null);
+  const [filter, setFilter] = useState<Filter | null>(null);
   const outlineRef = useRef<HTMLDivElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
   const outlineScroll = useRef(0);
   const [viewing, setViewing] = useState<number | null>(null);
   const viewedFrom = useRef<HTMLElement | null>(null);
   const shots = job.shots;
-  const visible = shots
-    .filter((s) => filter === null || treatmentRoute(s) === filter)
-    .map((s) => s.index);
+  const reused = (shot: JobShot) => {
+    const use = frameOfScene(inventory, shot.index);
+    return use ? pictureState(use.frame) === "reused" : false;
+  };
+  const shown = (shot: JobShot, by: Filter | null) =>
+    by === null || (by === "reused" ? reused(shot) : treatmentRoute(shot) === by);
+  const visible = shots.filter((s) => shown(s, filter)).map((s) => s.index);
   const matches =
     selection.range.length > 1 &&
     selection.range.every((i, k) => shots[i]?.text === selection.texts[k]);
@@ -476,16 +470,18 @@ function Planned({
     else closeInspector();
   };
 
-  const pictures = inventory.flatMap((u) => {
-    const url = pictureOf(job, u.frame);
-    return url ? [{ id: u.frame.id, url }] : [];
+  const frames = [
+    ...new Map(inventory.flatMap((u) => [u.frame, ...u.references]).map((f) => [f.id, f])).values(),
+  ];
+  const pictures = frames.flatMap((frame) => {
+    const url = pictureOf(job, frame);
+    return url ? [{ id: frame.id, url }] : [];
   });
   const viewFrame = (frame: JobFrame, from: HTMLElement) => {
     viewedFrom.current = from;
     setViewing(pictures.findIndex((p) => p.id === frame.id));
   };
   const showScene = (index: number) => {
-    onView("scenes");
     setFilter(null);
     onSelection(single(index, job));
     focusOutline();
@@ -496,111 +492,98 @@ function Planned({
     const route = treatmentRoute(shot);
     if (route) counts.set(route, (counts.get(route) ?? 0) + 1);
   }
+  const reusedCount = shots.filter(reused).length;
 
   return (
     <div ref={areaRef} className="flex min-h-0 flex-1">
-      {view === "frames" ? (
-        <FrameList
-          job={job}
-          tools={tools}
-          inventory={inventory}
-          onScene={showScene}
-          onView={viewFrame}
-        />
-      ) : (
-        <>
-          <div
-            className={cn(
-              "flex min-h-0 flex-col",
-              wide ? "w-[300px] shrink-0 border-r" : "flex-1",
-              !wide && inspecting && "hidden",
-            )}
-          >
-            {shots.length > FILTER_FROM_SCENES && counts.size > 1 && (
-              <SceneFilter
-                filter={filter}
-                counts={counts}
-                shown={visible.length}
-                total={shots.length}
-                onFilter={(next) => {
-                  setFilter(next);
-                  const first = shots.find((s) => next === null || treatmentRoute(s) === next);
-                  if (first) onSelection(single(first.index, job));
+      <div
+        className={cn(
+          "flex min-h-0 flex-col",
+          wide ? "w-[300px] shrink-0 border-r" : "flex-1",
+          !wide && inspecting && "hidden",
+        )}
+      >
+        {shots.length > FILTER_FROM_SCENES && counts.size > 1 && (
+          <SceneFilter
+            filter={filter}
+            counts={counts}
+            reused={reusedCount}
+            shown={visible.length}
+            total={shots.length}
+            onFilter={(next) => {
+              setFilter(next);
+              const first = shots.find((s) => shown(s, next));
+              if (first) onSelection(single(first.index, job));
+            }}
+          />
+        )}
+        <div
+          ref={outlineRef}
+          role="listbox"
+          tabIndex={0}
+          aria-label="Các cảnh"
+          aria-multiselectable
+          aria-activedescendant={rowId(script.id, active)}
+          onKeyDown={onOutlineKey}
+          className={cn(
+            "group/outline min-h-0 flex-1 overflow-y-auto py-1 outline-none",
+            outdated && "opacity-60",
+          )}
+        >
+          {visible.map((index) => {
+            const shot = shots[index] as JobShot;
+            return (
+              <OutlineRow
+                key={index}
+                id={rowId(script.id, index)}
+                shot={shot}
+                tools={tools}
+                note={pictureNote(frameOfScene(inventory, index), index)}
+                selected={selected.includes(index)}
+                active={index === active}
+                onPick={(extend) => {
+                  select(index, extend);
+                  if (!extend && !wide) openInspector();
                 }}
               />
-            )}
-            <div
-              ref={outlineRef}
-              role="listbox"
-              tabIndex={0}
-              aria-label="Các cảnh"
-              aria-multiselectable
-              aria-activedescendant={rowId(script.id, active)}
-              onKeyDown={onOutlineKey}
-              className={cn(
-                "group/outline min-h-0 flex-1 overflow-y-auto py-1 outline-none",
-                outdated && "opacity-60",
-              )}
-            >
-              {visible.map((index) => {
-                const shot = shots[index] as JobShot;
-                return (
-                  <OutlineRow
-                    key={index}
-                    id={rowId(script.id, index)}
-                    shot={shot}
-                    tools={tools}
-                    selected={selected.includes(index)}
-                    active={index === active}
-                    onPick={(extend) => {
-                      select(index, extend);
-                      if (!extend && !wide) openInspector();
-                    }}
-                  />
-                );
-              })}
-            </div>
-          </div>
-          {(wide || inspecting) && (
-            <section
-              ref={inspectorRef}
-              tabIndex={-1}
-              aria-label="Chi tiết cảnh"
-              onKeyDown={onInspectorKey}
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
-            >
-              {!wide && (
-                <Button
-                  variant="ghost-muted"
-                  size="xs"
-                  className="mt-3 ml-4"
-                  onClick={closeInspector}
-                >
-                  <ArrowLeft />
-                  Các cảnh
-                </Button>
-              )}
-              {selected.length > 1 ? (
-                <ManyScenes
-                  sessionId={sessionId}
-                  script={script}
-                  shots={selected.map((i) => shots[i] as JobShot)}
-                  tools={tools}
-                />
-              ) : shots[active] ? (
-                <SceneInspector
-                  key={active}
-                  sessionId={sessionId}
-                  script={script}
-                  shot={shots[active] as JobShot}
-                  tools={tools}
-                  use={frameOfScene(inventory, active)}
-                  onView={viewFrame}
-                />
-              ) : null}
-            </section>
+            );
+          })}
+        </div>
+      </div>
+      {(wide || inspecting) && (
+        <section
+          ref={inspectorRef}
+          tabIndex={-1}
+          aria-label="Chi tiết cảnh"
+          onKeyDown={onInspectorKey}
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
+        >
+          {!wide && (
+            <Button variant="ghost-muted" size="xs" className="mt-3 ml-4" onClick={closeInspector}>
+              <ArrowLeft />
+              Các cảnh
+            </Button>
           )}
-        </>
+          {selected.length > 1 ? (
+            <ManyScenes
+              sessionId={sessionId}
+              script={script}
+              shots={selected.map((i) => shots[i] as JobShot)}
+              tools={tools}
+            />
+          ) : shots[active] ? (
+            <SceneInspector
+              key={active}
+              sessionId={sessionId}
+              script={script}
+              shot={shots[active] as JobShot}
+              tools={tools}
+              use={frameOfScene(inventory, active)}
+              onView={viewFrame}
+              onScene={showScene}
+            />
+          ) : null}
+        </section>
       )}
       <ImageViewer
         images={pictures.map((p) => ({ url: p.url, origin: () => viewedFrom.current }))}
@@ -612,30 +595,34 @@ function Planned({
   );
 }
 
+const REUSED_FILTER = "Dùng lại ảnh";
+
 function SceneFilter({
   filter,
   counts,
+  reused,
   shown,
   total,
   onFilter,
 }: {
-  filter: Route | null;
+  filter: Filter | null;
   counts: ReadonlyMap<Route, number>;
+  reused: number;
   shown: number;
   total: number;
-  onFilter: (filter: Route | null) => void;
+  onFilter: (filter: Filter | null) => void;
 }) {
   const routes = TREATMENT_ROUTES.filter((r) => counts.has(r));
   return (
     <div className="flex items-center gap-2 border-b px-3 py-1.5 text-xs">
       <Menu>
         <MenuTrigger render={<Button variant="ghost" size="xs" className="-ml-1.5" />}>
-          {filter ? ROUTE_LABEL[filter] : "Tất cả"}
+          {filter === null ? "Tất cả" : filter === "reused" ? REUSED_FILTER : ROUTE_LABEL[filter]}
         </MenuTrigger>
         <MenuPopup align="start">
           <MenuRadioGroup
             value={filter ?? "all"}
-            onValueChange={(value) => onFilter(value === "all" ? null : (value as Route))}
+            onValueChange={(value) => onFilter(value === "all" ? null : (value as Filter))}
           >
             <MenuRadioItem value="all" closeOnClick>
               Tất cả
@@ -645,6 +632,11 @@ function SceneFilter({
                 {ROUTE_LABEL[r]} ({counts.get(r)})
               </MenuRadioItem>
             ))}
+            {reused > 0 && (
+              <MenuRadioItem value="reused" closeOnClick>
+                {REUSED_FILTER} ({reused})
+              </MenuRadioItem>
+            )}
           </MenuRadioGroup>
         </MenuPopup>
       </Menu>
@@ -655,10 +647,18 @@ function SceneFilter({
   );
 }
 
+function pictureNote(use: FrameUse | undefined, scene: number): string | null {
+  if (!use) return null;
+  const owner = sharesEarlierPicture(use, scene);
+  if (owner !== null) return `Ảnh cảnh ${owner + 1}`;
+  return pictureState(use.frame) === "reused" ? "Dùng lại" : null;
+}
+
 function OutlineRow({
   id,
   shot,
   tools,
+  note,
   selected,
   active,
   onPick,
@@ -666,6 +666,7 @@ function OutlineRow({
   id: string;
   shot: JobShot;
   tools: SceneTools;
+  note: string | null;
   selected: boolean;
   active: boolean;
   onPick: (extend: boolean) => void;
@@ -694,7 +695,10 @@ function OutlineRow({
       <span className="text-right text-xs text-muted-foreground tabular-nums">
         {shot.index + 1}
       </span>
-      <span className="truncate">{tools.speakerOf(shot)}</span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate">{tools.speakerOf(shot)}</span>
+        {note && <span className="truncate text-xs text-muted-foreground">{note}</span>}
+      </span>
       <span className="truncate">{treatmentOf(shot) ?? ""}</span>
       <span className="text-right text-xs text-muted-foreground tabular-nums">
         {tools.seconds(shot)} giây
@@ -768,6 +772,7 @@ function SceneInspector({
   tools,
   use,
   onView,
+  onScene,
 }: {
   sessionId: string;
   script: Script;
@@ -775,6 +780,7 @@ function SceneInspector({
   tools: SceneTools;
   use: FrameUse | undefined;
   onView: (frame: JobFrame, from: HTMLElement) => void;
+  onScene: (index: number) => void;
 }) {
   const navigate = useNavigate();
   const { job } = tools;
@@ -792,94 +798,143 @@ function SceneInspector({
     { label: "Vừa sửa", on: tools.reworded(shot), yours: true },
   ].filter((mark) => mark.on);
   const seen = brief ?? <span className="text-muted-foreground">Chưa có mô tả</span>;
+  const picture = use ? pictureOf(job, use.frame) : null;
+
+  const pictureBlock = use && (
+    <Block label="Ảnh">
+      {picture && <ScenePicture url={picture} onView={(from) => onView(use.frame, from)} />}
+      <PictureFacts shot={shot} use={use} tools={tools} onView={onView} onScene={onScene} />
+    </Block>
+  );
 
   return (
-    <div className="flex max-w-2xl flex-col gap-4 px-6 py-5">
+    <div className="@container flex max-w-5xl flex-col gap-5 px-6 py-5">
       <h3 className="flex flex-wrap items-baseline gap-x-2.5 text-sm">
         <span className="font-medium">Cảnh {shot.index + 1}</span>
         <span>{tools.framing(shot)}</span>
         {treatmentOf(shot) && <span>{treatmentOf(shot)}</span>}
         <span className="text-muted-foreground tabular-nums">{tools.seconds(shot)} giây</span>
       </h3>
-      {spoken && (
-        <p className="text-sm leading-relaxed" data-selectable>
-          {speaker && <span className="mr-1.5 text-muted-foreground">{speaker}</span>}
-          <SpokenLine text={shot.text} />
-        </p>
-      )}
-      {words.editor}
-      {merging ? (
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          {MERGING_TEXT[merging]}
-          {tools.open && (
-            <Button variant="ghost-muted" size="xs" onClick={() => tools.unmerge(shot)}>
-              Hoàn tác
-            </Button>
+      <div
+        className={cn(
+          "grid items-start gap-5",
+          picture &&
+            "@md:grid-cols-2 @md:grid-rows-[auto_1fr] @md:gap-x-6 @2xl:grid-cols-[19rem_minmax(0,1fr)] @2xl:grid-rows-[auto_auto_1fr]",
+        )}
+      >
+        <div
+          className={cn(
+            "flex min-w-0 max-w-2xl flex-col gap-5",
+            picture && "@md:col-start-2 @md:row-start-1",
           )}
-        </p>
-      ) : editing ? (
-        <SceneEditor
-          label={`Cảnh ${shot.index + 1}`}
-          initial={brief ?? ""}
-          onSave={(value) => {
-            setEditing(false);
-            tools.saveBrief(shot, value);
-          }}
-          onCancel={() => setEditing(false)}
-        />
-      ) : tools.open ? (
-        <button
-          type="button"
-          className="group/seen -mx-1.5 cursor-text rounded-md px-1.5 py-1 text-left text-sm leading-relaxed outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => setEditing(true)}
         >
-          {seen}
-          <Pencil
-            className="ml-1.5 inline size-3 align-baseline text-muted-foreground opacity-0 transition-opacity group-hover/seen:opacity-100 group-focus-visible/seen:opacity-100"
-            aria-hidden
-          />
-        </button>
-      ) : (
-        <p className="text-sm leading-relaxed" data-selectable>
-          {seen}
-        </p>
-      )}
-      {use && <FrameOfScene shot={shot} use={use} tools={tools} onView={onView} />}
-      {marks.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {marks.map((mark) => (
-            <Badge key={mark.label} variant={mark.yours ? "secondary" : "outline"}>
-              {mark.label}
-            </Badge>
-          ))}
+          {spoken && (
+            <Block label={tools.read(shot) ? "Lời dẫn" : "Lời thoại"}>
+              <p className="text-sm leading-relaxed" data-selectable>
+                {speaker && <span className="mr-1.5 text-muted-foreground">{speaker}</span>}
+                <SpokenLine text={shot.text} />
+              </p>
+            </Block>
+          )}
+          {words.editor}
+          <Block label="Mô tả cảnh">
+            {merging ? (
+              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                {MERGING_TEXT[merging]}
+                {tools.open && (
+                  <Button variant="ghost-muted" size="xs" onClick={() => tools.unmerge(shot)}>
+                    Hoàn tác
+                  </Button>
+                )}
+              </p>
+            ) : editing ? (
+              <SceneEditor
+                label={`Cảnh ${shot.index + 1}`}
+                initial={brief ?? ""}
+                onSave={(value) => {
+                  setEditing(false);
+                  tools.saveBrief(shot, value);
+                }}
+                onCancel={() => setEditing(false)}
+              />
+            ) : tools.open ? (
+              <button
+                type="button"
+                className="group/seen -mx-1.5 -my-0.5 cursor-text rounded-md px-1.5 py-0.5 text-left text-sm leading-relaxed outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setEditing(true)}
+              >
+                {seen}
+                <Pencil
+                  className="-mr-4.5 ml-1.5 inline size-3 align-baseline text-muted-foreground opacity-0 transition-opacity group-hover/seen:opacity-100 group-focus-visible/seen:opacity-100"
+                  aria-hidden
+                />
+              </button>
+            ) : (
+              <p className="text-sm leading-relaxed" data-selectable>
+                {seen}
+              </p>
+            )}
+          </Block>
+          {!picture && pictureBlock}
+          {marks.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {marks.map((mark) => (
+                <Badge key={mark.label} variant={mark.yours ? "secondary" : "outline"}>
+                  {mark.label}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
-      )}
-      <div className="-ml-1 flex flex-wrap items-center gap-1.5">
-        <ChatAbout sessionId={sessionId} script={script} scenes={[shot.index]} />
-        {action && (
-          <Button variant="ghost-muted" size="sm" onClick={() => tools.act(shot, action)}>
-            {sceneActionLabel(action)}
-          </Button>
-        )}
-        {words.open && (
-          <Button variant="ghost-muted" size="sm" onClick={words.open}>
-            <PenLine />
-            Sửa lời thoại
-          </Button>
-        )}
-        <Button
-          variant="ghost-muted"
-          size="sm"
-          onClick={() => {
-            requestCardFocus(sessionId, script.id);
-            void navigate({ to: "/sessions/$sessionId/scripts", params: { sessionId } });
-          }}
+        <div
+          className={cn(
+            "flex flex-col gap-2",
+            picture &&
+              "@md:col-span-2 @md:row-start-3 @2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-2",
+          )}
         >
-          <Pencil />
-          Sửa kịch bản
-        </Button>
+          <div className="-ml-1 flex flex-wrap items-center gap-1.5">
+            <ChatAbout sessionId={sessionId} script={script} scenes={[shot.index]} />
+            {action && (
+              <Button variant="ghost-muted" size="sm" onClick={() => tools.act(shot, action)}>
+                {sceneActionLabel(action)}
+              </Button>
+            )}
+            {words.open && (
+              <Button variant="ghost-muted" size="sm" onClick={words.open}>
+                <PenLine />
+                Sửa lời thoại
+              </Button>
+            )}
+            <Button
+              variant="ghost-muted"
+              size="sm"
+              onClick={() => {
+                requestCardFocus(sessionId, script.id);
+                void navigate({ to: "/sessions/$sessionId/scripts", params: { sessionId } });
+              }}
+            >
+              <Pencil />
+              Sửa kịch bản
+            </Button>
+          </div>
+          {tools.error && <p className="text-xs text-destructive-foreground">{tools.error}</p>}
+        </div>
+        {picture && (
+          <div className="w-full max-w-64 @md:col-start-1 @md:row-span-2 @md:row-start-1 @md:max-w-none @2xl:row-span-3">
+            {pictureBlock}
+          </div>
+        )}
       </div>
-      {tools.error && <p className="text-xs text-destructive-foreground">{tools.error}</p>}
+    </div>
+  );
+}
+
+function Block({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-1.5">
+      <span className="text-xs leading-tight text-muted-foreground">{label}</span>
+      {children}
     </div>
   );
 }
@@ -941,30 +996,55 @@ function useWords(
   };
 }
 
-const usedIn = (use: FrameUse) =>
-  use.scenes.length > 1 ? `dùng ở cảnh ${scenesText(use.scenes)}` : "chỉ cảnh này";
+function ScenePicture({ url, onView }: { url: string; onView: (from: HTMLElement) => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Xem ảnh"
+      className="w-full cursor-zoom-in overflow-hidden rounded-lg border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={(e) => onView(e.currentTarget)}
+    >
+      <img src={url} alt="" draggable={false} className="block h-auto w-full" />
+    </button>
+  );
+}
 
-function FrameOfScene({
+function PictureFacts({
   shot,
   use,
   tools,
   onView,
+  onScene,
 }: {
   shot: JobShot;
   use: FrameUse;
   tools: SceneTools;
   onView: (frame: JobFrame, from: HTMLElement) => void;
+  onScene: (index: number) => void;
 }) {
-  const picture = pictureOf(tools.job, use.frame);
+  const others = use.scenes.filter((i) => i !== shot.index);
   return (
-    <div className="flex items-start gap-3 text-sm">
-      {picture && <Thumb url={picture} onView={(from) => onView(use.frame, from)} />}
-      <div className="flex flex-col items-start gap-1">
-        <span>
-          Khung {use.number}, {usedIn(use)}
+    <div className="flex flex-col items-start gap-2 text-xs text-muted-foreground">
+      <ReuseChoice frame={use.frame} moving={Boolean(shot.materialClip)} tools={tools} />
+      {others.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1">
+          Dùng chung với cảnh
+          {others.map((i) => (
+            <Button
+              key={i}
+              variant="outline"
+              size="xs"
+              className="min-w-6 px-1.5 tabular-nums"
+              onClick={() => onScene(i)}
+            >
+              {i + 1}
+            </Button>
+          ))}
         </span>
-        <ReuseChoice frame={use.frame} moving={Boolean(shot.materialClip)} tools={tools} />
-      </div>
+      )}
+      {use.references.length > 0 && (
+        <References job={tools.job} frames={use.references} onView={onView} />
+      )}
     </div>
   );
 }
@@ -978,44 +1058,26 @@ function ReuseChoice({
   moving: boolean;
   tools: SceneTools;
 }) {
-  const material = Boolean(frame.materialFile) && !frame.file;
-  const reused = material && !frame.fresh;
-  const state = frame.file
-    ? "Đã có ảnh"
-    : reused
-      ? moving
-        ? "Dùng lại cảnh động"
-        : "Dùng lại"
-      : "Ảnh mới";
+  const state = pictureState(frame);
+  const material = state !== "made" && Boolean(frame.materialFile);
+  const reused = state === "reused";
+  const label =
+    state === "made"
+      ? "Đã có ảnh"
+      : reused
+        ? moving
+          ? "Dùng lại cảnh động"
+          : "Dùng lại"
+        : "Ảnh mới";
   return (
-    <span className="flex items-center gap-2 text-xs text-muted-foreground">
-      {state}
+    <span className="flex items-center gap-2 text-sm text-foreground">
+      {label}
       {material && tools.open && tools.editable && (
         <Button variant="outline" size="xs" onClick={() => tools.setFresh(frame, reused)}>
           {reused ? "Tạo mới" : "Dùng lại"}
         </Button>
       )}
     </span>
-  );
-}
-
-function Thumb({ url, onView }: { url: string | null; onView?: (from: HTMLElement) => void }) {
-  if (!url || !onView) {
-    return (
-      <span className="flex h-[120px] w-[68px] shrink-0 items-center justify-center rounded-md border bg-muted text-muted-foreground">
-        <ImageIcon className="size-4" aria-hidden />
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      aria-label="Xem ảnh"
-      className="h-[120px] w-[68px] shrink-0 cursor-zoom-in overflow-hidden rounded-md border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      onClick={(e) => onView(e.currentTarget)}
-    >
-      <img src={url} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
-    </button>
   );
 }
 
@@ -1026,68 +1088,51 @@ const FRAME_KIND: Record<JobFrame["kind"], string> = {
   product: "Sản phẩm",
 };
 
-function FrameList({
+function References({
   job,
-  tools,
-  inventory,
-  onScene,
+  frames,
   onView,
 }: {
   job: VideoJob;
-  tools: SceneTools;
-  inventory: FrameUse[];
-  onScene: (index: number) => void;
+  frames: JobFrame[];
   onView: (frame: JobFrame, from: HTMLElement) => void;
 }) {
   const { assets } = useWorkspace();
-  const shown = inventory.filter((u) => u.number !== null);
-  const references = inventory.filter((u) => u.number === null);
-  const describe = (use: FrameUse) => {
-    const first = job.shots[use.scenes[0] ?? -1];
-    if (first) return tools.briefOf(first) ?? FRAME_KIND[use.frame.kind];
-    const who = assets.find((a) => a.id === use.frame.characterId)?.name;
-    return [FRAME_KIND[use.frame.kind], who].filter(Boolean).join(", ");
-  };
-  const entry = (use: FrameUse) => (
-    <li key={use.frame.id} className="flex gap-4 py-4">
-      <Thumb url={pictureOf(job, use.frame)} onView={(from) => onView(use.frame, from)} />
-      <div className="flex min-w-0 flex-col items-start gap-1.5 text-sm">
-        <span>{use.number === null ? "Ảnh tham chiếu" : `Khung ${use.number}`}</span>
-        <p className="leading-relaxed" data-selectable>
-          {describe(use)}
-        </p>
-        <ReuseChoice frame={use.frame} moving={false} tools={tools} />
-        {use.scenes.length > 0 ? (
-          <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            Cảnh
-            {use.scenes.map((i) => (
-              <Button
-                key={i}
-                variant="outline"
-                size="xs"
-                className="min-w-6 px-1.5 tabular-nums"
-                onClick={() => onScene(i)}
-              >
-                {i + 1}
-              </Button>
-            ))}
-          </span>
-        ) : (
-          use.feeds.length > 0 && (
-            <span className="text-xs text-muted-foreground">
-              Dùng để tạo khung {use.feeds.join(", ")}
-            </span>
-          )
-        )}
-      </div>
-    </li>
-  );
+  const describe = (frame: JobFrame) =>
+    [FRAME_KIND[frame.kind], assets.find((a) => a.id === frame.characterId)?.name]
+      .filter(Boolean)
+      .join(", ");
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
-      <ol className="flex max-w-3xl flex-col divide-y">{shown.map(entry)}</ol>
-      {references.length > 0 && (
-        <ol className="flex max-w-3xl flex-col divide-y border-t">{references.map(entry)}</ol>
-      )}
+    <div className="flex flex-col gap-1.5">
+      Ảnh tham chiếu
+      <ul className="flex flex-wrap gap-3">
+        {frames.map((frame) => (
+          <li key={frame.id} className="flex items-center gap-2">
+            <Thumb url={pictureOf(job, frame)} onView={(from) => onView(frame, from)} />
+            {describe(frame)}
+          </li>
+        ))}
+      </ul>
     </div>
+  );
+}
+
+function Thumb({ url, onView }: { url: string | null; onView: (from: HTMLElement) => void }) {
+  if (!url) {
+    return (
+      <span className="flex h-16 w-9 shrink-0 items-center justify-center rounded-md border bg-muted">
+        <ImageIcon className="size-3.5" aria-hidden />
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label="Xem ảnh"
+      className="h-16 w-9 shrink-0 cursor-zoom-in overflow-hidden rounded-md border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={(e) => onView(e.currentTarget)}
+    >
+      <img src={url} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+    </button>
   );
 }
