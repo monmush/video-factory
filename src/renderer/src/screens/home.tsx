@@ -1,4 +1,3 @@
-import { seriesPickedModels } from "@shared/cost/budget";
 import {
   availableFormat,
   byHandAfterPicking,
@@ -13,7 +12,7 @@ import {
   startersForChosenFormat,
 } from "@shared/formats";
 import type { StagedImage } from "@shared/ipc";
-import { resolvedModels, type SeriesModels } from "@shared/models";
+import { type SeriesModels, withModel } from "@shared/models";
 import { seriesTargetSec } from "@shared/series-guide";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -56,6 +55,7 @@ export function HomePage() {
     "series-new:budget",
     null,
   );
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const [dropped, setDropped] = useState<StagedImage[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +120,15 @@ export function HomePage() {
     setEnvironmentIds(next.environmentIds);
   };
 
+  const chooseBudget = (next: NewSeriesBudget | null) => {
+    if (next) setModels((chosen) => withModel(chosen, "speech", null));
+    else if (budget) {
+      const kept = budget.model;
+      setModels((chosen) => ({ ...chosen, speech: kept, motion: chosen.motion ?? kept }));
+    }
+    setBudget(next);
+  };
+
   const create = async () => {
     setBusy(true);
     setError(null);
@@ -134,7 +143,13 @@ export function HomePage() {
         environmentIds: latestEnvironmentIds(),
         models,
         ...(budget
-          ? { budget: { usd: budget.usd, ...(budget.seconds ? { seconds: budget.seconds } : {}) } }
+          ? {
+              budget: {
+                usd: budget.usd,
+                model: budget.auto ? null : budget.model,
+                ...(budget.seconds ? { seconds: budget.seconds } : {}),
+              },
+            }
           : {}),
       });
       await refreshWorkspace();
@@ -198,15 +213,20 @@ export function HomePage() {
             <SeriesOutputFields
               models={models}
               onModels={setModels}
-              {...(budget ? { followed: resolvedModels(seriesPickedModels({ budget })) } : {})}
-              budget={
-                <NewSeriesBudgetChip
-                  value={budget}
-                  onChange={setBudget}
-                  models={models}
-                  targetSec={seriesTargetSec({ format: chosen?.kind })}
-                />
-              }
+              budget={{
+                chip: (
+                  <NewSeriesBudgetChip
+                    value={budget}
+                    onChange={chooseBudget}
+                    models={models}
+                    targetSec={seriesTargetSec({ format: chosen?.kind })}
+                    open={budgetOpen}
+                    onOpenChange={setBudgetOpen}
+                  />
+                ),
+                model: budget?.model ?? null,
+                onOpen: () => requestAnimationFrame(() => setBudgetOpen(true)),
+              }}
             />
           </div>
         </Composer>

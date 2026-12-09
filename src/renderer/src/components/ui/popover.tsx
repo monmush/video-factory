@@ -8,10 +8,12 @@ function PopoverPopup({
   className,
   align = "start",
   side = "top",
+  anchor,
   ...props
 }: PopoverPrimitive.Popup.Props & {
   align?: "start" | "center" | "end";
   side?: "top" | "bottom" | "left" | "right";
+  anchor?: PopoverPrimitive.Positioner.Props["anchor"];
 }) {
   return (
     <PopoverPrimitive.Portal>
@@ -19,6 +21,7 @@ function PopoverPopup({
         align={align}
         side={side}
         sideOffset={4}
+        anchor={anchor}
         collisionPadding={8}
         className="z-50 app-no-drag"
       >

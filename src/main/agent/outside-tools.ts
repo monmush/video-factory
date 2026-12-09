@@ -391,6 +391,9 @@ function modelsText(series: Series): string {
   const chosen = resolvedModels(seriesPickedModels(series));
   const kinds = MODEL_KIND_ORDER.map((kind) => {
     const name = modelName(kind, chosen[kind]);
+    if (kind === "speech" && series.budget) {
+      return `- ${KIND_LABEL[kind]}: ${name}, ${series.budget.auto ? "Tự động chọn theo ngân sách" : "người dùng chọn trong ô Ngân sách"} (đổi bằng set_budget với model)`;
+    }
     return `- ${KIND_LABEL[kind]}: ${series.models?.[kind] ? name : `${AUTO_LABEL} (${name})`}`;
   });
   const budget = series.budget

@@ -2,6 +2,7 @@ import { chmod, writeFile } from "node:fs/promises";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import { clampTarget } from "../shared/board";
 import { anotherTakeModels } from "../shared/copy-job";
+import { type BudgetChoice, isBudgetModelId } from "../shared/cost/budget";
 import { DATA_COPY_EXTENSION } from "../shared/data-copy";
 import {
   type ClaudeTerminalAction,
@@ -281,8 +282,13 @@ export function registerIpc() {
   });
   handle("series:budget-prices", (seriesId) => budgetPrices(seriesId));
   handle("series:new-budget-prices", (models) => newSeriesBudgetPrices(seriesModels(models)));
-  handle("series:set-budget", ({ seriesId, usd, seconds }) =>
-    setBudget(seriesId, typeof usd === "number" ? usd : null, clampTarget(seconds) ?? undefined),
+  handle("series:set-budget", ({ seriesId, usd, seconds, model }) =>
+    setBudget(
+      seriesId,
+      typeof usd === "number" ? usd : null,
+      clampTarget(seconds) ?? undefined,
+      budgetChoiceArg(model),
+    ),
   );
   handle("notes:update", ({ id, text }) => updateNote(id, text));
   handle("notes:remove", removeNote);
@@ -721,10 +727,18 @@ export function registerIpc() {
   });
 }
 
+const budgetChoiceArg = (model: unknown): BudgetChoice | undefined =>
+  model === null ? null : isBudgetModelId(model) ? model : undefined;
+
 function budgetAsked(
-  given: { usd?: unknown; seconds?: unknown } | undefined,
+  given: { usd?: unknown; seconds?: unknown; model?: unknown } | undefined,
 ): BudgetAsked | undefined {
   if (typeof given?.usd !== "number") return undefined;
   const seconds = clampTarget(given.seconds);
-  return seconds === null ? { usd: given.usd } : { usd: given.usd, seconds };
+  const model = budgetChoiceArg(given.model);
+  return {
+    usd: given.usd,
+    ...(seconds === null ? {} : { seconds }),
+    ...(model === undefined ? {} : { model }),
+  };
 }

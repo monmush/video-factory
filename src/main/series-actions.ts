@@ -3,7 +3,13 @@ import { availableFormat } from "../shared/formats";
 import type { Series, Session } from "../shared/ipc";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
 import { record, recordDerived } from "./activity";
-import { type BudgetAsked, newSeriesBudget, repickBudgetModel, setBudget } from "./budget";
+import {
+  type BudgetAsked,
+  budgetChecked,
+  newSeriesBudget,
+  repickBudgetModel,
+  setBudget,
+} from "./budget";
 import * as chat from "./chat/runtime";
 import { draftGuide, draftSettled } from "./series-guide";
 import {
@@ -64,11 +70,11 @@ export async function saveNewSeries(
   return (await getWorkspace()).series.find((s) => s.id === series.id) ?? series;
 }
 
-async function budgetOnceDrafted(seriesId: string, { usd, seconds }: BudgetAsked) {
+async function budgetOnceDrafted(seriesId: string, { usd, seconds, model }: BudgetAsked) {
   await draftSettled(seriesId);
   const now = (await getWorkspace()).series.find((s) => s.id === seriesId);
   if (now?.budget?.usd !== usd) return;
-  await setBudget(seriesId, usd, seconds);
+  await setBudget(seriesId, usd, seconds, model);
 }
 
 export async function saveSeriesChange(
@@ -77,7 +83,7 @@ export async function saveSeriesChange(
 ): Promise<Series> {
   let asked: SeriesChange = {};
   const series = await changeSeries(id, async (current, ws) => {
-    asked = await derive(current, ws);
+    asked = await budgetChecked(current, await derive(current, ws));
     return asked;
   });
   recordDerived(() => [seriesSaved(series, false)]);

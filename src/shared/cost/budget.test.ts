@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
+import { AUTO_MODELS } from "../models";
+import { speechChosenInBudget } from "../saved-series";
 import { followSeriesModels } from "../video-job";
 import {
   autoModel,
+  type BudgetModelId,
+  type BudgetPrices,
   budgetTooSmall,
+  choiceThatFits,
   lengthForBudget,
-  type PerSecByModel,
   seriesPickedModels,
   shortestVideoUsd,
   startingCeilingUsd,
@@ -14,11 +18,16 @@ import { batchTotal, waitsForBudgetChoice } from "./budget-batch";
 import { tighterLimits } from "./director-limits";
 import { costToFinishUsd, takenFromMaterial } from "./estimate";
 
-const TABLE: PerSecByModel = {
-  "happy-wan": 0.22,
-  "minimax-h3-max-turbo": 0.14,
-  "veo-3-1-lite": 0.11,
-  "gemini-omni-flash": 0.07,
+const speakingOnly = (speech: number) => ({
+  models: AUTO_MODELS,
+  perSec: { image: 0, speech, motion: 0, sound: 0 },
+});
+
+const TABLE: BudgetPrices = {
+  "happy-wan": speakingOnly(0.22),
+  "minimax-h3-max-turbo": speakingOnly(0.14),
+  "veo-3-1-lite": speakingOnly(0.11),
+  "gemini-omni-flash": speakingOnly(0.07),
 };
 
 describe("Tự động under a budget", () => {
@@ -31,14 +40,36 @@ describe("Tự động under a budget", () => {
   it("takes the cheapest when none fits", () => {
     expect(autoModel(0.5, 30, TABLE)).toBe("gemini-omni-flash");
   });
+});
 
-  it("keeps a speaking model picked by hand", () => {
+describe("the speaking model under a budget", () => {
+  it("is the budget's model, whatever else was picked by hand", () => {
     const series = {
-      models: { speech: "wan-3" as const },
-      budget: { usd: 2, model: "gemini-omni-flash" as const },
+      models: { image: "gpt-image" as const },
+      budget: { usd: 2, model: "gemini-omni-flash" as BudgetModelId },
     };
-    expect(seriesPickedModels(series)).toEqual({ speech: "wan-3", motion: "gemini-omni-flash" });
-    expect(seriesPickedModels({ models: { speech: "wan-3" } })).toEqual({ speech: "wan-3" });
+    expect(seriesPickedModels(series)).toEqual({
+      image: "gpt-image",
+      speech: "gemini-omni-flash",
+      motion: "gemini-omni-flash",
+    });
+  });
+
+  it("moves an old hand pick into the budget instead of letting it override the budget", () => {
+    const budget = { usd: 2.5, model: "gemini-omni-flash" as BudgetModelId, auto: true };
+    expect(speechChosenInBudget(budget, { speech: "happy-wan", image: "gpt-image" })).toEqual({
+      budget: { ...budget, model: "happy-wan", auto: false },
+      picked: { image: "gpt-image" },
+    });
+    expect(speechChosenInBudget(budget, { speech: "wan-3" })).toEqual({
+      budget,
+      picked: undefined,
+    });
+  });
+
+  it("falls back to Tự động when the model picked no longer fits", () => {
+    expect(choiceThatFits("happy-wan", 4, 15, TABLE)).toBe("happy-wan");
+    expect(choiceThatFits("happy-wan", 4, 20, TABLE)).toBeNull();
   });
 });
 
