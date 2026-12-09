@@ -52,7 +52,7 @@ The operator sets how much one video may cost. The app picks the model and the l
   - for a video kept over budget (`keptOverBudget`), the larger of the budget and its exact price, × 1.3 (`startingCeilingUsd`).
 
   Changing the budget later does not move the ceiling of a video already started. A video started before its series had a budget has no ceiling.
-- **The runner holds what would pass it.** Each paid step's price is added to what is spent and in flight (`withinCeiling`). A step that would pass the ceiling is held; the other steps go on.
+- **The runner holds what would pass it.** Each paid step's price is added to what is spent, in flight, and still being sent (`withinCeiling`; without the last, a fixture run sent all speaking clips at once and passed the ceiling). A step that would pass the ceiling is held; the other steps go on.
   - When only held steps are left, and nothing is busy or in flight, the video stops with `atCeiling = { neededUsd, at }` (`heldAtCeiling`).
   - `neededUsd` is what is spent and in flight plus the cost to finish, minus the ceiling.
   - Other videos keep going.
