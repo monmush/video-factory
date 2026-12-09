@@ -256,7 +256,7 @@ export function StagingFocus({
               className={cn(summaryOpen && "bg-accent text-foreground")}
               onClick={() => setSummaryOpen(!summaryOpen)}
             >
-              Tóm tắt dàn dựng
+              Mô tả chung
             </Button>
           )}
           {whole.length > 0 && (
@@ -267,7 +267,7 @@ export function StagingFocus({
               className={cn(wishesOpen && "bg-accent text-foreground")}
               onClick={() => setWishesOpen(!wishesOpen)}
             >
-              Ý của bạn ({whole.length})
+              Yêu cầu cả video ({whole.length})
             </Button>
           )}
         </div>
