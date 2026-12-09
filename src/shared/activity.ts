@@ -26,6 +26,8 @@ export type ChatTurnOutcome = "done" | "stopped" | "error";
 
 export type MishapPlace = "frame" | "shot" | "segment";
 
+export type AgentToolOutcome = "done" | "failed" | "refused" | "quoted" | "no-such-tool";
+
 interface VideoRef {
   sessionId: string;
   scriptId: string;
@@ -98,6 +100,17 @@ export type ActivityEvent =
     }
   | { name: "chat-message"; sessionId: string; text: string; attachments: number }
   | { name: "chat-turn"; sessionId: string; ms: number; outcome: ChatTurnOutcome }
+  | {
+      name: "agent-tool";
+      tool: string;
+      args: Record<string, unknown>;
+      outcome: AgentToolOutcome;
+      ms: number;
+      sessionId?: string;
+      usd?: number;
+      error?: string;
+    }
+  | { name: "agent-connected"; client: string; clientVersion: string }
   | ({ name: "script-added" | "script-changed"; text: string } & ScriptRef)
   | ({ name: "script-removed" } & ScriptRef)
   | ({
@@ -168,6 +181,8 @@ export type ActivityEvent =
   | ({ name: "video-removed" } & VideoRef);
 
 export type ActivityName = ActivityEvent["name"];
+
+export type AgentToolEvent = Extract<ActivityEvent, { name: "agent-tool" }>;
 
 export type ActivityRecord = { at: string; run: string } & ActivityEvent;
 
