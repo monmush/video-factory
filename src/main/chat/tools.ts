@@ -11,6 +11,7 @@ import { failedUnpaid } from "../../shared/edit-in-place";
 import type { Asset, ChatPart, Script } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
 import { scenesText, waitingDrafts } from "../../shared/line-words";
+import { type LeftOutWhy, orderOpen, unsettledIds, type VideoOrder } from "../../shared/make-order";
 import { MAX_NOTES, NOTE_AREAS, type Note } from "../../shared/notes";
 import {
   fasterThanBrisk,
@@ -63,9 +64,11 @@ import {
   type ToolReach,
   type ToolTerms,
 } from "../agent/outside-policy";
+import { quotedReservation } from "../agent/outside-work";
 import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
 import { commitToVideos } from "../commit-videos";
+import { type OrderPlan, orderVideos, planOrder, stopOrder } from "../make-order";
 import { dataFile } from "../paths";
 import { setProduct } from "../product-change";
 import * as writer from "../script-writer";
@@ -98,6 +101,7 @@ interface ToolDef<S extends z.ZodRawShape> {
   shape: S;
   pending: string;
   cost: ToolCost;
+  needsOwnAi?: true;
   reach?: ToolReach;
   readOnly?: true;
   destructive?: true;
@@ -135,6 +139,7 @@ const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   shape: def.shape,
   pending: def.pending,
   cost: def.cost,
+  ...(def.needsOwnAi ? { needsOwnAi: def.needsOwnAi } : {}),
   ...(def.reach ? { reach: def.reach } : {}),
   ...(def.readOnly ? { readOnly: def.readOnly } : {}),
   ...(def.destructive ? { destructive: def.destructive } : {}),
@@ -729,6 +734,59 @@ function videoStateLine(
     case "done":
       return "xong";
   }
+}
+
+const LEFT_OUT_TEXT: Record<LeftOutWhy, string> = {
+  "staging-failed": "dàn dựng bị lỗi",
+  "over-maximum": "giá thật vượt mức tối đa, chờ người dùng giữ nút ở bước Video",
+  refused: "chưa tạo được",
+  gone: "kịch bản đã xóa",
+};
+
+async function scriptsForOrder(sessionId: string, numbers: number[] | undefined) {
+  const asked = [...new Set(numbers ?? [])];
+  const { scripts } = await pick(sessionId, asked);
+  const plan = await planOrder(
+    sessionId,
+    scripts.map((s) => s.id),
+  );
+  const { ws } = await board.findSession(sessionId);
+  const number = (id: string) => numberOf(plan.ordered, id);
+  const chosen = new Set([...plan.toMake, ...plan.blocked.map((c) => c.script)].map((s) => s.id));
+  const notOpen = scripts
+    .filter((s) => !chosen.has(s.id))
+    .map((s) =>
+      committedIds(plan.session, plan.ordered).includes(s.id)
+        ? `#${number(s.id)}: đã gửi làm video (make_videos)`
+        : `#${number(s.id)}: chưa có lời thoại xong`,
+    );
+  const blocked = plan.blocked.map(
+    (c) =>
+      `#${number(c.script.id)}: ${c.blockers.map((b) => blockerText(b, ws.assets)).join(", ")}`,
+  );
+  return { plan, number, skipped: [...blocked, ...notOpen] };
+}
+
+const orderPlanOf = (plan: OrderPlan) => ({
+  usd: plan.price.maxUsd,
+  state: [
+    ...plan.price.lines.map((l) => `${l.scriptId}:${l.staged}:${l.usd.toFixed(4)}`),
+    plan.price.maxUsd.toFixed(4),
+  ].join("|"),
+});
+
+function orderLines(plan: OrderPlan, number: (id: string) => number): string[] {
+  return plan.price.lines.map((line) => {
+    const script = plan.toMake.find((s) => s.id === line.scriptId);
+    return `- #${number(line.scriptId)} "${script?.title ?? ""}": ${line.staged ? "đã dàn dựng" : "chưa dàn dựng, sẽ dàn dựng trước"}, khoảng ${formatCost(line.usd)}`;
+  });
+}
+
+function openOrderLine(order: VideoOrder): string {
+  const left = order.leftOut.length
+    ? ` Bỏ ra ${order.leftOut.length}: ${[...new Set(order.leftOut.map((l) => LEFT_OUT_TEXT[l.why]))].join("; ")}.`
+    : "";
+  return `Lượt tạo video đang chạy: ${unsettledIds(order).length} đang dàn dựng hoặc chờ, ${order.started.length} đã bắt đầu, tối đa ${formatCost(order.maxUsd)}.${left} Dừng cả lượt bằng stop_video không có number.`;
 }
 
 const fixChangeShape = {
@@ -1549,7 +1607,9 @@ export const TOOLS = [
       if (!rows.length) return "Phiên này chưa có kịch bản nào có lời thoại.";
       const total = rows.reduce((n, r) => n + r.spent, 0);
       const waiting = rows.flatMap((r) => (r.review ? [r.review] : []));
+      const { session } = await board.findSession(host.sessionId);
       return [
+        orderOpen(session.order) ? openOrderLine(session.order) : "",
         rows.map((r) => r.line).join("\n"),
         total > 0 ? `Cả phiên đã dùng khoảng ${formatCost(total)}.` : "",
         waiting.length ? `${list(waiting)} ${PAUSE_HINT}` : "",
@@ -1615,14 +1675,68 @@ export const TOOLS = [
   }),
 
   define({
+    name: "make_videos_from_scripts",
+    description:
+      "Tạo nhiều video một lần từ kịch bản viết xong chưa gửi làm video, như nút giữ ở bước Kịch bản trong M5 Studio: ứng dụng tự dàn dựng (trên Claude của người dùng) rồi tạo từng video, video đầu xong trước, không dừng để duyệt. TỐN TIỀN. Giá là mức tối đa (ước tính cộng thêm phần dự phòng cho kịch bản chưa dàn dựng); ứng dụng không bao giờ chi quá mức đó. Lần gọi đầu (không có quote) chỉ báo việc sẽ làm và giá: báo người dùng, chỉ khi họ đồng ý mới gọi lại với quote. numbers bỏ trống: mọi kịch bản viết xong chưa gửi. Xem tiến độ bằng list_videos.",
+    shape: {
+      numbers: z.array(z.number().int().min(1)).min(1).max(30).optional(),
+    },
+    pending: "Tạo video từ kịch bản",
+    cost: "spends",
+    needsOwnAi: true,
+    reach: "outside",
+    async price({ numbers }, host) {
+      const { plan, number, skipped } = await scriptsForOrder(host.sessionId, numbers);
+      if (!plan.toMake.length) {
+        throw new Error(
+          `Không có kịch bản nào để tạo video.${skipped.length ? ` ${skipped.join(". ")}.` : ""}`,
+        );
+      }
+      return {
+        what: [
+          `Sẽ dàn dựng rồi tạo ${plan.toMake.length} video trong phiên ${plan.session.name}:`,
+          ...orderLines(plan, number),
+          plan.price.exact
+            ? `Cả lượt khoảng ${formatCost(plan.price.maxUsd)}.`
+            : `Ước tính ${formatCost(plan.price.estimateUsd)}; tối đa ${formatCost(plan.price.maxUsd)}. Video không vừa mức tối đa sẽ chờ người dùng giữ nút ở bước Video.`,
+          skipped.length ? `Không làm: ${skipped.join(". ")}.` : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        ...orderPlanOf(plan),
+      };
+    },
+    async run({ numbers }, host) {
+      const { plan } = await scriptsForOrder(host.sessionId, numbers);
+      assertPlanHolds(host.quoted, orderPlanOf(plan));
+      const count = plan.toMake.length;
+      host.label(`Tạo ${count} video từ kịch bản`);
+      const reserved = quotedReservation();
+      await orderVideos(
+        host.sessionId,
+        plan.toMake.map((s) => s.id),
+        plan.price.maxUsd,
+        { outside: true, askingTurn: host.log.messageId, ...(reserved ? { reserved } : {}) },
+      );
+      return `Đã nhận ${count} video, tối đa ${formatCost(plan.price.maxUsd)}. Dàn dựng đã bắt đầu; video tự tạo sau đó, video đầu xong trước. Phần không dùng tới được trả lại giới hạn mỗi ngày khi lượt xong. Người dùng thấy và dừng được ở bước Video. Xem tiến độ bằng list_videos.`;
+    },
+  }),
+
+  define({
     name: "stop_video",
     description:
-      "Dừng một video đang tạo hoặc đang chờ, như nút Dừng trong M5 Studio. Miễn phí; phần đã gửi đi có thể vẫn bị tính. Tạo tiếp sau bằng make_videos.",
-    shape: { number: z.number().int().min(1) },
+      "Dừng một video đang tạo hoặc đang chờ, như nút Dừng trong M5 Studio; không có number thì dừng tất cả, cả lượt đang dàn dựng (như nút Dừng tất cả). Miễn phí; phần đã gửi đi có thể vẫn bị tính. Tạo tiếp sau bằng make_videos.",
+    shape: { number: z.number().int().min(1).optional() },
     pending: "Dừng video",
     cost: "free",
     reach: "outside",
     async run({ number }, host) {
+      if (number === undefined) {
+        host.label("Dừng tất cả");
+        await stopOrder(host.sessionId);
+        await video.stopAll(host.sessionId);
+        return "Đã dừng tất cả. Kịch bản đã dàn dựng giữ dàn dựng của chúng.";
+      }
       const { scripts } = await pick(host.sessionId, [number]);
       const script = scripts[0] as Script;
       host.label(`Dừng video #${number}`);

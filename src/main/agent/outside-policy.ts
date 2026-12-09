@@ -4,6 +4,7 @@ export type ToolReach = "chat" | "chat-and-outside" | "outside";
 
 export interface ToolTerms {
   cost: ToolCost;
+  needsOwnAi?: true;
   reach?: ToolReach;
 }
 
@@ -19,7 +20,7 @@ export const offeredOutside = (terms: ToolTerms) =>
 
 export function outsideRefusal(terms: ToolTerms, ownTextAi: boolean): string | null {
   if (!offeredOutside(terms)) return NOT_OFFERED_OUTSIDE;
-  if (terms.cost === "own-ai" && !ownTextAi) return NEEDS_OWN_AI;
+  if ((terms.cost === "own-ai" || terms.needsOwnAi) && !ownTextAi) return NEEDS_OWN_AI;
   return null;
 }
 
