@@ -653,16 +653,16 @@ function save(key: string, job: VideoJob): Promise<unknown> {
   return write;
 }
 
-async function loadAll(): Promise<void> {
-  await loadAverages();
-  const ws = await getWorkspace();
+interface LoadedJob {
+  job: VideoJob;
+  folder: string;
+  changed: boolean;
+}
+
+async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
   const open = await openFalRequests();
-  const picked = (seriesId: string) => ws.series.find((s) => s.id === seriesId)?.models;
-  const seriesPlaceOf = (seriesId: string) =>
-    seriesPlaceId(
-      ws.series.find((s) => s.id === seriesId),
-      ws.assets,
-    );
+  const seriesOf = (seriesId: string) => ws.series.find((s) => s.id === seriesId);
+  const read: LoadedJob[] = [];
   for (const session of ws.sessions) {
     const dir = join(mediaDir(session.seriesId, session.id), "videos");
     const names = await readdir(dir).catch(() => [] as string[]);
@@ -677,60 +677,52 @@ async function loadAll(): Promise<void> {
       }
       try {
         const migrated = migrateJob(JSON.parse(raw));
-        let job = restartedClock(
-          followSeriesModels(withRecordedCharges(migrated), picked(migrated.seriesId)),
+        const series = seriesOf(migrated.seriesId);
+        const job = restartedClock(
+          followSeriesModels(withRecordedCharges(migrated), series?.models),
           Date.now(),
         );
         delete job.planning;
         delete job.planningSteps;
-        const pinned = withPlaceOfOldVideo(job, seriesPlaceOf(job.seriesId));
+        const pinned = withPlaceOfOldVideo(job, seriesPlaceId(series, ws.assets));
         const found = reconcileJob(pinned, open);
         if (found.attached.length) {
           console.log(`[video] ${name}: attached ${found.attached.join(", ")}`);
         }
-        const changed = found.job !== job;
-        job = found.job;
-        jobs.set(jobKey(job), job);
-        if (changed) await saveLoaded(jobKey(job), folder, job);
+        read.push({ job: found.job, folder, changed: found.job !== job });
       } catch (error) {
         console.warn(`[video] could not read ${name}/${JOB_FILE}:`, (error as Error).message);
       }
     }
   }
+  return read;
+}
+
+async function withStoreAsItIs(read: LoadedJob[]): Promise<LoadedJob[]> {
+  const staged = read.filter(({ job }) => stagedNotStarted(job));
+  const available = new Map<string, (job: VideoJob) => VideoJob>();
+  for (const seriesId of new Set(staged.map(({ job }) => job.seriesId))) {
+    available.set(seriesId, await availabilityIn(seriesId));
+  }
+  return read.map((loaded) => {
+    const follow = stagedNotStarted(loaded.job) ? available.get(loaded.job.seriesId) : undefined;
+    const job = follow ? follow(loaded.job) : loaded.job;
+    return job === loaded.job ? loaded : { ...loaded, job, changed: true };
+  });
+}
+
+async function loadAll(): Promise<void> {
+  await loadAverages();
+  const loadedJobs = await withStoreAsItIs(await readJobs(await getWorkspace()));
+  for (const { job } of loadedJobs) jobs.set(jobKey(job), job);
+  for (const { job, folder } of loadedJobs.filter(({ changed }) => changed)) {
+    writeJsonAtomic(join(folder, JOB_FILE), job).catch((error) =>
+      console.error(`[video] ${jobKey(job)}: could not save after loading`, error),
+    );
+  }
   const made = [...jobs.values()].map((job) => ({ job, folder: jobDir(job) }));
   await fileVideosMade(made.filter(({ job }) => !finishedVideo(job)));
   void fileVideosMade(made.filter(({ job }) => finishedVideo(job)));
-}
-
-const unsavedOnLoad = new Set<string>();
-let retryingSaves = false;
-
-async function saveLoaded(key: string, folder: string, job: VideoJob) {
-  try {
-    await writeJsonAtomic(join(folder, JOB_FILE), job);
-  } catch (error) {
-    unsavedOnLoad.add(key);
-    console.error(`[video] ${key}: could not save after loading; held until saved`, error);
-  }
-}
-
-function retryUnsavedJobs() {
-  if (retryingSaves || !unsavedOnLoad.size) return;
-  retryingSaves = true;
-  void (async () => {
-    for (const key of [...unsavedOnLoad]) {
-      const job = jobs.get(key);
-      try {
-        if (job) await save(key, job);
-        unsavedOnLoad.delete(key);
-      } catch (error) {
-        console.error(`[video] ${key}: still cannot save`, error);
-      }
-    }
-  })().finally(() => {
-    retryingSaves = false;
-    if (!unsavedOnLoad.size) schedule();
-  });
 }
 
 function ensureLoaded() {
@@ -991,8 +983,7 @@ class JobInUse extends Error {
 }
 
 const freeToReplace = (current: VideoJob | undefined) =>
-  !current ||
-  (!unsavedOnLoad.has(jobKey(current)) && (unstarted(current) || failedUnpaid(current)));
+  !current || unstarted(current) || failedUnpaid(current);
 
 async function boardNow(sessionId: string) {
   const ws = await getWorkspace();
@@ -2064,12 +2055,11 @@ function placesTaken(all: readonly VideoJob[]): Set<string> {
 
 function pump() {
   if (!loaded || !accepting) return;
-  retryUnsavedJobs();
   const all = [...jobs.values()];
 
   const now = Date.now();
   const planned = all
-    .filter((job) => !waitingForNetwork(job, now) && !unsavedOnLoad.has(jobKey(job)))
+    .filter((job) => !waitingForNetwork(job, now))
     .flatMap((job) => {
       const key = jobKey(job);
       return nextActions(job, busyFor(key)).map((action) => ({
