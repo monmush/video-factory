@@ -187,8 +187,7 @@ export const segmentGaveUp = (seg: JobSegment, message: string): JobSegment => (
   error: message,
 });
 
-export const resultKept = (item: { requestId?: string; resultUrl?: string }) =>
-  Boolean(item.requestId && item.resultUrl);
+export const requestKept = (item: { requestId?: string }) => Boolean(item.requestId);
 
 export function segmentLocalWorkFailed(seg: JobSegment, message: string): JobSegment {
   const failures = seg.failures + 1;
@@ -198,7 +197,7 @@ export function segmentLocalWorkFailed(seg: JobSegment, message: string): JobSeg
 }
 
 export const segmentRetried = (seg: JobSegment): JobSegment =>
-  resultKept(seg)
+  requestKept(seg)
     ? { ...seg, state: "rendering", retried: false, error: undefined }
     : segmentTriedAfresh(seg);
 

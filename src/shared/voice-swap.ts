@@ -2,7 +2,7 @@ import { type MishapKind, withMishaps } from "./mishaps";
 import {
   isRead,
   type JobSegment,
-  resultKept,
+  requestKept,
   type SegmentState,
   type SpeechBounds,
   speechCutOff,
@@ -122,7 +122,7 @@ export const swapFailed = (seg: JobSegment): seg is SwappingSegment =>
   seg.state === "failed" && seg.swap?.state === "failed";
 
 const swapAgain = (swap: VoiceSwap): VoiceSwap =>
-  resultKept(swap)
+  requestKept(swap)
     ? { ...swap, state: "rendering", retried: false, error: undefined }
     : { ...clearedSwapRequest(swap), state: "queued", retried: false, error: undefined };
 

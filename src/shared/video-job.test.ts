@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import { costToFinishUsd } from "./cost/estimate";
 import type { ScriptLine } from "./ipc";
 import { finished, NOW, placed, plannedJob, running, spoken, withStills } from "./job.fixture";
+import { keepsRunnerBusy } from "./paid-work";
+import { retryPriceUsd } from "./video-fix";
 import {
   frameFor,
   JOB_VERSION,
   type JobShot,
   jobPhase,
+  localWorkFailed,
   migrateJob,
   newJob,
   nextActions,
@@ -318,5 +321,114 @@ describe("jobs saved before there was one way of making videos", () => {
       ["speaker", 3.2, 7],
     ]);
     expect(frameFor(j, j.shots[0] as JobShot)?.file).toBe("frame-a.png");
+  });
+});
+
+describe("a paid result the app could not save", () => {
+  const URL = "https://fal.media/result";
+  const MOVING = 1;
+  const twice = (job: VideoJob, step: Parameters<typeof localWorkFailed>[1], id: string) =>
+    localWorkFailed(localWorkFailed(job, step, id, "disk full"), step, id, "disk full");
+  const actions = (job: VideoJob) => nextActions(job, new Set());
+
+  const pictureAnswered = (): VideoJob => {
+    const j = running(plannedJob());
+    patch(j.frames, 0, { requestId: "f0", resultUrl: URL });
+    return j;
+  };
+
+  it("keeps a picture's request, tries saving once more, then fails without sending again", () => {
+    const once = localWorkFailed(pictureAnswered(), { frame: "kf:master" }, "f0", "disk full");
+    expect(actions(once)).toContainEqual({ kind: "poll-frame", frame: "kf:master" });
+    const failed = twice(pictureAnswered(), { frame: "kf:master" }, "f0");
+    expect(failed.frames[0]).toMatchObject({ requestId: "f0", resultUrl: URL, error: "disk full" });
+    expect(actions(failed).filter((a) => "frame" in a && a.frame === "kf:master")).toEqual([]);
+    const settled = settle(failed);
+    expect(settled.status).toBe("failed");
+    expect(keepsRunnerBusy(settled)).toBe(false);
+    expect(resumesOnStart(settled)).toBe(false);
+  });
+
+  it("tries saving a failed picture again on resume, with no new request", () => {
+    const resumed = running(
+      resumeJob(settle(twice(pictureAnswered(), { frame: "kf:master" }, "f0")), NOW),
+    );
+    expect(actions(resumed)).toContainEqual({ kind: "poll-frame", frame: "kf:master" });
+    expect(actions(resumed)).not.toContainEqual({ kind: "frame", frame: "kf:master" });
+  });
+
+  const clipAnswered = (): VideoJob => {
+    const j = readyForShots();
+    patch(j.shots, MOVING, { state: "rendering", requestId: "c1", resultUrl: URL });
+    return j;
+  };
+
+  it("keeps a moving clip's request through two failures and never sends it again", () => {
+    const failed = twice(clipAnswered(), { shot: MOVING }, "c1");
+    expect(failed.shots[MOVING]).toMatchObject({
+      state: "failed",
+      requestId: "c1",
+      resultUrl: URL,
+    });
+    const forShot = actions(failed).filter((a) => "index" in a && a.index === MOVING);
+    expect(forShot).toEqual([]);
+  });
+
+  it("Thử lại on such a clip saves it again for nothing; a new model asks anew", () => {
+    const failed = settle(twice(clipAnswered(), { shot: MOVING }, "c1"));
+    const retried = retryShot(failed, MOVING, NOW);
+    expect(actions(retried)).toContainEqual({ kind: "poll-shot", index: MOVING });
+    expect(retryPriceUsd(failed, MOVING)).toBe(0);
+    expect(costToFinishUsd(failed)).toBe(costToFinishUsd(clipAnswered()));
+    const remade = retryShot(failed, MOVING, NOW, undefined, "wan-3");
+    expect(remade.shots[MOVING]).toMatchObject({ state: "queued", requestId: undefined });
+    expect(retryPriceUsd(failed, MOVING, undefined, "wan-3")).toBeGreaterThan(0);
+  });
+
+  it("resuming a video keeps the paid clip and fetches it again", () => {
+    const resumed = resumeJob(stopJob(twice(clipAnswered(), { shot: MOVING }, "c1"), NOW), NOW);
+    expect(resumed.shots[MOVING]).toMatchObject({ state: "rendering", requestId: "c1" });
+  });
+
+  it("keeps a voice sample's request, and resuming fetches it again", () => {
+    const j = running(plannedJob());
+    j.voices = j.voices?.map((v, i) =>
+      i === 0 ? { ...v, ready: false, requestId: "v1", resultUrl: URL } : v,
+    );
+    const failed = settle(twice(j, { voice: "a" }, "v1"));
+    expect(failed.status).toBe("failed");
+    expect(failed.voices?.[0]).toMatchObject({ requestId: "v1", resultUrl: URL });
+    expect(actions(failed).some((a) => a.kind.endsWith("voice"))).toBe(false);
+    expect(actions(running(resumeJob(failed, NOW)))).toContainEqual({
+      kind: "poll-voice",
+      voice: "a",
+    });
+  });
+
+  it("drops a sound whose result cannot be saved twice, without buying it again", () => {
+    const j = readyForShots({
+      sounds: [
+        {
+          id: "rain",
+          role: "ambience",
+          text: "rain",
+          seconds: 4,
+          loop: true,
+          attempts: 0,
+          requestId: "s1",
+          resultUrl: URL,
+        },
+      ],
+    });
+    const once = localWorkFailed(j, { sound: "rain" }, "s1", "disk full");
+    expect(actions(once)).toContainEqual({ kind: "poll-sound", sound: "rain" });
+    const dropped = twice(j, { sound: "rain" }, "s1");
+    expect(dropped.sounds?.[0]?.dropped).toBe(true);
+    expect(actions(dropped).some((a) => a.kind.endsWith("sound"))).toBe(false);
+  });
+
+  it("never touches a step that has moved on to another request", () => {
+    const j = clipAnswered();
+    expect(localWorkFailed(j, { shot: MOVING }, "older", "disk full")).toEqual(j);
   });
 });

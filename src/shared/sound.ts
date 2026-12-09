@@ -191,6 +191,16 @@ export function soundAttemptFailed(sound: JobSound, message: string): JobSound {
   };
 }
 
+export function soundLocalWorkFailed(sound: JobSound, message: string): JobSound {
+  const attempts = sound.attempts + 1;
+  return {
+    ...sound,
+    attempts,
+    error: message,
+    ...(attempts >= MAX_SOUND_ATTEMPTS ? { dropped: true } : {}),
+  };
+}
+
 export interface PlacedLayer {
   layer: AudioLayer;
   start: number;

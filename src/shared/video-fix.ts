@@ -19,7 +19,7 @@ import {
   heardOf,
   isRead,
   type JobSegment,
-  resultKept,
+  requestKept,
   segmentRemade,
   speechTimeline,
 } from "./speech";
@@ -653,7 +653,7 @@ export function fixScope(job: VideoJob, changes: FixChange[], now: string) {
 
 export const settled = (job: VideoJob) =>
   !job.shots.some((s) => s.state === "rendering") &&
-  !job.frames.some((f) => !f.file && f.requestId) &&
+  !job.frames.some((f) => !f.file && f.requestId && !f.error) &&
   !(job.segments ?? []).some(segmentAtWork);
 
 const segmentAtWork = (s: JobSegment) =>
@@ -700,9 +700,10 @@ export function retryPriceUsd(
   const segment = failedSegmentAt(job, index);
   const retried = segment && next.segments?.find((s) => s.id === segment.id);
   if (retried && swapping(retried) && swapFailed(segment)) {
-    return resultKept(retried.swap) ? 0 : swapEstimateUsd(next, retried);
+    return requestKept(retried.swap) ? 0 : swapEstimateUsd(next, retried);
   }
-  if (retried) return resultKept(retried) ? 0 : clipAndSwapUsd(next, retried);
+  if (retried) return requestKept(retried) ? 0 : clipAndSwapUsd(next, retried);
   const shot = next.shots[index];
+  if (shot && requestKept(shot)) return 0;
   return shot && madeByProvider(shot) ? shotEstimateUsd(next, shot) : null;
 }

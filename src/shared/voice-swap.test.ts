@@ -285,17 +285,18 @@ describe("the new voice and the lips", () => {
 });
 
 describe("a paid replacement whose result could not be used on this machine", () => {
+  const SWAP_REQUEST = `req-swap-${FIRST}`;
   const answered = () => swapAnswered(swapSent(clipHeard(clipSent(onLite()))));
   const failedTwice = () =>
     localWorkFailed(
-      localWorkFailed(answered(), { swap: FIRST }, SWAP_URL, "disk full"),
+      localWorkFailed(answered(), { swap: FIRST }, SWAP_REQUEST, "disk full"),
       { swap: FIRST },
-      SWAP_URL,
+      SWAP_REQUEST,
       "disk full",
     );
 
   it("keeps the request and its result, tries the work once more, then fails", () => {
-    const once = localWorkFailed(answered(), { swap: FIRST }, SWAP_URL, "disk full");
+    const once = localWorkFailed(answered(), { swap: FIRST }, SWAP_REQUEST, "disk full");
     expect(segmentOf(once).swap).toMatchObject({
       state: "rendering",
       requestId: "req-swap-line-1-1",

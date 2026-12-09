@@ -2733,7 +2733,7 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
     try {
       result = await (frame.endpoint ? pollLiveFrame(job, frame) : pollFrame(job, frame));
     } catch (error) {
-      await pollThrew(key, { frame: frameId }, error);
+      await pollThrew(key, { frame: frameId }, frame.requestId, error);
       return;
     }
     await online(key);
@@ -2797,8 +2797,7 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
       return;
     }
   } catch (error) {
-    if (await offline(key, error)) return;
-    await frameFailed(key, frameId, resultFailure(error));
+    await keptResultFailed(key, { frame: frameId }, frame.requestId, error);
     return;
   }
   await update(key, (j) => {
@@ -2820,27 +2819,36 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
   });
 }
 
-async function pollThrew(key: string, step: JobStep, error: unknown) {
+const UNKNOWN_TO_FAL = 404;
+
+async function pollThrew(key: string, step: JobStep, requestId: string, error: unknown) {
   if (await offline(key, error)) return;
   console.warn("[video] poll:", error);
-  await update(key, (j) =>
-    stepReportedFailure(j, step, (error as Error).message || String(error), mishapOfError(error)),
-  );
+  const message = (error as Error).message || String(error);
+  if ((error as { status?: unknown }).status === UNKNOWN_TO_FAL) {
+    await update(key, (j) => stepReportedFailure(j, step, message, mishapOfError(error)));
+    return;
+  }
+  await update(key, (j) => localWorkFailed(j, step, requestId, message));
 }
 
-async function keptResultFailed(
+async function keptResultFailed(key: string, step: JobStep, requestId: string, error: unknown) {
+  if (await offline(key, error)) return;
+  await keptResultFailedOffNetwork(key, step, requestId, error);
+}
+
+async function keptResultFailedOffNetwork(
   key: string,
-  step: { segment: string } | { swap: string },
-  url: string,
+  step: JobStep,
+  requestId: string,
   error: unknown,
 ) {
-  if (await offline(key, error)) return;
   if (resultLinkGone((error as { status?: unknown }).status)) {
     await update(key, (j) => stepReportedFailure(j, step, resultFailure(error)));
     return;
   }
   console.warn("[video] work on a paid result:", error);
-  await update(key, (j) => localWorkFailed(j, step, url, resultFailure(error)));
+  await update(key, (j) => localWorkFailed(j, step, requestId, resultFailure(error)));
 }
 
 function resultFailure(error: unknown): string {
@@ -2931,7 +2939,7 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
     try {
       result = await pollMotion(job, shot);
     } catch (error) {
-      await pollThrew(key, { shot: index }, error);
+      await pollThrew(key, { shot: index }, shot.requestId, error);
       return;
     }
     await online(key);
@@ -2980,8 +2988,7 @@ async function runPollShot(key: string, job: VideoJob, index: number) {
     await online(key);
     clipSec = await probeSeconds(join(dir, clip));
   } catch (error) {
-    if (await offline(key, error)) return;
-    await update(key, (j) => stepReportedFailure(j, { shot: index }, resultFailure(error)));
+    await keptResultFailed(key, { shot: index }, shot.requestId, error);
     return;
   }
   if (await clipRejected(key, job, shot, url, clip)) return;
@@ -3200,7 +3207,13 @@ async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment)
   }
 }
 
-async function keepReading(key: string, job: VideoJob, segment: JobSegment, url: string) {
+async function keepReading(
+  key: string,
+  job: VideoJob,
+  segment: JobSegment,
+  paid: { requestId: string; url: string },
+) {
+  const { requestId, url } = paid;
   const id = segment.id;
   const dir = jobDir(job);
   const clip = revFile(job, `speech-${id}`, "mp3");
@@ -3212,7 +3225,7 @@ async function keepReading(key: string, job: VideoJob, segment: JobSegment, url:
     clipSec = await probeSeconds(join(dir, clip));
     speech = await heardSpeech(join(dir, clip), clipSec);
   } catch (error) {
-    await keptResultFailed(key, { segment: id }, url, error);
+    await keptResultFailed(key, { segment: id }, requestId, error);
     return;
   }
   if (!speech) {
@@ -3236,7 +3249,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     try {
       result = await pollSegment(job, segment);
     } catch (error) {
-      await pollThrew(key, { segment: id }, error);
+      await pollThrew(key, { segment: id }, segment.requestId, error);
       return;
     }
     await online(key);
@@ -3275,7 +3288,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     measuredSince("shot", Date.parse(segment.submittedAt ?? ""));
   }
   if (isRead(segment)) {
-    await keepReading(key, job, segment, url);
+    await keepReading(key, job, segment, { requestId: segment.requestId, url });
     return;
   }
   const frame = job.frames.find((f) => f.id === segment.frame);
@@ -3294,8 +3307,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
     await online(key);
     clipSec = await probeSeconds(join(dir, clip));
   } catch (error) {
-    if (await offline(key, error)) return;
-    await update(key, (j) => stepReportedFailure(j, { segment: id }, resultFailure(error)));
+    await keptResultFailed(key, { segment: id }, segment.requestId, error);
     return;
   }
   const added = await clipAddedLettering({
@@ -3318,9 +3330,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
   try {
     speech = await heardSpeech(join(dir, clip), clipSec);
   } catch (error) {
-    await update(key, (j) =>
-      stepReportedFailure(j, { segment: id }, resultFailure(error), mishapOfError(error)),
-    );
+    await keptResultFailed(key, { segment: id }, segment.requestId, error);
     return;
   }
   if (!speech) {
@@ -3398,7 +3408,8 @@ const patchSwapOf = (key: string, id: string) => (patch: Partial<VoiceSwap>) =>
 
 async function runPollSwap(key: string, job: VideoJob, id: string) {
   const segment = job.segments?.find((s) => s.id === id);
-  if (!segment || !swapping(segment) || !segment.swap.requestId) return;
+  const requestId = segment?.swap?.requestId;
+  if (!segment || !swapping(segment) || !requestId) return;
   const { swap } = segment;
   let url = swap.resultUrl;
   if (!url) {
@@ -3406,7 +3417,7 @@ async function runPollSwap(key: string, job: VideoJob, id: string) {
     try {
       result = await pollSwap(job, segment);
     } catch (error) {
-      await pollThrew(key, { swap: id }, error);
+      await pollThrew(key, { swap: id }, requestId, error);
       return;
     }
     await online(key);
@@ -3448,10 +3459,16 @@ async function runPollSwap(key: string, job: VideoJob, id: string) {
       ),
     }));
   }
-  await keepSwap(key, job, segment, url);
+  await keepSwap(key, job, segment, { requestId, url });
 }
 
-async function keepSwap(key: string, job: VideoJob, segment: SwappingSegment, url: string) {
+async function keepSwap(
+  key: string,
+  job: VideoJob,
+  segment: SwappingSegment,
+  paid: { requestId: string; url: string },
+) {
+  const { requestId, url } = paid;
   const id = segment.id;
   const dir = jobDir(job);
   const clip = revFile(job, `speech-${id}-voice`, "mp4");
@@ -3468,7 +3485,7 @@ async function keepSwap(key: string, job: VideoJob, segment: SwappingSegment, ur
     clipSec = await probeSeconds(join(dir, clip));
     speech = await heardSpeech(join(dir, clip), clipSec);
   } catch (error) {
-    await keptResultFailed(key, { swap: id }, url, error);
+    await keptResultFailed(key, { swap: id }, requestId, error);
     return;
   }
   if (!speech) {
@@ -3577,7 +3594,7 @@ async function runPollVoice(key: string, job: VideoJob, id: string) {
     try {
       result = await pollVoice(job, voice);
     } catch (error) {
-      await pollThrew(key, { voice: id }, error);
+      await pollThrew(key, { voice: id }, voice.requestId, error);
       return;
     }
     await online(key);
@@ -3620,8 +3637,7 @@ async function runPollVoice(key: string, job: VideoJob, id: string) {
     await downloadVoice(url, voice);
     await online(key);
   } catch (error) {
-    if (await offline(key, error)) return;
-    await update(key, (j) => stepReportedFailure(j, { voice: id }, resultFailure(error)));
+    await keptResultFailed(key, { voice: id }, voice.requestId, error);
     return;
   }
   await patchVoiceOf(key, id, voiceMade);
@@ -3667,7 +3683,7 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
       result = await maker.poll(job, sound);
     } catch (error) {
       if (isNetworkError(error)) return;
-      await soundFailed(key, id, (error as Error).message || String(error));
+      await soundPollThrew(key, id, sound.requestId, error);
       return;
     }
     if (gaveNoAnswerInTime("sound", sound.submittedAt, Date.now(), result.state)) {
@@ -3707,8 +3723,19 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
     await patchSoundOf(key, id)({ file, fileSec, error: undefined });
   } catch (error) {
     if (isNetworkError(error)) return;
-    await soundFailed(key, id, resultFailure(error));
+    await keptResultFailedOffNetwork(key, { sound: id }, sound.requestId, error);
   }
+}
+
+async function soundPollThrew(key: string, id: string, requestId: string, error: unknown) {
+  if ((error as { status?: unknown }).status === UNKNOWN_TO_FAL) {
+    await soundFailed(key, id, (error as Error).message || String(error));
+    return;
+  }
+  console.warn("[video] sound poll:", error);
+  await update(key, (j) =>
+    localWorkFailed(j, { sound: id }, requestId, (error as Error).message || String(error)),
+  );
 }
 
 async function soundLayers(job: VideoJob, shots: JobShot[], totalSec: number) {

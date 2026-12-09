@@ -86,9 +86,9 @@ export function keptVoices<J extends VoicedJob>(job: J, choices: readonly VoiceC
 
 export const voiceToSend = (v: JobVoice) => !v.ready && !v.requestId && !v.error;
 
-export const voiceInFlight = (v: JobVoice) => !v.ready && Boolean(v.requestId);
+export const voiceInFlight = (v: JobVoice) => !v.ready && Boolean(v.requestId) && !v.error;
 
-export const voiceFailed = (v: JobVoice) => !v.ready && !v.requestId && Boolean(v.error);
+export const voiceFailed = (v: JobVoice) => !v.ready && Boolean(v.error);
 
 const notSent = {
   requestId: undefined,
@@ -103,6 +103,10 @@ export const voiceWithdrawn = (v: JobVoice): JobVoice => ({ ...v, ...notSent });
 export function voiceAttemptFailed(v: JobVoice, message: string): JobVoice {
   const reset = { ...v, ...notSent };
   return v.retried ? { ...reset, error: message } : { ...reset, retried: true, error: undefined };
+}
+
+export function voiceLocalWorkFailed(v: JobVoice, message: string): JobVoice {
+  return v.retried ? { ...v, error: message } : { ...v, retried: true };
 }
 
 export const voiceRetried = (v: JobVoice): JobVoice =>
