@@ -52,7 +52,7 @@ Since 4 December 2026 the full list (17 video models, 5 picture models, 2 sound 
 
 | Model | Speech endpoint and request | Motion endpoint and request |
 | --- | --- | --- |
-| Wan 3.0 (Tự động) | `alibaba/wan-3.0/reference-to-video`, $0.05: `reference_image_urls: [still]`, `reference_audio_urls: [voice]`, 2–30 s, 720p, 9:16, `audio: true`; no start frame (2 units/s assumed, unmeasured) | `alibaba/wan-3.0/image-to-video`, $0.05: `start_image_url`, 720p, `audio: false` (1 unit/s assumed) |
+| Wan 3.0 (Tự động until 9 December 2026, now Happy Wan: [models](MODEL_DECISIONS.md)) | `alibaba/wan-3.0/reference-to-video`, $0.05: `reference_image_urls: [still]`, `reference_audio_urls: [voice]`, 2–30 s, 720p, 9:16, `audio: true`; no start frame (2 units/s assumed, unmeasured) | `alibaba/wan-3.0/image-to-video`, $0.05: `start_image_url`, 720p, `audio: false` (1 unit/s assumed) |
 | MiniMax H3 Max | `minimax/h3-max/reference-to-video`, $0.05: `image_url: still` (first frame), `reference_image_urls: [still]`, `reference_audio_urls: [voice]`, 1–15 s, 768P, 9:16, no prompt expansion (1 unit/s assumed; output may run ~0.7 s long) | `minimax/h3-max/image-to-video`, $0.0375: `image_url`, 768P (1 unit/s assumed) |
 
 The voice sample is uploaded with the still for every speech request (never in fixture mode); a sample longer than the model accepts is cut to that length first, and a model that needs a longer sample than the character has is passed over. A speaking clip rejected for lettering is redone on the next model in turn (the chosen one, Wan 3.0, MiniMax H3 Max) with the same voice sample. The prompt names the picture and the voice the way each model reads them ("Image 1" and "Audio 1", "@Image1" and "@Audio1", or Vidu's bracket names).

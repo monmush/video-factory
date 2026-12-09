@@ -1,5 +1,8 @@
 import { buildDirection } from "./build-direction";
 import { AUTO_MODELS, type JobModels } from "./models";
+
+export const WAN_3_MODELS: JobModels = { ...AUTO_MODELS, speech: "wan-3", motion: "wan-3" };
+
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { builtinRecipe } from "./recipe";
 import { readShotList, type ShotListAnswer } from "./shot-list";
@@ -26,7 +29,7 @@ export function withMovingWide(given: ShotListAnswer = answer()): ShotListAnswer
 }
 
 export function plannedJob(
-  models: JobModels = AUTO_MODELS,
+  models: JobModels = WAN_3_MODELS,
   given: ShotListAnswer = withMovingWide(),
 ): VideoJob {
   const { list, errors } = readShotList(given, CTX, { motion: true, sound: false });

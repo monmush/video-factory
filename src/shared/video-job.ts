@@ -796,7 +796,7 @@ const startedToPay = (job: Pick<VideoJob, "status" | "dialogue" | "charges">) =>
 function nativeJob(job: SavedJob): VideoJob {
   const video = LEVELS_THAT_SPOKE_WITH_MINIMAX.includes(job.level ?? "")
     ? "minimax-h3-max"
-    : AUTO_MODELS.speech;
+    : "wan-3";
   const kept = withoutOldModelFields(job);
   return {
     ...kept,

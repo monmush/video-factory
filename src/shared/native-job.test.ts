@@ -21,6 +21,7 @@ import {
   withStills,
   withVoices,
 } from "./job.fixture";
+import { AUTO_MODELS } from "./models";
 import { reconcileJob, withSending } from "./request-reconcile";
 import type { JobSegment } from "./speech";
 import { applyFix } from "./video-fix";
@@ -160,7 +161,7 @@ describe("the series' models are taken when the first paid request is sent", () 
   const h3 = { speech: "minimax-h3-max" as const, motion: "minimax-h3-max" as const };
 
   it("a video follows the series until then, and keeps its models after", () => {
-    const job = plannedJob();
+    const job = plannedJob(AUTO_MODELS);
     expect(followSeriesModels(job, h3).models).toEqual({
       image: "gpt-image",
       speech: "minimax-h3-max",

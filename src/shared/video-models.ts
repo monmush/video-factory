@@ -201,42 +201,6 @@ const swappedSpeech = (
 
 export const VIDEO_MODELS = [
   {
-    id: "wan-3",
-    name: "Wan 3.0",
-    lengths: { min: 2, max: 30 },
-    encodeSec: whole,
-    speech: {
-      endpoint: "alibaba/wan-3.0/reference-to-video",
-      usdPerSec: VIDEO_USD_PER_SEC.wan.speech,
-      voiceSec: WAN_VOICE,
-      names: NUMBERED,
-      input: wanSpeech,
-    },
-    motion: {
-      endpoint: "alibaba/wan-3.0/image-to-video",
-      usdPerSec: VIDEO_USD_PER_SEC.wan.motion,
-      input: wanMotion,
-    },
-  },
-  {
-    id: "wan-3-prime",
-    name: "Wan 3.0 Prime",
-    lengths: { min: 2, max: 30 },
-    encodeSec: whole,
-    speech: {
-      endpoint: "alibaba/wan-3.0-prime/reference-to-video",
-      usdPerSec: 0.14,
-      voiceSec: WAN_VOICE,
-      names: NUMBERED,
-      input: wanSpeech,
-    },
-    motion: {
-      endpoint: "alibaba/wan-3.0-prime/image-to-video",
-      usdPerSec: 0.14,
-      input: wanMotion,
-    },
-  },
-  {
     id: "happy-wan",
     name: "Happy Wan",
     lengths: { min: 2, max: 45 },
@@ -269,6 +233,42 @@ export const VIDEO_MODELS = [
     motion: {
       endpoint: "alibaba/happy-wan/prime/image-to-video",
       usdPerSec: HAPPY_WAN_PRIME_USD_PER_SEC,
+      input: wanMotion,
+    },
+  },
+  {
+    id: "wan-3",
+    name: "Wan 3.0",
+    lengths: { min: 2, max: 30 },
+    encodeSec: whole,
+    speech: {
+      endpoint: "alibaba/wan-3.0/reference-to-video",
+      usdPerSec: VIDEO_USD_PER_SEC.wan.speech,
+      voiceSec: WAN_VOICE,
+      names: NUMBERED,
+      input: wanSpeech,
+    },
+    motion: {
+      endpoint: "alibaba/wan-3.0/image-to-video",
+      usdPerSec: VIDEO_USD_PER_SEC.wan.motion,
+      input: wanMotion,
+    },
+  },
+  {
+    id: "wan-3-prime",
+    name: "Wan 3.0 Prime",
+    lengths: { min: 2, max: 30 },
+    encodeSec: whole,
+    speech: {
+      endpoint: "alibaba/wan-3.0-prime/reference-to-video",
+      usdPerSec: 0.14,
+      voiceSec: WAN_VOICE,
+      names: NUMBERED,
+      input: wanSpeech,
+    },
+    motion: {
+      endpoint: "alibaba/wan-3.0-prime/image-to-video",
+      usdPerSec: 0.14,
       input: wanMotion,
     },
   },
@@ -503,7 +503,7 @@ export const VIDEO_MODELS = [
 
 export type VideoModelId = (typeof VIDEO_MODELS)[number]["id"];
 
-export const AUTO_VIDEO_MODEL: VideoModelId = "wan-3";
+export const AUTO_VIDEO_MODEL: VideoModelId = "happy-wan";
 
 export const FALLBACK_VIDEO_MODELS: readonly VideoModelId[] = ["wan-3", "minimax-h3-max"];
 

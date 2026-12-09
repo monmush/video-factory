@@ -6,15 +6,15 @@ Decided 4 December 2026 on the owner's request: offer the top models the provide
 
 ## Who chooses, and why it stays simple
 
-The operator is not a video or AI expert. "Tự động" is the default for every kind, and a person who never opens the menu gets Wan 3.0 for video, GPT Image 2.6 for pictures and Sound Effects v3 for sound. A named model is for someone who knows what they want or is comparing. Every row in a menu shows a price, so a model that costs five times more is never picked blind.
+The operator is not a video or AI expert. "Tự động" is the default for every kind, and a person who never opens the menu gets Happy Wan for video (Wan 3.0 until 9 December 2026), GPT Image 2.6 for pictures and Sound Effects v3 for sound. A named model is for someone who knows what they want or is comparing. Every row in a menu shows a price, so a model that costs five times more is never picked blind.
 
 ## Four kinds of work
 
 | Kind | What it makes | Tự động |
 | --- | --- | --- |
 | Hình ảnh | every picture a scene starts from | GPT Image 2.6 |
-| Video nhân vật nói | a clip where a character says a line in their own voice | Wan 3.0 |
-| Video cảnh quay | a clip where nobody speaks | Wan 3.0 |
+| Video nhân vật nói | a clip where a character says a line in their own voice | Happy Wan |
+| Video cảnh quay | a clip where nobody speaks | Happy Wan |
 | Hiệu ứng âm thanh | the room sound and the spot sounds | Sound Effects v3 |
 
 The earlier single "Video" kind is split in two because the two jobs need different abilities, and most video models can do only the second. A choice saved under "Video" before the split counts for both.
@@ -29,9 +29,9 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 
 | Model | Clip length | About, per second |
 | --- | --- | --- |
-| Wan 3.0 (Tự động) | 2–30 s | $0.10 |
+| Wan 3.0 | 2–30 s | $0.10 |
 | Wan 3.0 Prime | 2–30 s | $0.14 |
-| Happy Wan | 2–45 s | $0.10 |
+| Happy Wan (Tự động) | 2–45 s | $0.10 |
 | Happy Wan Prime | 2–45 s | $0.14 |
 | MiniMax H3 Max | 1–15 s | $0.08 |
 | MiniMax H3 Max Turbo | 1–15 s | $0.08 |
@@ -69,7 +69,7 @@ Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot'
 - **FLUX 3.1 replaces FLUX 3** for pictures: $0.03 a picture for a video's scenes (1K), $0.06 in the library (2K). A series, video or scene saved on FLUX 3 now uses FLUX 3.1. A picture FLUX 3 already made is still listed as FLUX 3.
 - **Nano Banana 3** for pictures: about $0.07 a picture, in a video (1K) and in the library (2K). It is billed by tokens, like Nano Banana 2.1.
 
-None of them has run in the app. The only paid call was one Nano Banana 3 price check outside the app, with 8 references at 1K; it worked. "Tự động" stays Wan 3.0 until a paid test of Vietnamese speech on Happy Wan.
+None of them has run in the app. The only paid call was one Nano Banana 3 price check outside the app, with 8 references at 1K; it worked. On the same day the owner made Happy Wan the "Tự động" model for both kinds of video, without a paid test first, because it costs the same as Wan 3.0 and is newer. A video already paying keeps the model it started with. The fallbacks stay Wan 3.0 then MiniMax H3 Max, the two models that have run live, so a scene Happy Wan refuses is still made. Whether Happy Wan speaks Vietnamese well and keeps the voice of the sample is not yet known.
 
 **Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).
 
