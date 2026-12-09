@@ -12,3 +12,11 @@ export async function commitToVideos(
   await video.assertStaged(sessionId, ids);
   return approveSession(sessionId, ids);
 }
+
+export async function commitBeforeStaging(
+  sessionId: string,
+  scriptIds: string[],
+  askingTurn?: string,
+): Promise<Session> {
+  return approveSession(sessionId, await board.scriptsToCommit(sessionId, scriptIds, askingTurn));
+}

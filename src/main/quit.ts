@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog } from "electron";
 import { type Confirmation, quitConfirmation, windowCloseConfirmation } from "../shared/paid-work";
+import { videosWaitingInOrders } from "./make-order";
 import { blockingPaidCalls } from "./paid-calls";
 import { finishWorkAndShutDown, saveAndShutDown } from "./shutdown";
 import { paidWorkNow } from "./video/runner";
@@ -46,7 +47,11 @@ async function leave(shutDown: () => Promise<void>) {
 }
 
 async function askThenQuit() {
-  const text = quitConfirmation(paidWorkNow(), blockingPaidCalls());
+  const work = paidWorkNow();
+  const text = quitConfirmation(
+    { ...work, videos: work.videos + videosWaitingInOrders() },
+    blockingPaidCalls(),
+  );
   if (text) {
     leaving = "asking";
     question = new AbortController();

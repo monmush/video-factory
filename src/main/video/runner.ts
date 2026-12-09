@@ -452,6 +452,13 @@ function emit(job: VideoJob) {
 let makingShown = "{}";
 
 let batchesSeen: BatchesSeen = {};
+let ordered: Record<string, readonly string[]> = {};
+
+export function noteOrdered(sessionId: string, scriptIds: readonly string[]) {
+  const { [sessionId]: _, ...others } = ordered;
+  ordered = scriptIds.length ? { ...others, [sessionId]: scriptIds } : others;
+  noticeMaking();
+}
 
 function noticeMaking() {
   const counts = videosBeingMadeNow();
@@ -467,7 +474,7 @@ function noticeMaking() {
 }
 
 function tellSettledBatches() {
-  const watched = watchBatches(batchesSeen, [...jobs.values()]);
+  const watched = watchBatches(batchesSeen, [...jobs.values()], ordered);
   batchesSeen = watched.seen;
   for (const outcome of watched.settled.filter(worthTelling)) void tell(outcome);
 }
@@ -872,6 +879,11 @@ function schedule() {
   }, 50);
 }
 
+export async function jobsInSeries(seriesId: string): Promise<VideoJob[]> {
+  await ensureLoaded();
+  return [...jobs.values()].filter((j) => j.seriesId === seriesId);
+}
+
 export async function jobsFor(sessionId: string): Promise<VideoJob[]> {
   await ensureLoaded();
   return [...jobs.values()].filter((j) => j.sessionId === sessionId);
@@ -1190,6 +1202,16 @@ export async function carryToCopy(
 
 const stagings = new Map<string, AbortController>();
 const stagingWaits = new StagingWaits();
+const stagingSettledListeners = new Set<(sessionId: string) => void>();
+
+export function onStagingSettled(listener: (sessionId: string) => void): () => void {
+  stagingSettledListeners.add(listener);
+  return () => stagingSettledListeners.delete(listener);
+}
+
+function tellStagingSettled(sessionId: string) {
+  for (const listener of stagingSettledListeners) listener(sessionId);
+}
 
 function stageWhatWaited(key: string, sessionId: string, scriptId: string) {
   if (stagings.has(key) || preparing.has(key)) return;
@@ -1215,7 +1237,10 @@ async function beginStaging(key: string): Promise<void> {
   }
   void finishStaging(key, planning, staging)
     .catch(logStaging)
-    .finally(() => stageWhatWaited(key, job.sessionId, job.scriptId));
+    .finally(() => {
+      stageWhatWaited(key, job.sessionId, job.scriptId);
+      tellStagingSettled(job.sessionId);
+    });
 }
 
 async function finishStaging(key: string, planning: VideoJob | null, staging: AbortController) {
@@ -1520,7 +1545,7 @@ export async function changesInPlace(
   return editsInPlace(sent, jobs.get(keyOf(sessionId, scriptId)));
 }
 
-export async function runAll(sessionId: string): Promise<null> {
+export async function runAll(sessionId: string, only?: readonly string[]): Promise<null> {
   await ensureLoaded();
   const ws = await getWorkspace();
   const session = ws.sessions.find((s) => s.id === sessionId);
@@ -1532,7 +1557,9 @@ export async function runAll(sessionId: string): Promise<null> {
     const script = find(scriptId);
     return Boolean(job && script && makeableNow(job, script, placeNow, all));
   };
-  const committed = committedIds(session, board.scripts);
+  const committed = committedIds(session, board.scripts).filter(
+    (scriptId) => !only || only.includes(scriptId),
+  );
   const placeLost = committed.some((scriptId) => {
     const job = jobs.get(keyOf(sessionId, scriptId));
     const script = find(scriptId);

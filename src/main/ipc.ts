@@ -51,6 +51,7 @@ import { describeAsset } from "./describe";
 import { devFeatures } from "./dev";
 import { actionEvent, QUIET_CHANNELS, sessionWorkedOn } from "./ipc-activity";
 import { editLine, removeLine } from "./line-edit";
+import { orderQuote, orderVideos, stopOrder } from "./make-order";
 import {
   addMaterialToCharacter,
   listMaterial,
@@ -516,7 +517,31 @@ export function registerIpc() {
     return video.runAll(sessionId);
   });
   handle("video:stop", ({ sessionId, scriptId }) => video.stop(sessionId, scriptId));
-  handle("video:stop-all", ({ sessionId }) => video.stopAll(sessionId));
+  handle("video:order-price", ({ sessionId, scriptIds }) =>
+    orderQuote(
+      sessionId,
+      Array.isArray(scriptIds)
+        ? scriptIds.filter((id): id is string => typeof id === "string")
+        : [],
+    ),
+  );
+  handle("video:order", async ({ sessionId, scriptIds, shownMaxUsd }) => {
+    if (typeof shownMaxUsd !== "number" || !Number.isFinite(shownMaxUsd)) {
+      throw new Error("Giá không hợp lệ");
+    }
+    await orderVideos(
+      sessionId,
+      Array.isArray(scriptIds)
+        ? scriptIds.filter((id): id is string => typeof id === "string")
+        : [],
+      shownMaxUsd,
+    );
+    return null;
+  });
+  handle("video:stop-all", async ({ sessionId }) => {
+    await stopOrder(sessionId);
+    return video.stopAll(sessionId);
+  });
   handle("video:retry-shot", ({ sessionId, scriptId, shot, note, model }) =>
     video.retryShot(
       sessionId,
