@@ -22,7 +22,7 @@ import { LayoutToggle } from "./layout-toggle";
 import { type Batch, useBatch } from "./make-all";
 import { ReadyCheckDialog, useSeriesPlaceIds } from "./ready-check";
 import { PlanningSteps } from "./shot-brief";
-import { CardMenu, factLines, planningWork, Title, useCard } from "./staging-card";
+import { CardMenu, planningWork, Title, useCard } from "./staging-card";
 import { StagingFocus } from "./staging-focus";
 import { Button } from "./ui/button";
 import { VideoLength } from "./video-length";
@@ -156,7 +156,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
     >
       {!placeReady && <p className="mb-3 text-muted-foreground">{NO_PLACE}</p>}
       {grid ? (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-start gap-4">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
           {unstarted.map((script) => (
             <StagingCard key={script.id} {...shared} script={script} number={number(script)} />
           ))}
@@ -267,7 +267,7 @@ function StagingCard({
   onOpen,
 }: Shared & { script: Script; number: number }) {
   const card = useCard(sessionId, script, batch, budget, placeReady);
-  const { job, staging, ready, facts, viewable } = card;
+  const { job, staging, ready, viewable } = card;
   const open = viewable ? () => onOpen(script.id) : undefined;
   const scenes = viewable?.shots.length ?? 0;
   return (
@@ -296,21 +296,25 @@ function StagingCard({
         <>
           <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             {card.price}
-            {card.overBudget}
+            <span className="text-muted-foreground tabular-nums">
+              {formatSeconds(card.seconds)}
+            </span>
           </div>
-          <div className="mt-2 flex flex-wrap items-end justify-end gap-x-3 gap-y-1">
-            <ul className="flex min-w-0 grow basis-56 flex-col gap-0.5 text-xs tabular-nums">
-              {facts && factLines(facts, card.seconds).map((line) => <li key={line}>{line}</li>)}
-              {script.notShortened && (
-                <li className="text-destructive-foreground">Chưa rút gọn được</li>
-              )}
-            </ul>
-            {open && (
-              <Button variant="ghost-muted" size="xs" className="-mr-2 -mb-1" onClick={open}>
-                Xem {scenes} cảnh
-              </Button>
-            )}
-          </div>
+          {card.attention && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              {card.attention}
+            </div>
+          )}
+          {open && (
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              className="-mr-2 -mb-1 mt-auto self-end pt-2"
+              onClick={open}
+            >
+              Xem {scenes} cảnh
+            </Button>
+          )}
         </>
       ) : (
         <>
@@ -342,9 +346,8 @@ function StagingCard({
 }
 
 const ROW_GRID =
-  "grid grid-cols-[auto_minmax(8rem,1fr)_auto_auto] @3xl:grid-cols-[auto_minmax(8rem,1fr)_repeat(6,auto)_auto] @5xl:grid-cols-[auto_minmax(8rem,1fr)_repeat(7,auto)_auto]";
+  "grid grid-cols-[auto_minmax(8rem,1fr)_auto_auto] @3xl:grid-cols-[auto_minmax(8rem,1fr)_repeat(3,auto)_auto]";
 const WIDE_CELL = "hidden @3xl:block text-right";
-const WIDEST_CELL = "hidden @5xl:block text-right";
 
 function StagingRows({
   scripts,
@@ -358,11 +361,7 @@ function StagingRows({
         <span />
         <span>Giá</span>
         <span className={WIDE_CELL}>Cảnh</span>
-        <span className={WIDEST_CELL}>Độ dài</span>
-        <span className={WIDE_CELL}>Khung hình</span>
-        <span className={WIDE_CELL}>Ảnh mới</span>
-        <span className={WIDE_CELL}>Giây nói</span>
-        <span className={WIDE_CELL}>Giây động</span>
+        <span className={WIDE_CELL}>Độ dài</span>
         <span />
       </div>
       {scripts.map((script) => (
@@ -382,10 +381,8 @@ function StagingRow({
   onOpen,
 }: Shared & { script: Script; number: number }) {
   const card = useCard(sessionId, script, batch, budget, placeReady);
-  const { job, staging, ready, facts, viewable } = card;
+  const { job, staging, ready, viewable } = card;
   const open = viewable ? () => onOpen(script.id) : undefined;
-  const cell = (value: number | null | undefined, unit = "") =>
-    value === null || value === undefined ? "—" : `${value}${unit}`;
   return (
     <div
       className="col-span-full grid grid-cols-subgrid items-center border-b px-3 py-1.5 tabular-nums last:border-b-0"
@@ -411,12 +408,10 @@ function StagingRow({
       {ready ? (
         <>
           <span>{card.price}</span>
-          <span className={WIDE_CELL}>{cell(facts?.scenes)}</span>
-          <span className={WIDEST_CELL}>{formatSeconds(card.seconds)}</span>
-          <span className={WIDE_CELL}>{cell(facts?.onScreen)}</span>
-          <span className={WIDE_CELL}>{cell(facts?.newPictures)}</span>
-          <span className={WIDE_CELL}>{cell(facts?.speakingSec)}</span>
-          <span className={WIDE_CELL}>{cell(facts?.movingSec)}</span>
+          <span className={WIDE_CELL}>{ready.shots.length}</span>
+          <span className={cn(WIDE_CELL, "text-muted-foreground")}>
+            {formatSeconds(card.seconds)}
+          </span>
         </>
       ) : (
         <span className="col-start-3 col-end-[-2] flex items-center gap-2">
@@ -437,12 +432,9 @@ function StagingRow({
           onRestage={() => card.stage(true)}
         />
       </span>
-      {(card.overBudget || card.error || script.notShortened) && ready && (
-        <span className="col-start-2 col-end-[-1] flex flex-wrap items-center gap-2 pb-1 text-xs">
-          {script.notShortened && (
-            <span className="text-destructive-foreground">Chưa rút gọn được</span>
-          )}
-          {card.overBudget}
+      {card.attention && (
+        <span className="col-start-2 col-end-[-1] flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-xs">
+          {card.attention}
         </span>
       )}
       {card.error && (

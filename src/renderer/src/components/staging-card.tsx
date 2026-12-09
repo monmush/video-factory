@@ -1,8 +1,7 @@
 import { formatSeconds } from "@shared/board";
 import type { BatchBudget } from "@shared/cost/budget-batch";
 import type { Script } from "@shared/ipc";
-import { scriptSeconds } from "@shared/pace";
-import { type StagingFacts, stagingFacts } from "@shared/staging-facts";
+import { lengthFit, scriptSeconds, scriptTargetSec } from "@shared/pace";
 import { OUTDATED_TEXT } from "@shared/staging-status";
 import type { VideoJob } from "@shared/video-job";
 import { useNavigate } from "@tanstack/react-router";
@@ -15,7 +14,7 @@ import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useSeriesTargetSec } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
-import { lineOf, OverBudgetActions } from "./budget-bar";
+import { lineOf, OverBudgetActions, overBudgetOnCard } from "./budget-bar";
 import { type Fact, Facts } from "./facts";
 import type { Batch } from "./make-all";
 import { StagingPrice } from "./staging-price";
@@ -43,23 +42,6 @@ function statusLine(
   }
 }
 
-const generatedText = (facts: StagingFacts): string | null => {
-  if (facts.speakingSec === null || facts.movingSec === null) return null;
-  const parts = [
-    facts.speakingSec ? `${facts.speakingSec} giây nói` : "",
-    facts.movingSec ? `${facts.movingSec} giây động` : "",
-  ].filter(Boolean);
-  return parts.length ? `Cần tạo ${parts.join(", ")}` : null;
-};
-
-export function factLines(facts: StagingFacts, seconds: number): string[] {
-  return [
-    `${facts.scenes} cảnh, khoảng ${formatSeconds(seconds)}`,
-    `${facts.onScreen} khung hình, ${facts.newPictures} ảnh mới`,
-    generatedText(facts) ?? "",
-  ].filter(Boolean);
-}
-
 const STAGE_ACTION: Partial<Record<ScriptStaging["status"], string>> = {
   none: "Dàn dựng",
   outdated: "Cập nhật",
@@ -84,7 +66,6 @@ export function useCard(
     );
   const seconds = scriptSeconds(script, seriesTargetSec);
   const ready = staging.status === "ready" && job && script.changing !== "length" ? job : null;
-  const facts = ready ? stagingFacts(ready) : null;
   const viewable = job?.plan && !job.planning && staging.status !== "none" ? job : null;
 
   let action: ReactNode = null;
@@ -125,14 +106,30 @@ export function useCard(
   const price = ready && (
     <StagingPrice job={ready} line={line} budgetUsd={budget?.budgetUsd ?? null} />
   );
-  const overBudget = ready && (
+  const overBudget = ready && overBudgetOnCard(line) && (
     <OverBudgetActions sessionId={sessionId} scriptId={script.id} line={line} priceShown />
   );
+  const targetSec = scriptTargetSec(script, seriesTargetSec);
+  const attention = ready && (
+    <>
+      {script.notShortened && (
+        <span className="text-destructive-foreground">Chưa rút gọn được</span>
+      )}
+      {lengthFit(seconds, targetSec) === "long" && (
+        <span className="text-muted-foreground">Dài hơn {formatSeconds(targetSec)} đã chọn</span>
+      )}
+      {overBudget}
+    </>
+  );
+  const needsLook =
+    Boolean(ready) &&
+    (Boolean(script.notShortened) ||
+      lengthFit(seconds, targetSec) === "long" ||
+      Boolean(overBudget));
   return {
     job,
     staging,
     ready,
-    facts,
     viewable,
     seconds,
     error,
@@ -140,6 +137,7 @@ export function useCard(
     status,
     price,
     overBudget,
+    attention: needsLook ? attention : null,
     stage,
   };
 }
