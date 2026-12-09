@@ -1,5 +1,6 @@
 import type { Board } from "@shared/ipc";
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { type Stack, stacksOf, underIds, type VersionPicks } from "@shared/versions";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { api } from "./api";
 
 const boards = new Map<string, Board>();
@@ -108,6 +109,87 @@ export function preferLayout(sessionId: string, layout: BoardLayout) {
   } catch {}
   views.set(sessionId, { ...(views.get(sessionId) ?? DEFAULT_VIEW), layout });
   emit();
+}
+
+const STACK_STORAGE_KEY = "hyan:stack-versions";
+
+function storedStackVersions(): boolean {
+  try {
+    return localStorage.getItem(STACK_STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+let stackVersions = storedStackVersions();
+
+export const useStackVersions = () => useSyncExternalStore(subscribe, () => stackVersions);
+
+export function preferStackVersions(on: boolean) {
+  stackVersions = on;
+  try {
+    localStorage.setItem(STACK_STORAGE_KEY, on ? "on" : "off");
+  } catch {}
+  emit();
+}
+
+const NO_PICKS: VersionPicks = {};
+const picksBySession = new Map<string, VersionPicks>();
+const picksKey = (sessionId: string) => `hyan:version-picks:${sessionId}`;
+
+function storedPicks(sessionId: string): VersionPicks {
+  try {
+    const stored = JSON.parse(localStorage.getItem(picksKey(sessionId)) ?? "null");
+    return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : NO_PICKS;
+  } catch {
+    return NO_PICKS;
+  }
+}
+
+function picksOf(sessionId: string): VersionPicks {
+  const known = picksBySession.get(sessionId);
+  if (known) return known;
+  const stored = storedPicks(sessionId);
+  picksBySession.set(sessionId, stored);
+  return stored;
+}
+
+export const useVersionPicks = (sessionId: string) =>
+  useSyncExternalStore(subscribe, () => picksOf(sessionId));
+
+export function pickVersion(sessionId: string, root: string, scriptId: string) {
+  const picks = { ...picksOf(sessionId), [root]: { scriptId, pickedAt: new Date().toISOString() } };
+  picksBySession.set(sessionId, picks);
+  try {
+    localStorage.setItem(picksKey(sessionId), JSON.stringify(picks));
+  } catch {}
+  emit();
+}
+
+export interface BoardStacks {
+  stacked: boolean;
+  stacks: Stack[];
+  hidden: ReadonlySet<string>;
+  canStack: boolean;
+}
+
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
+
+export function useStacks(sessionId: string): BoardStacks {
+  const board = useBoard(sessionId);
+  const on = useStackVersions();
+  const picks = useVersionPicks(sessionId);
+  const scripts = board?.scripts;
+  return useMemo(() => {
+    const stacks = scripts ? stacksOf(scripts, picks) : [];
+    const canStack = stacks.some((stack) => stack.members.length > 1);
+    return {
+      stacked: on && canStack,
+      stacks,
+      hidden: on ? new Set(underIds(stacks)) : NOTHING_HIDDEN,
+      canStack,
+    };
+  }, [scripts, picks, on]);
 }
 
 const DEFAULT_VIEW: BoardView = {

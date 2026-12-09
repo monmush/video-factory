@@ -8,7 +8,7 @@ import { ArrowRight, Check, ChevronRight, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AssetPicker } from "@/components/asset-picker";
 import { DownloadStep, useHasDownloads } from "@/components/download-step";
-import { LayoutToggle } from "@/components/layout-toggle";
+import { LayoutToggle, StackToggle } from "@/components/layout-toggle";
 import {
   OrderHold,
   type OrderVideos,
@@ -27,6 +27,7 @@ import {
   useBoard,
   useBoardView,
   usePreferredLayout,
+  useStacks,
 } from "@/lib/board";
 import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
@@ -42,6 +43,7 @@ export function SessionLayout() {
   const jobs = useVideoJobs(sessionId);
   const downloads = useHasDownloads(sessionId);
   const seriesPlace = useSeriesPlaceId(sessionId);
+  const { hidden } = useStacks(sessionId);
   const matches = useMatches();
   const onStep = (step: string) =>
     matches.some((m) => m.routeId === `/sessions/$sessionId/${step}`);
@@ -56,7 +58,13 @@ export function SessionLayout() {
   }, [empty, sessionId]);
   if (!session) return <NotFound />;
 
-  const steps = sessionSteps(session, board?.scripts ?? [], jobs?.jobs ?? null, seriesPlace);
+  const steps = sessionSteps(
+    session,
+    board?.scripts ?? [],
+    jobs?.jobs ?? null,
+    seriesPlace,
+    hidden,
+  );
   const tab =
     "flex items-center gap-1.5 whitespace-nowrap rounded-none px-2.5 py-2.5 text-muted-foreground hover:text-foreground [&.active]:text-foreground [&.active]:shadow-[inset_0_-2px_var(--foreground)]";
   const disabledTab = cn(tab, "cursor-default opacity-50 hover:text-muted-foreground");
@@ -178,6 +186,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const placeReady = placeId !== null;
   const placeIds = useSeriesPlaceIds(sessionId);
   const make = useMakeVideos({ sessionId });
+  const { hidden, stacked, canStack } = useStacks(sessionId);
   const [pickingPlace, setPickingPlace] = useState(false);
   const { error, run } = useAction();
   if (!board || !session) return null;
@@ -189,11 +198,11 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
     id: s.id,
     ...stagingOf(jobs?.jobs.get(s.id), s, placeId),
   }));
-  const toStage = staging.filter((s) => s.canStage).map((s) => s.id);
+  const toStage = staging.filter((s) => s.canStage && !hidden.has(s.id)).map((s) => s.id);
   const staged = staging.some((s) => s.status === "ready" || s.status === "staging");
   const committed = committedIds(session, board.scripts);
   const unsent = finishedScripts(board.scripts).filter(
-    (s) => stageable(s) && !committed.includes(s.id),
+    (s) => stageable(s) && !committed.includes(s.id) && !hidden.has(s.id),
   );
   const selected = unsent.filter((s) => view.selection.includes(s.id));
   const toOrder = (selected.length ? selected : unsent).map((s) => s.id);
@@ -217,6 +226,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {scripts.length > 0 && <LayoutToggle sessionId={sessionId} layout={layout} />}
+      {canStack && <StackToggle on={stacked} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
       {toStage.length > 0 || writing ? (
         <Button

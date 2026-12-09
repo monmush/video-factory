@@ -179,6 +179,17 @@ describe("sessionSteps", () => {
     expect(steps).toMatchObject({ scriptsDone: true, unstarted: 1, staged: 1, sent: 1 });
   });
 
+  it("leaves a version hidden under its stack out only while nothing was made from it", () => {
+    const steps = sessionSteps(
+      session(),
+      [...finishedOnly, script("f")],
+      new Map([["b", staged("b")]]),
+      ROOM,
+      new Set(["a", "b"]),
+    );
+    expect(steps).toMatchObject({ scriptsDone: false, toStage: 1, unstarted: 2, staged: 1 });
+  });
+
   it("counts sent videos by state", () => {
     const steps = sessionSteps(
       session({ approvedAt: "2026-01-02T00:00:00Z", committedScriptIds: ["a", "b"] }),

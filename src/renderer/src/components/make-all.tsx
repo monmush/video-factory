@@ -5,9 +5,10 @@ import type { Script } from "@shared/ipc";
 import { orderOpen, unsettledIds } from "@shared/make-order";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { makeableNow } from "@shared/staging-status";
+import { leftOutVersion } from "@shared/versions";
 import { followSeriesModels, type VideoJob } from "@shared/video-job";
 import { api } from "@/lib/api";
-import { useBoard } from "@/lib/board";
+import { useBoard, useStacks } from "@/lib/board";
 import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { useVideoJobs } from "@/lib/video-jobs";
@@ -38,6 +39,7 @@ export function useBatch(sessionId: string) {
   const state = useVideoJobs(sessionId);
   const make = useMakeVideos({ sessionId });
   const placeId = useSeriesPlaceId(sessionId);
+  const { hidden } = useStacks(sessionId);
   if (!board || !session || !state) return null;
   const order = boardOrder(board.scripts);
   const committed = committedIds(session, board.scripts);
@@ -51,6 +53,7 @@ export function useBatch(sessionId: string) {
   const stagingOfScript = (s: Script) => stagingOf(jobOf(s.id), s, placeId);
   const sum = (list: Script[]) => batchToMake(list.map((s) => jobOf(s.id))).usd;
   const stalled = sentVideosBatchAlsoFinishes(sent, state.jobs);
+  const leftOut = (s: Script) => leftOutVersion(hidden, s.id, stagingOfScript(s).status, committed);
   return {
     session,
     order,
@@ -61,6 +64,7 @@ export function useBatch(sessionId: string) {
     jobOf,
     staged,
     stagingOfScript,
+    leftOut,
     sum,
     make,
   };

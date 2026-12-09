@@ -6,10 +6,13 @@ import { estimateSeconds, scriptSeconds, scriptTargetSec } from "@shared/pace";
 import { committedIds } from "@shared/ready-check";
 import { seriesTargetSec } from "@shared/series-guide";
 import { hasVideo } from "@shared/session-steps";
+import { type Stack, stackOf } from "@shared/versions";
 import { wordsChangeable } from "@shared/video-fix";
 import type { VideoJob } from "@shared/video-job";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  ChevronLeft,
+  ChevronRight,
   Clapperboard,
   Copy,
   CopyPlus,
@@ -45,6 +48,7 @@ import {
   addRefs,
   boardLayout,
   editAsNewVersion,
+  pickVersion,
   requestCardFocus,
   requestChatFocus,
   startScriptDrag,
@@ -52,6 +56,7 @@ import {
   useBoard,
   useBoardView,
   usePreferredLayout,
+  useStacks,
 } from "@/lib/board";
 import {
   type LineSaved,
@@ -88,6 +93,21 @@ import { Input } from "./ui/input";
 import { MenuItem } from "./ui/menu";
 
 const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+const PREVIOUS_VERSION = "Bản trước";
+const NEXT_VERSION = "Bản sau";
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+interface FocusRequest {
+  id: string;
+  control?: string;
+}
+
+interface VersionPlace {
+  index: number;
+  count: number;
+}
 
 interface CardActions {
   duplicate: (ids: string[]) => void;
@@ -143,8 +163,9 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     setView((v) => ({ selection: typeof next === "function" ? next(v.selection) : next }));
   const [customiseId, setCustomiseId] = useState<string | null>(null);
   const [box, setBox] = useState<Box | null>(null);
-  const [focusId, setFocusId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<FocusRequest | null>(null);
   const root = useRef<HTMLElement>(null);
+  const { stacked, stacks, hidden } = useStacks(sessionId);
   const videoJobs = useVideoJobs(sessionId);
   const action = useAction();
   const navigate = useNavigate();
@@ -152,20 +173,40 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     if (!askedFocus) return;
-    setFocusId(askedFocus);
+    setFocus({ id: askedFocus });
     setView({ focusId: null });
   }, [askedFocus, setView]);
 
   useEffect(() => {
-    if (!focusId) return;
-    const card = root.current?.querySelector<HTMLElement>(
-      `[data-card][data-script-id="${CSS.escape(focusId)}"]`,
-    );
-    if (!card) return;
-    setFocusId(null);
-    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    card.focus({ preventScroll: true });
+    if (!focus) return;
+    const id = CSS.escape(focus.id);
+    const card = root.current?.querySelector<HTMLElement>(`[data-card][data-script-id="${id}"]`);
+    const control = focus.control
+      ? root.current?.querySelector<HTMLElement>(
+          `:is([data-card][data-script-id="${id}"], [data-reader="${id}"]) [aria-label="${focus.control}"]`,
+        )
+      : null;
+    const target = control ?? card;
+    if (!target) return;
+    setFocus(null);
+    target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    target.focus({ preventScroll: true });
   });
+
+  const handledActiveId = useRef(view.activeId);
+  useEffect(() => {
+    const askedActive = view.activeId !== handledActiveId.current ? view.activeId : null;
+    handledActiveId.current = view.activeId;
+    for (const id of [focus?.id, askedActive]) {
+      const stack = id && hidden.has(id) ? stackOf(stacks, id) : undefined;
+      if (id && stack) pickVersion(sessionId, stack.root, id);
+    }
+  }, [focus, view.activeId, hidden, stacks, sessionId]);
+
+  useEffect(() => {
+    if (!selection.some((id) => hidden.has(id))) return;
+    setView((v) => ({ selection: v.selection.filter((id) => !hidden.has(id)) }));
+  }, [selection, hidden, setView]);
 
   if (!board || !session) return null;
   const scripts = boardOrder(board.scripts);
@@ -173,14 +214,33 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const jobOf = (id: string) => (sent.has(id) ? (videoJobs?.jobs.get(id) ?? null) : undefined);
   const pending = board.messages.some((m) => m.pending);
   const refs = view.refs.filter((id) => scripts.some((s) => s.id === id));
-  const selected = selection.filter((id) => scripts.some((s) => s.id === id));
+  const selected = selection.filter((id) => !hidden.has(id) && scripts.some((s) => s.id === id));
   const layout = boardLayout(view, scripts.length, preferredLayout);
+  const entries: Stack[] = stacked
+    ? stacks
+    : scripts.map((script) => ({ root: script.id, top: script, members: [script] }));
+  const numberOf = (id: string) => scripts.findIndex((s) => s.id === id) + 1;
+  const versionsOf = (id: string): VersionPlace | null => {
+    const stack = stacked ? stackOf(stacks, id) : undefined;
+    if (!stack || stack.members.length < 2 || stack.top.id !== id) return null;
+    return { index: stack.members.indexOf(stack.top), count: stack.members.length };
+  };
+  const stepVersion = (id: string, step: 1 | -1, control?: string) => {
+    const stack = stackOf(stacks, id);
+    if (!stack) return;
+    const count = stack.members.length;
+    const next = stack.members[(stack.members.indexOf(stack.top) + step + count) % count];
+    if (!next || next === stack.top) return;
+    pickVersion(sessionId, stack.root, next.id);
+    if (layout === "list") setView({ activeId: next.id });
+    setFocus({ id: next.id, control });
+  };
 
   const run = action.run;
   const followCopy = (saved: LineSaved) => {
     if (!saved.copied) return;
     if (layout === "list") setView({ activeId: saved.scriptId });
-    else setFocusId(saved.scriptId);
+    else setFocus({ id: saved.scriptId });
   };
 
   const actions: CardActions = {
@@ -266,6 +326,11 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
 
   const onCardKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.target !== e.currentTarget) return;
+    if ((e.key === "[" || e.key === "]") && versionsOf(id)) {
+      e.preventDefault();
+      stepVersion(id, e.key === "]" ? 1 : -1);
+      return;
+    }
     if (moveFocusInGallery(e)) return;
     if (e.key === "Enter") {
       e.preventDefault();
@@ -359,6 +424,8 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     dragProps,
     customiseId,
     clearCustomise: () => setCustomiseId(null),
+    versionsOf,
+    stepVersion,
   };
 
   return (
@@ -391,9 +458,22 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
           <p className="px-1 pt-2 text-muted-foreground">Chưa có kịch bản.</p>
         )
       ) : layout === "list" ? (
-        <ListView scripts={scripts} activeId={view.activeId} setView={setView} {...shared} />
+        <ListView
+          entries={entries}
+          numberOf={numberOf}
+          stacked={stacked}
+          activeId={view.activeId}
+          setView={setView}
+          {...shared}
+        />
       ) : (
-        <Gallery scripts={scripts} {...shared} />
+        <Gallery
+          entries={entries}
+          scripts={scripts}
+          numberOf={numberOf}
+          stacked={stacked}
+          {...shared}
+        />
       )}
 
       <BoardToast sessionId={sessionId} error={action.error} onClearError={action.clear} />
@@ -428,6 +508,8 @@ interface SharedProps {
   };
   customiseId: string | null;
   clearCustomise: () => void;
+  versionsOf: (id: string) => VersionPlace | null;
+  stepVersion: (id: string, step: 1 | -1, control?: string) => void;
 }
 
 function moveFocus(
@@ -454,36 +536,144 @@ function moveFocusInGallery(e: KeyboardEvent<HTMLElement>): boolean {
   });
 }
 
-function Gallery({ scripts, ...shared }: SharedProps & { scripts: Script[] }) {
+function Gallery({
+  entries,
+  scripts,
+  numberOf,
+  stacked,
+  ...shared
+}: SharedProps & {
+  entries: Stack[];
+  scripts: Script[];
+  numberOf: (id: string) => number;
+  stacked: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useFlip(ref, scripts);
   return (
     <div
       ref={ref}
       data-gallery
-      className="relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-4"
+      className={cn(
+        "relative isolate grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-4",
+        stacked && "pt-3.5",
+      )}
     >
-      {scripts.map((script, i) => (
-        <ScriptCard key={script.id} script={script} number={i + 1} inGallery {...shared} />
-      ))}
+      {entries.map((entry) =>
+        entry.members.length > 1 ? (
+          <StackEntry
+            key={stackKey(entry)}
+            entry={entry}
+            number={numberOf(entry.top.id)}
+            {...shared}
+          />
+        ) : (
+          <ScriptCard
+            key={entry.top.id}
+            script={entry.top}
+            number={numberOf(entry.top.id)}
+            inGallery
+            {...shared}
+          />
+        ),
+      )}
     </div>
   );
 }
 
+const stackKey = (entry: Stack) =>
+  entry.members.length > 1 ? `stack:${entry.root}` : entry.top.id;
+
+const flipProps = (entry: Stack) => ({
+  "data-flip": stackKey(entry),
+  ...(entry.members.length > 1
+    ? {
+        "data-flip-ids": entry.members.map((s) => s.id).join(" "),
+        "data-flip-top": entry.top.id,
+      }
+    : {}),
+});
+
+function StackEntry({ entry, number, ...shared }: SharedProps & { entry: Stack; number: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSwap(ref, entry.top.id);
+  return (
+    <div ref={ref} {...flipProps(entry)} className="relative flex flex-col [&>[data-card]]:flex-1">
+      {entry.members.length > 2 && <StackLayer className="-top-3.5 scale-x-[0.94]" />}
+      <StackLayer className="-top-2 scale-x-[0.97]" />
+      <ScriptCard key={entry.top.id} script={entry.top} number={number} inGallery {...shared} />
+    </div>
+  );
+}
+
+function StackLayer({ className }: { className: string }) {
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-0 origin-top rounded-xl border bg-card shadow-xs/5",
+        className,
+      )}
+    />
+  );
+}
+
+function VersionSwitcher({
+  place,
+  onStep,
+}: {
+  place: VersionPlace;
+  onStep: (step: 1 | -1, control: string) => void;
+}) {
+  return (
+    <fieldset aria-label="Chọn bản" className="-my-0.5 flex items-center tabular-nums">
+      <Button
+        variant="ghost-muted"
+        size="icon-xs"
+        aria-label={PREVIOUS_VERSION}
+        title={PREVIOUS_VERSION}
+        onClick={() => onStep(-1, PREVIOUS_VERSION)}
+      >
+        <ChevronLeft />
+      </Button>
+      <span className="min-w-7 text-center">
+        {place.index + 1}/{place.count}
+      </span>
+      <Button
+        variant="ghost-muted"
+        size="icon-xs"
+        aria-label={NEXT_VERSION}
+        title={NEXT_VERSION}
+        onClick={() => onStep(1, NEXT_VERSION)}
+      >
+        <ChevronRight />
+      </Button>
+    </fieldset>
+  );
+}
+
 function ListView({
-  scripts,
+  entries,
+  numberOf,
+  stacked,
   activeId,
   setView,
   ...shared
 }: SharedProps & {
-  scripts: Script[];
+  entries: Stack[];
+  numberOf: (id: string) => number;
+  stacked: boolean;
   activeId: string | null;
   setView: (patch: { activeId: string }) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFlip(ref, scripts);
-  const active = scripts.find((s) => s.id === activeId) ?? scripts[0];
-  const number = active ? scripts.indexOf(active) + 1 : 0;
+  useFlip(
+    ref,
+    entries.flatMap((entry) => entry.members),
+  );
+  const active =
+    entries.find((entry) => entry.members.some((s) => s.id === activeId))?.top ?? entries[0]?.top;
+  const number = active ? numberOf(active.id) : 0;
 
   return (
     <div className="grid grid-cols-[minmax(160px,min(320px,40%))_minmax(0,1fr)] items-start gap-5">
@@ -494,16 +684,18 @@ function ListView({
         className="relative sticky top-2 flex max-h-[calc(100vh-8rem)] flex-col gap-0.5 overflow-y-auto"
         onKeyDown={(e) => moveFocus(e, e.currentTarget, { prev: ["ArrowUp"], next: ["ArrowDown"] })}
       >
-        {scripts.map((script, i) => {
+        {entries.map((entry) => {
+          const script = entry.top;
+          const n = numberOf(script.id);
           const isActive = script.id === active?.id;
           const isRef = shared.refs.includes(script.id);
           const isSelected = shared.selected.includes(script.id);
           const seconds =
             script.status === "ready" ? scriptSeconds(script, shared.seriesTargetSec) : 0;
           return (
-            <CardMenu key={script.id} script={script} shared={shared}>
+            <CardMenu key={stackKey(entry)} script={script} shared={shared}>
               <div
-                data-flip={script.id}
+                {...flipProps(entry)}
                 data-card
                 data-script-id={script.id}
                 role="option"
@@ -519,12 +711,12 @@ function ListView({
                 }}
                 onFocus={() => setView({ activeId: script.id })}
                 onKeyDown={(e) => shared.onCardKey(e, script.id)}
-                {...shared.dragProps(script, i + 1)}
+                {...shared.dragProps(script, n)}
               >
                 <DragHandle className="top-2.5 left-0" />
                 <div className="min-w-0 flex-1 px-2.5 py-2">
                   <span className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground tabular-nums">#{i + 1}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">#{n}</span>
                     {isRef && <RefMark />}
                     <span
                       className={cn(
@@ -535,6 +727,11 @@ function ListView({
                       {script.title || "…"}
                     </span>
                     <VersionTag script={script} />
+                    {stacked && entry.members.length > 1 && (
+                      <span className="shrink-0 rounded-full bg-muted px-1.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
+                        {entry.members.length} bản
+                      </span>
+                    )}
                     {script.pinned && <Pin className="size-3 shrink-0" />}
                     <ChangeMark mark={script.mark} />
                     {shared.jobOf(script.id) !== undefined && (
@@ -612,6 +809,7 @@ function ScriptCard({
   const liveWriting = useLiveWriting(script.id);
   const writing = script.status === "writing" || liveWriting;
   const isRef = refs.includes(script.id);
+  const versions = shared.versionsOf(script.id);
   const inPlace = editsInPlace(isSent, job);
   const lineEditable = script.status === "ready" && !liveWriting && !script.changing;
   const shownLines = script.lines.map((line, i) =>
@@ -709,7 +907,7 @@ function ScriptCard({
       <article
         data-flip={inGallery ? script.id : undefined}
         data-card={inGallery || undefined}
-        data-reader={inGallery ? undefined : true}
+        data-reader={inGallery ? undefined : script.id}
         data-script-id={inGallery ? script.id : undefined}
         {...agentWork(`script:${script.id}`, writing && "Viết kịch bản")}
         tabIndex={inGallery ? 0 : undefined}
@@ -727,6 +925,12 @@ function ScriptCard({
         <DragHandle className="top-[19px] left-0.5" />
         <header>
           <CardMeta script={script} number={number} isRef={isRef}>
+            {versions && (
+              <VersionSwitcher
+                place={versions}
+                onStep={(step, control) => shared.stepVersion(script.id, step, control)}
+              />
+            )}
             <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
           </CardMeta>
           {script.title ? (
@@ -1296,35 +1500,158 @@ function Bars({ count, className }: { count: 1 | 2 | 3 | 4 | 5 | 6; className?: 
   );
 }
 
-function useFlip(container: RefObject<HTMLElement | null>, scripts: Script[]) {
-  const positions = useRef<Map<string, { x: number; y: number }> | null>(null);
+interface Placed {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface StackPlace {
+  at: Placed;
+  top: string;
+}
+
+interface Layout {
+  own: Map<string, Placed>;
+  under: Map<string, StackPlace>;
+  nodes: Map<string, HTMLElement>;
+}
+
+const placeOf = (el: HTMLElement): Placed => ({
+  x: el.offsetLeft,
+  y: el.offsetTop,
+  w: el.offsetWidth,
+  h: el.offsetHeight,
+});
+
+const stackIdsOf = (el: HTMLElement) => el.dataset.flipIds?.split(" ") ?? [];
+
+function asGhost(el: HTMLElement, style: Partial<CSSStyleDeclaration>) {
+  for (const name of [
+    "data-flip",
+    "data-flip-ids",
+    "data-flip-top",
+    "data-card",
+    "data-script-id",
+  ]) {
+    el.removeAttribute(name);
+  }
+  el.removeAttribute("tabindex");
+  el.inert = true;
+  el.setAttribute("aria-hidden", "true");
+  Object.assign(el.style, { position: "absolute", margin: "0", pointerEvents: "none", ...style });
+  return el;
+}
+
+function playThenRemove(el: HTMLElement, keyframes: Keyframe[], duration: number) {
+  const animation = el.animate(keyframes, { duration, easing: EASE_OUT, fill: "forwards" });
+  animation.onfinish = () => el.remove();
+  animation.oncancel = () => el.remove();
+}
+
+const comeForward = (card: Element | null) =>
+  card?.animate(
+    [
+      { opacity: 0, transform: "translateY(-6px) scale(0.97)", transformOrigin: "50% 0" },
+      { opacity: 1, transform: "none", transformOrigin: "50% 0" },
+    ],
+    { duration: 220, easing: EASE_OUT },
+  );
+
+function slideIntoStack(root: HTMLElement, node: HTMLElement, was: Placed, stack: Placed) {
+  root.append(
+    asGhost(node, {
+      left: `${was.x}px`,
+      top: `${was.y}px`,
+      width: `${was.w}px`,
+      height: `${was.h}px`,
+      zIndex: "-1",
+    }),
+  );
+  playThenRemove(
+    node,
+    [
+      { opacity: 1, transform: "none" },
+      {
+        opacity: 0,
+        transform: `translate(${stack.x - was.x}px, ${stack.y - was.y}px) scale(0.94)`,
+      },
+    ],
+    200,
+  );
+}
+
+function useSwap(container: RefObject<HTMLElement | null>, topId: string) {
+  const shown = useRef<{ top: string; card: HTMLElement | null; height: number } | null>(null);
   useLayoutEffect(() => {
     const root = container.current;
     if (!root) return;
-    const previous = positions.current;
-    const next = new Map<string, { x: number; y: number }>();
-    const motion = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const card = root.querySelector<HTMLElement>(":scope > [data-card]");
+    const before = shown.current;
+    shown.current = { top: topId, card, height: card?.offsetHeight ?? 0 };
+    if (!before || before.top === topId || !card || reducedMotion()) return;
+    const outgoing = before.card;
+    if (!outgoing || outgoing.isConnected) return;
+    root.insertBefore(
+      asGhost(outgoing, {
+        left: "0",
+        right: "0",
+        top: "0",
+        height: `${before.height}px`,
+        transformOrigin: "50% 0",
+      }),
+      card,
+    );
+    playThenRemove(
+      outgoing,
+      [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "translateY(-10px) scale(0.94)" },
+      ],
+      200,
+    );
+    comeForward(card);
+  });
+}
+
+function useFlip(container: RefObject<HTMLElement | null>, scripts: Script[]) {
+  const layout = useRef<Layout | null>(null);
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (!root) return;
+    const previous = layout.current;
+    const next: Layout = { own: new Map(), under: new Map(), nodes: new Map() };
+    const motion = !reducedMotion();
     let appeared = 0;
     for (const el of root.querySelectorAll<HTMLElement>(":scope > [data-flip]")) {
       const id = el.dataset.flip as string;
-      const at = { x: el.offsetLeft, y: el.offsetTop };
-      next.set(id, at);
+      const at = placeOf(el);
+      const top = el.dataset.flipTop;
+      next.own.set(id, at);
+      next.nodes.set(id, el);
+      for (const member of stackIdsOf(el)) next.under.set(member, { at, top: top ?? member });
       if (!previous || !motion) continue;
-      const before = previous.get(id);
+      const fromMember = [top, ...stackIdsOf(el)]
+        .map((member) => member && previous.own.get(member))
+        .find(Boolean);
+      const before = previous.own.get(id) ?? fromMember;
       if (before) {
-        const dx = before.x - at.x;
-        const dy = before.y - at.y;
-        if (dx || dy) {
-          el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
-            duration: 380,
-            easing: EASE,
-          });
+        moveFrom(el, before, at);
+        if (!previous.own.has(id) && top && !previous.own.has(top)) {
+          comeForward(el.querySelector(":scope > [data-card]"));
         }
+        continue;
+      }
+      const stacked = previous.under.get(id);
+      if (stacked) {
+        if (stacked.top === id) moveFrom(el, stacked.at, at);
+        else outOfStack(el, stacked.at, at);
         continue;
       }
       const script = scripts.find((s) => s.id === id);
       const source =
-        script?.brief.kind === "variant" ? previous.get(script.brief.sourceId) : undefined;
+        script?.brief.kind === "variant" ? previous.own.get(script.brief.sourceId) : undefined;
       if (source) {
         el.scrollIntoView({ block: "nearest", behavior: "smooth" });
         el.animate(
@@ -1347,6 +1674,37 @@ function useFlip(container: RefObject<HTMLElement | null>, scripts: Script[]) {
         );
       }
     }
-    positions.current = next;
+    if (previous && motion) {
+      for (const [id, node] of previous.nodes) {
+        const stack = next.under.get(id);
+        const was = previous.own.get(id);
+        if (node.isConnected || next.own.has(id) || !stack || stack.top === id || !was) continue;
+        slideIntoStack(root, node, was, stack.at);
+      }
+    }
+    layout.current = next;
   });
+}
+
+function moveFrom(el: HTMLElement, before: Placed, at: Placed) {
+  const dx = before.x - at.x;
+  const dy = before.y - at.y;
+  if (!dx && !dy) return;
+  el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+    duration: 380,
+    easing: EASE,
+  });
+}
+
+function outOfStack(el: HTMLElement, stack: Placed, at: Placed) {
+  el.animate(
+    [
+      {
+        opacity: 0,
+        transform: `translate(${stack.x - at.x}px, ${stack.y - at.y}px) scale(0.94)`,
+      },
+      { opacity: 1, transform: "none" },
+    ],
+    { duration: 240, easing: EASE_OUT, fill: "backwards" },
+  );
 }

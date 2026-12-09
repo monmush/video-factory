@@ -18,7 +18,7 @@ A content staffer at the pilot client whose main work is the human channel. On t
 - Shows title, hook, dialogue as speaker turns, the product featured and the estimated length (`43 giây`, neutral, never coloured, no "~"). Staging and camera notes sit behind a toggle.
 - Title: the main idea, at most 8 words. Hook: the opening question or surprise, at most 14 words, never a story summary (the first live run produced 4-line summaries that made cards too tall). Both are clamped to two lines as a guard.
 - No warnings or status on the card. The owner rejected flags such as "Dài hơn 45 giây". The writer checks and corrects its own output before a card appears: length near the target, product claims limited to the product description, and stories that are too alike. If length correction still misses, the honest length estimate is the only signal.
-- Length: the series' length (45 seconds unless its description or "Sửa series" says otherwise, since 25 November 2026; see [direction](SERIES_SETUP_DECISIONS.md#direction-định-hướng--25-november-2026)) unless the request names one ("30 giây", "1 phút"). Variants keep their source's length; an edit that names a length changes it.
+- Length: the series' length (45 seconds unless its description or "Độ dài" on the series page says otherwise, since 25 November 2026; see [direction](SERIES_SETUP_DECISIONS.md#direction-định-hướng--25-november-2026)) unless the request names one ("30 giây", "1 phút"). Variants keep their source's length; an edit that names a length changes it.
 - **Length is the contract, pace follows (26 November 2026; built, not yet heard in a live video).** The length shown is words ÷ pace + pauses, where the pace is "a bit fast" (4 syllables a second) and rises to at most 5 when a script has more words than fit its length, so the video still lands on the series' length. Only past that does the shown length grow. A script with fewer words is a shorter video; speech is never slowed. One window everywhere a length is judged: 0.85 to 1.2 of the target (30 seconds means 26 to 36). Both pace numbers are guesses until a paid listening test (`src/shared/pace.ts`). The old estimate divided by 3.7, a rate from the separate voice; real videos measured 2.2, so "46 giây" came out at 1:12.
 - **Edits keep the words (26 November 2026).** Only a newly written script, or a request that names a length, is fitted to a syllable budget. An edit, a variant with a request and a product change never shorten or pad. The chat copies a script (`copy_script`), changes single lines (`edit_lines`, untouched lines kept by code) and changes a script's length without touching its words (`set_length`); when the words do not fit even at the fastest pace it says the length and asks before cutting.
 - Actions: Tạo biến thể (instant) and Tùy chỉnh (instruction field), on full and compact cards alike; pin; delete (with undo).
@@ -58,7 +58,7 @@ In-place edits:
 - Changed cards keep a "Đã sửa" mark (since 16 Nov "#2 · Vừa sửa" in the top row) until the next request. Scripts the request did not need to change stay unmarked.
 - The chat shows one line with the number changed and a single "Hoàn tác" that restores all of them.
 - A card that fails to update keeps its old text, and the chat line says how many were skipped.
-- No per-card version history for the pilot.
+- No per-card version history for the pilot beyond the stack of versions (see "Stacked versions" below).
 
 If the changed card is off screen, the board scrolls to it before the transition plays.
 
@@ -180,3 +180,18 @@ Decided by the owner after the second user test: every script edit staged again 
 - **A series without a Bối cảnh photo stops at Dàn dựng** (25 November 2026; `src/shared/series-place.ts`). Staging needs the place, so without one the step shows "Series chưa có bối cảnh" and its one button is "Thêm bối cảnh", which picks or creates a place over the same screen; the Kịch bản button and the card menu lead there, and the chat gets the same message. The main process refuses too. Before this, the app wrote a plan of plain speaking shots without the director and showed it as finished; such an unstarted plan now counts as not staged and is made from scratch. Started videos are unaffected. Planned replacement, not built: the app makes the place itself when the user gives none.
 
 Known gaps: once "Cập nhật" starts, the old scenes are replaced by the progress steps, and a stopped update leaves the script without a Dàn dựng until it is run again; a missing character is checked before paying, not before staging.
+
+## Stacked versions (9 December 2026)
+
+Decided by the owner. Operators make variants and new versions of a script to explore an idea, then choose one to make into a video. They almost never make videos from two versions of one script, so the board shows each script's versions as one stack and only the chosen one goes on to Dàn dựng and video.
+
+- **A family** (`stacksOf` in `src/shared/versions.ts`): a script, its variants, its copies and new versions, and theirs, followed up to the first script with no parent. A deleted or missing parent still links its children.
+- **The top**: the version the operator picked, unless a member of the family was made after the pick; then the newest member. So a new variant or new version comes to the top by itself, also while it is being written.
+- **Gộp các bản**: a button beside Thẻ / Danh sách, on by default, remembered on this computer. It shows only when some script has two or more versions. Off, the board is as before.
+- **Thẻ**: one card per stack, the top's normal card, with up to two empty card edges peeking above it. The stack sits where its first version sits. "‹ 2/3 ›" in the card's top row walks the versions and records the pick (per session, on this computer); `[` and `]` do the same on a focused card. The outgoing card slides back into the stack and the next comes forward (about 200 ms; none with reduced motion). Turning stacking on or off moves cards to their new places.
+- **Danh sách**: one row per stack with a "3 bản" chip; the open script has the same "‹ 2/3 ›".
+- **Numbers do not change.** Each card keeps its own `#N`, so the chat's numbers still match. The chat's `#` picker still lists every script.
+- **Hidden versions cannot be selected.** Turning stacking on drops them from the selection. When the board is asked to show a script under a top (open, focus after an edit or undo), that script becomes the pick.
+- **What is left out while stacking is on**: on Kịch bản, "Dàn dựng N kịch bản" and the default "Tạo N video" skip hidden versions. On Dàn dựng (and in its step count), a hidden version with nothing made yet (not staged, not staging, not sent) is left out. A hidden version that already has a Dàn dựng or a video stays on Dàn dựng and Video as before.
+- Outside agents name scripts themselves, so stacking does not change their tools.
+

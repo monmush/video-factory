@@ -6,6 +6,7 @@ export interface Release {
 
 export const nextBuildChanges: string[] = [
   "Chọn sản phẩm cho kịch bản mới ngay ở ô nhập yêu cầu. Kịch bản mới luôn có sản phẩm của series, trừ khi bạn chọn không có sản phẩm.",
+  "Các bản của cùng một kịch bản gộp thành một chồng thẻ, bản bạn chọn nằm trên cùng và chỉ bản đó được đưa đi làm video.",
   'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
   "Trang chủ mới: chọn thể loại video rồi mô tả series ngay tại đó. Kịch bản và cách dựng cảnh đi theo thể loại đã chọn.",
   "Có sẵn ba nhân vật mẫu, kèm ảnh và giọng, để bắt đầu series ngay mà không phải tạo nhân vật.",
@@ -16,6 +17,7 @@ export const nextBuildChanges: string[] = [
   "Đổi bối cảnh của series không còn làm đổi cảnh của video đang tạo.",
   "Video tạo riêng chỉ dừng để nghe và xem cảnh chính khi series chưa có video nào đã tải về.",
   "Ở bước Kịch bản, giữ một nút để tạo hết video: ứng dụng tự dàn dựng rồi tạo video.",
+  "Thiết lập của series hiện ngay trên trang series: đổi độ dài, thêm sản phẩm hay sửa định hướng là lưu luôn.",
 ];
 
 const RELEASES: Release[] = [

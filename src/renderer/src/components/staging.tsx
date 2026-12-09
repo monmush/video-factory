@@ -42,7 +42,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { VideoLength } from "./video-length";
 
 function onStagingStep(batch: Batch) {
-  const stageableScripts = batch.finished.filter(stageable);
+  const stageableScripts = batch.finished.filter((s) => stageable(s) && !batch.leftOut(s));
   const started = stageableScripts.filter((s) => batch.stagingOfScript(s).status === "started");
   const unstarted = stageableScripts.filter((s) => !started.includes(s));
   const toStage = unstarted.filter((s) => batch.stagingOfScript(s).canStage);

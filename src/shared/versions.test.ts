@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Script } from "./ipc";
-import { copyScript, versionRoot } from "./versions";
+import { copyScript, stacksOf, underIds, versionRoot } from "./versions";
 
 const script = (id: string, fields: Partial<Script> = {}): Script => ({
   id,
@@ -59,5 +59,92 @@ describe("new versions of a script sent to video", () => {
     second.deletedAt = "t";
     expect(insert(scripts, "a", "a3").version).toBe(2);
     expect(scripts.map((s) => s.id)).toEqual(["a", "a3", "a2"]);
+  });
+});
+
+const variant = (id: string, sourceId: string, createdAt: string, fields: Partial<Script> = {}) =>
+  script(id, { brief: { kind: "variant", sourceId }, createdAt, ...fields });
+
+const copyOf = (id: string, sourceId: string, root: string, createdAt: string) =>
+  script(id, { brief: { kind: "copy", sourceId }, versionOf: root, createdAt });
+
+const shape = (scripts: Script[], picks = {}) =>
+  stacksOf(scripts, picks).map((s) => ({
+    top: s.top.id,
+    members: s.members.map((m) => m.id),
+  }));
+
+describe("versions of one script stacked together", () => {
+  it("puts a variant of a variant in its grandparent's stack, at the first member's place", () => {
+    const scripts = [
+      script("x", { createdAt: "1" }),
+      script("a", { createdAt: "1" }),
+      variant("b", "a", "2"),
+      variant("c", "b", "3"),
+    ];
+    expect(shape(scripts)).toEqual([
+      { top: "x", members: ["x"] },
+      { top: "c", members: ["a", "b", "c"] },
+    ]);
+  });
+
+  it("follows a chain of copies to the original", () => {
+    const scripts = [
+      script("a", { createdAt: "1" }),
+      copyOf("a2", "a", "a", "2"),
+      copyOf("a3", "a2", "a", "3"),
+    ];
+    expect(shape(scripts)).toEqual([{ top: "a3", members: ["a", "a2", "a3"] }]);
+  });
+
+  it("keeps children together when the parent between them is deleted", () => {
+    const scripts = [
+      script("a", { createdAt: "1" }),
+      variant("b", "a", "2", { deletedAt: "9" }),
+      variant("c", "b", "3"),
+      variant("d", "b", "4"),
+      variant("e", "gone", "5"),
+      variant("f", "gone", "6"),
+    ];
+    expect(shape(scripts)).toEqual([
+      { top: "d", members: ["a", "c", "d"] },
+      { top: "f", members: ["e", "f"] },
+    ]);
+  });
+
+  it("shows the picked version on top and hides the others", () => {
+    const scripts = [
+      script("a", { createdAt: "1" }),
+      variant("b", "a", "2"),
+      variant("c", "a", "3"),
+    ];
+    const stacks = stacksOf(scripts, { a: { scriptId: "a", pickedAt: "4" } });
+    expect(stacks[0]?.top.id).toBe("a");
+    expect(underIds(stacks)).toEqual(["b", "c"]);
+  });
+
+  it("puts a version made after the pick on top", () => {
+    const scripts = [
+      script("a", { createdAt: "1" }),
+      variant("b", "a", "2"),
+      variant("c", "a", "5"),
+    ];
+    expect(shape(scripts, { a: { scriptId: "a", pickedAt: "4" } })[0]?.top).toBe("c");
+  });
+
+  it("falls back to the newest version when the picked one is deleted", () => {
+    const scripts = [
+      script("a", { createdAt: "1" }),
+      variant("b", "a", "3"),
+      variant("c", "a", "2", { deletedAt: "5" }),
+    ];
+    expect(shape(scripts, { a: { scriptId: "c", pickedAt: "4" } })).toEqual([
+      { top: "b", members: ["a", "b"] },
+    ]);
+  });
+
+  it("does not loop forever on scripts that point at each other", () => {
+    const scripts = [variant("a", "b", "1"), variant("b", "a", "2")];
+    expect(shape(scripts)).toEqual([{ top: "b", members: ["a", "b"] }]);
   });
 });
