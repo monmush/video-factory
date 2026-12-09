@@ -96,14 +96,14 @@ export function SeriesMaterial({ series, items }: { series: Series; items: Mater
     <div className="px-3 pt-1">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         {filters.length > 0 && (
-          <fieldset className="flex w-fit flex-wrap rounded-[var(--control-radius)] border p-0.5">
+          <fieldset className="flex w-fit flex-wrap gap-1.5">
             <legend className="sr-only">Lọc tư liệu</legend>
             {filters.map(({ filter: f, label }) => (
               <Button
                 key={f}
                 size="xs"
-                variant="ghost-muted"
-                className={cn(filter === f && "bg-accent text-foreground")}
+                variant="outline"
+                className={cn(filter === f && "border-ring bg-accent font-medium")}
                 aria-pressed={filter === f}
                 onClick={() => setChosen(f)}
               >
