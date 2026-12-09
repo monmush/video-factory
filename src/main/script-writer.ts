@@ -287,6 +287,12 @@ export async function route(
   return { action: "reply", text: String(raw.text ?? "").trim() || "Mình chưa hiểu yêu cầu." };
 }
 
+function productDuty(ctx: WriterContext) {
+  const [only, ...more] = ctx.products;
+  if (!only || more.length) return "";
+  return `\nSản phẩm: ${only.name} (@${only.handle}). Kịch bản này phải có sản phẩm này theo quy tắc viết, kể cả khi định hướng series nói chỉ một số tập có sản phẩm. "products" là ["@${only.handle}"].`;
+}
+
 export async function writeTopic(
   ctx: WriterContext,
   topic: Topic,
@@ -298,7 +304,7 @@ export async function writeTopic(
     system: writerSystem(ctx, targetSec, ctx.products.length > 0),
     prompt: `Viết kịch bản cho đề tài sau.
 Tiêu đề: ${topic.title}
-Hook: ${topic.hook}${direction ? `\nYêu cầu chung: ${direction}` : ""}${avoidBlock(ctx)}`,
+Hook: ${topic.hook}${productDuty(ctx)}${direction ? `\nYêu cầu chung: ${direction}` : ""}${avoidBlock(ctx)}`,
     purpose: "write-script",
     sessionId: ctx.sessionId,
     model: ctx.model,

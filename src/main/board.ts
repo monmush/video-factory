@@ -23,7 +23,7 @@ import {
   rememberHandEdit,
 } from "../shared/line-edit";
 import { scriptLinesFollowing } from "../shared/line-words";
-import { mentionedProducts, newTopicProducts } from "../shared/product-mix";
+import { liveProductChoice, mentionedProducts, newTopicProducts } from "../shared/product-mix";
 import { checkScript, committedIds, finishedScripts } from "../shared/ready-check";
 import {
   directionStates,
@@ -295,6 +295,7 @@ async function topicProducts(
       .filter((s) => s.status !== "failed")
       .map((s) => s.productIds[0] ?? null),
     mentioned,
+    choice: series ? liveProductChoice(series) : undefined,
     savedMix: session.settings?.productMix,
     seriesProductIds: series?.productIds ?? [],
     withoutProducts: effectiveMention(series?.guide, series?.productIds.length ?? 0) === "none",

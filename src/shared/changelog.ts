@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Chọn sản phẩm cho kịch bản mới ngay ở ô nhập yêu cầu. Kịch bản mới luôn có sản phẩm của series, trừ khi bạn chọn không có sản phẩm.",
   'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
   "Trang chủ mới: chọn thể loại video rồi mô tả series ngay tại đó. Kịch bản và cách dựng cảnh đi theo thể loại đã chọn.",
   "Có sẵn ba nhân vật mẫu, kèm ảnh và giọng, để bắt đầu series ngay mà không phải tạo nhân vật.",

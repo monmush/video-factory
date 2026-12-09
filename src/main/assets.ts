@@ -13,6 +13,7 @@ import {
   type Workspace,
 } from "../shared/ipc";
 import { cleanMade } from "../shared/made-picture";
+import { liveProductChoice } from "../shared/product-mix";
 import { cleanTakes, isVoiceSampleFile } from "../shared/voice-takes";
 import { cleanVoiceText, defaultVoiceFor } from "../shared/voices";
 import { assetDir, imageRefPath } from "./media";
@@ -297,6 +298,7 @@ export function deleteAsset(id: string): Promise<null> {
     for (const series of ws.series) {
       series.characterIds = series.characterIds.filter((c) => c !== id);
       series.productIds = series.productIds.filter((c) => c !== id);
+      if (!liveProductChoice(series)) delete series.productChoice;
       series.environmentIds = series.environmentIds.filter((c) => c !== id);
     }
     for (const asset of ws.assets) {

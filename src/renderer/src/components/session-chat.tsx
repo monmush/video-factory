@@ -51,6 +51,7 @@ import { useWorkspace } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { Composer } from "./composer";
 import { PickerList, usePicker, useProductMention } from "./mention-picker";
+import { ProductChoiceChip } from "./product-choice-chip";
 import { Button } from "./ui/button";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
@@ -98,7 +99,8 @@ export function SessionChat({ sessionId }: { sessionId: string }) {
   const [caret, setCaret] = useState(0);
   const workspace = useWorkspace();
   const seriesId = workspace.sessions.find((s) => s.id === sessionId)?.seriesId;
-  const seriesProductIds = workspace.series.find((s) => s.id === seriesId)?.productIds ?? [];
+  const series = workspace.series.find((s) => s.id === seriesId);
+  const seriesProductIds = series?.productIds ?? [];
 
   const lastError = messages.at(-1)?.error?.kind;
   useEffect(() => {
@@ -364,6 +366,7 @@ export function SessionChat({ sessionId }: { sessionId: string }) {
               <Paperclip />
             </Button>
           )}
+          {series && <ProductChoiceChip series={series} onError={setError} />}
           {agent && info && (
             <ModelPicker
               sessionId={sessionId}

@@ -7,7 +7,7 @@ import type { Note } from "./notes";
 import type { PaidWork } from "./paid-work";
 import type { PictureModelId, PictureShape } from "./picture-models";
 import type { PictureChange, PictureKind } from "./picture-prompt";
-import type { ProductMix } from "./product-mix";
+import type { ProductChoice, ProductMix } from "./product-mix";
 import type { GuideEdit, SeriesGuide } from "./series-guide";
 import type { StarterKind } from "./starters";
 import type { UsageData } from "./usage-stats";
@@ -32,6 +32,7 @@ export interface Series {
   models?: SeriesModels;
   reuseMaterial?: boolean;
   bookends?: SeriesBookends;
+  productChoice?: ProductChoice;
   pinnedAt?: string;
   notes?: Note[];
   createdAt: string;
@@ -306,6 +307,7 @@ export type SeriesUpdate = {
   pinned?: boolean;
   guide?: GuideEdit;
   bookends?: BookendChanges;
+  productChoice?: ProductChoice | null;
 } & Partial<Omit<SeriesInput, "format">>;
 
 export interface Workspace {

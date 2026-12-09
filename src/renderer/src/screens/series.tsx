@@ -29,6 +29,7 @@ import { useProductMention } from "@/components/mention-picker";
 import { ModelsChip } from "@/components/models-chip";
 import { NotesList } from "@/components/notes-list";
 import { Page } from "@/components/page";
+import { ProductChoiceChip } from "@/components/product-choice-chip";
 import {
   bookendChanges,
   SeriesBookendFields,
@@ -178,6 +179,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
           placeholder="Hôm nay làm video gì? Ví dụ: 5 video về sự kiên nhẫn"
           submitLabel="Tạo video"
         >
+          <ProductChoiceChip series={series} onError={setError} />
           <SeriesAssetSummary series={series} onEdit={() => setEditing(true)} />
           <ModelsChip value={series.models} onChange={setModels} />
         </Composer>

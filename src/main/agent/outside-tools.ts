@@ -27,6 +27,11 @@ import {
 } from "../../shared/models";
 import { NOTE_AREA_LABEL, type Note } from "../../shared/notes";
 import {
+  liveProductChoice,
+  newScriptProductText,
+  type ProductChoice,
+} from "../../shared/product-mix";
+import {
   effectiveMention,
   GUIDE_LINE_MAX,
   GUIDE_SLOT_LABEL,
@@ -210,6 +215,29 @@ const TARGET_SECONDS_ARG = z
 
 const NAME_ARG = z.string().trim().min(1);
 
+const PRODUCT_CHOICE_ARG = z
+  .string()
+  .trim()
+  .min(1)
+  .describe(
+    'Sản phẩm cho kịch bản mới: @handle hoặc tên sản phẩm; "chia đều" để chia đều các sản phẩm của series; "không" để kịch bản mới không có sản phẩm',
+  );
+
+function productChoiceArg(ws: Readonly<Workspace>, ref: string): ProductChoice | null {
+  const word = ref.trim().toLowerCase();
+  if (word === "chia đều" || word === "chia deu") return null;
+  if (word === "không" || word === "khong" || word === "none") return "none";
+  return { productId: assetArg(ws, ref, "product").id };
+}
+
+function productChoiceValue(ws: Readonly<Workspace>, series: Series): string {
+  const choice = liveProductChoice(series);
+  if (!choice) return "chia đều";
+  if (choice === "none") return "không";
+  const product = ws.assets.find((a) => a.id === choice.productId);
+  return product ? `@${product.handle}` : "chia đều";
+}
+
 const ITEMS_ARG = (what: string) =>
   z.array(z.string().min(1)).describe(`${what}: id, @handle hoặc tên từ list_library`);
 
@@ -308,6 +336,10 @@ async function seriesText(seriesId: string): Promise<string> {
     `Định hướng${series.guide && !series.guide.confirmedAt ? " (chờ người dùng xác nhận)" : ""}:\n${directionLines(series)}`,
     `Độ dài mặc định: ${seriesTargetSec(series)} giây`,
     `Cách nhắc sản phẩm: ${PRODUCT_MENTION_LABEL[effectiveMention(series.guide, series.productIds.length)]}`,
+    `Sản phẩm cho kịch bản mới: ${newScriptProductText(
+      series,
+      ws.assets.filter((a) => a.kind === "product"),
+    )}`,
     `Nhân vật:\n${characters.join("\n") || "(chưa có)"}`,
     `Sản phẩm:\n${products.join("\n") || "(chưa có)"}`,
     `Bối cảnh:\n${places.join("\n") || "(chưa có)"}`,
@@ -335,6 +367,10 @@ function changeLines(ws: Workspace, before: Series, after: Series): string[] {
     lines.push(`Cách nhắc sản phẩm: trước ${was.productMention}`);
   }
   if (was.targetSec !== now.targetSec) lines.push(`Độ dài: trước ${was.targetSec} giây`);
+  const choiceBefore = productChoiceValue(ws, before);
+  if (choiceBefore !== productChoiceValue(ws, after)) {
+    lines.push(`Sản phẩm cho kịch bản mới: trước "${choiceBefore}"`);
+  }
   for (const [kind, field] of Object.entries(SERIES_ASSET_FIELD) as [
     AssetKind,
     "characterIds" | "productIds" | "environmentIds",
@@ -539,7 +575,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "update_series",
     description:
-      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục). Video đã xong, kịch bản và dàn dựng đã có không đổi. Video đang tạo giữ bối cảnh của nó. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
+      "Sửa một series: tên, các mục định hướng (text rỗng là bỏ mục đó; mục không gửi giữ nguyên), cách nhắc sản phẩm, độ dài mặc định, thêm hoặc bỏ nhân vật, sản phẩm, bối cảnh từ Thư viện (add, remove; loại tự nhận theo mục), sản phẩm cho kịch bản mới (product_choice: cùng cài đặt với nút Sản phẩm ở ô nhập yêu cầu trong ứng dụng; chỉ đổi khi người dùng yêu cầu). Video đã xong, kịch bản và dàn dựng đã có không đổi. Video đang tạo giữ bối cảnh của nó. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại. Người dùng cũng sửa lại được ở Sửa series.",
     shape: {
       series: z.string().min(1).describe("id hoặc tên series"),
       name: NAME_ARG.optional().describe("Tên mới"),
@@ -548,13 +584,16 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
       target_seconds: TARGET_SECONDS_ARG.optional(),
       add: ITEMS_ARG("Mục Thư viện thêm vào series").optional(),
       remove: ITEMS_ARG("Mục Thư viện bỏ khỏi series").optional(),
+      product_choice: PRODUCT_CHOICE_ARG.optional(),
     },
     changes: "replaces",
     async run(args) {
       const target = seriesArg(await getWorkspace(), args.series);
       const edit = guideEdit(args.direction, args.product_mention, args.target_seconds);
       const touchesItems = Boolean(args.add?.length || args.remove?.length);
-      if (!args.name && !edit && !touchesItems) throw new Error("Chưa có gì để sửa.");
+      if (!args.name && !edit && !touchesItems && args.product_choice === undefined) {
+        throw new Error("Chưa có gì để sửa.");
+      }
       const seen: { before?: Series; assets?: Workspace["assets"] } = {};
       const saved = await saveSeriesChange(target.id, async (current, ws) => {
         seen.before = current;
@@ -568,6 +607,9 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
           ...(args.name ? { name: args.name } : {}),
           ...(edit ? { guide: edit } : {}),
           ...items,
+          ...(args.product_choice !== undefined
+            ? { productChoice: productChoiceArg(ws, args.product_choice) }
+            : {}),
         };
       });
       const { before } = seen;

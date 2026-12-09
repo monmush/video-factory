@@ -18,7 +18,12 @@ import type { VideoOrder } from "../shared/make-order";
 import { seriesModels } from "../shared/models";
 import { MAX_NOTE_LENGTH, type Note, type NoteArea, putNote } from "../shared/notes";
 import { withoutOutdatedChecks } from "../shared/place-check";
-import { mixProblem, type ProductMix } from "../shared/product-mix";
+import {
+  liveProductChoice,
+  mixProblem,
+  type ProductChoice,
+  type ProductMix,
+} from "../shared/product-mix";
 import { withoutOldSeriesFields } from "../shared/saved-series";
 import {
   answerQuestion,
@@ -211,9 +216,27 @@ export function changeSeries(
       const ids = input[field];
       if (Array.isArray(ids)) (series[field] as string[]) = assetIds(ws, ids, kind);
     }
+    if (input.productChoice !== undefined) setProductChoice(ws, series, input.productChoice);
+    if (!liveProductChoice(series)) delete series.productChoice;
     series.updatedAt = now();
     return series;
   });
+}
+
+function setProductChoice(ws: Workspace, series: Series, choice: ProductChoice | null) {
+  if (choice === null) {
+    delete series.productChoice;
+    return;
+  }
+  if (choice === "none") {
+    series.productChoice = "none";
+    return;
+  }
+  if (!ws.assets.some((a) => a.id === choice.productId && a.kind === "product")) {
+    throw new Error("Không tìm thấy sản phẩm");
+  }
+  joinProducts(series, [choice.productId]);
+  series.productChoice = { productId: choice.productId };
 }
 
 export type PlacedBookends = Partial<Record<BookendSlot, Bookend | null>>;

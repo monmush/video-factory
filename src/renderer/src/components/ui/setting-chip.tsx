@@ -8,7 +8,7 @@ function SettingChip({
   className,
   children: _children,
   ...props
-}: React.ComponentProps<"button"> & { label?: string; value: React.ReactNode }) {
+}: Omit<React.ComponentProps<"button">, "value"> & { label?: string; value: React.ReactNode }) {
   return (
     <button
       type="button"

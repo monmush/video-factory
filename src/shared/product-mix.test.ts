@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { Series } from "./ipc";
 import {
   assignProducts,
   defaultMix,
   evenMix,
   mentionedProducts,
+  missingProductProblem,
   mixProblem,
+  newScriptProduct,
   newTopicProducts,
 } from "./product-mix";
 
@@ -59,8 +62,8 @@ describe("the default mix", () => {
     expect(defaultMix(["a", "b"], 1).map((e) => e.share)).toEqual([50, 50]);
   });
 
-  it("is empty for fewer than two products", () => {
-    expect(defaultMix(["a"], 0)).toEqual([]);
+  it("gives a single product every script and is empty without products", () => {
+    expect(defaultMix(["a"], 3)).toEqual([{ productId: "a", share: 100 }]);
     expect(defaultMix([], 3)).toEqual([]);
   });
 });
@@ -126,15 +129,97 @@ describe("products for new topics", () => {
     expect(newTopicProducts({ ...base, onBoard: ["a", "b"], named: [undefined] })).toEqual(["c"]);
   });
 
-  it("leaves the choice to the writer with fewer than two products", () => {
-    expect(newTopicProducts({ ...base, seriesProductIds: ["a"], named: [undefined] })).toEqual([
-      undefined,
+  it("gives a series' only product to every open topic", () => {
+    expect(
+      newTopicProducts({ ...base, seriesProductIds: ["a"], named: [undefined, undefined] }),
+    ).toEqual(["a", "a"]);
+  });
+
+  it("follows the series' chosen product before the split and the saved mix", () => {
+    expect(
+      newTopicProducts({
+        ...base,
+        choice: { productId: "b" },
+        savedMix: [{ productId: "a", share: 100 }],
+        named: [undefined, undefined, undefined],
+      }),
+    ).toEqual(["b", "b", "b"]);
+  });
+
+  it("gives no product when the series chose none", () => {
+    expect(newTopicProducts({ ...base, choice: "none", named: [undefined, undefined] })).toEqual([
+      null,
+      null,
     ]);
+  });
+
+  it("lets the request's mentions and a topic's named product beat the series' choice", () => {
+    const chosen = { ...base, choice: { productId: "a" } };
+    expect(newTopicProducts({ ...chosen, named: [undefined], mentioned: ["c"] })).toEqual(["c"]);
+    expect(
+      newTopicProducts({ ...chosen, choice: "none", named: [undefined], mentioned: ["c"] }),
+    ).toEqual(["c"]);
+    expect(
+      newTopicProducts({ ...chosen, named: ["b", null, undefined], mentioned: ["c"] }),
+    ).toEqual(["b", null, "c"]);
   });
 
   it("gives no product in a series that names none, unless the request or topic names one", () => {
     const none = { ...base, withoutProducts: true, savedMix: [{ productId: "a", share: 100 }] };
     expect(newTopicProducts({ ...none, named: [undefined, "b"] })).toEqual([null, "b"]);
     expect(newTopicProducts({ ...none, named: [undefined], mentioned: ["c"] })).toEqual(["c"]);
+  });
+});
+
+describe("the product a series gives its next script", () => {
+  const series = { productIds: ["a", "b"], guide: undefined };
+
+  it("is the chosen product while it is still in the series", () => {
+    expect(newScriptProduct({ ...series, productChoice: { productId: "b" } })).toEqual({
+      productId: "b",
+    });
+    expect(newScriptProduct({ ...series, productChoice: { productId: "gone" } })).toBe("share");
+  });
+
+  it("is the only product, or none, without a choice", () => {
+    expect(newScriptProduct({ ...series, productIds: ["a"] })).toEqual({ productId: "a" });
+    expect(newScriptProduct({ ...series, productIds: [] })).toBe("none");
+    expect(newScriptProduct({ ...series, productChoice: "none" })).toBe("none");
+  });
+
+  it("is none under the rule to leave products out, unless a product is chosen", () => {
+    const quiet = { ...series, guide: { productMention: "none" } as Series["guide"] };
+    expect(newScriptProduct(quiet)).toBe("none");
+    expect(newScriptProduct({ ...quiet, productChoice: { productId: "a" } })).toEqual({
+      productId: "a",
+    });
+  });
+});
+
+describe("a script the agent writes itself", () => {
+  const products = [
+    { id: "a", name: "Hồng trà", handle: "hong-tra" },
+    { id: "b", name: "Bạch trà", handle: "bach-tra" },
+  ];
+  const series = { productIds: ["a", "b"], guide: undefined };
+
+  it("needs a product in a series that has products, naming them and the choice", () => {
+    const problem = missingProductProblem(
+      { ...series, productChoice: { productId: "b" } },
+      products,
+    );
+    expect(problem).toContain("Hồng trà (@hong-tra), Bạch trà (@bach-tra)");
+    expect(problem).toContain("Sản phẩm cho kịch bản mới: Bạch trà (@bach-tra)");
+  });
+
+  it("needs none without products, under the rule to leave them out, or with the choice none", () => {
+    expect(missingProductProblem({ ...series, productIds: [] }, products)).toBeNull();
+    expect(missingProductProblem({ ...series, productChoice: "none" }, products)).toBeNull();
+    expect(
+      missingProductProblem(
+        { ...series, guide: { productMention: "none" } as Series["guide"] },
+        products,
+      ),
+    ).toBeNull();
   });
 });

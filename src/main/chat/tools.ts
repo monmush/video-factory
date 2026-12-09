@@ -21,7 +21,7 @@ import {
   scriptTargetSec,
 } from "../../shared/pace";
 import { makingVideo } from "../../shared/paid-work";
-import { mixProblem } from "../../shared/product-mix";
+import { missingProductProblem, mixProblem } from "../../shared/product-mix";
 import { type Blocker, committedIds, type ReadyCheck, readyCheck } from "../../shared/ready-check";
 import { MERGE_WISH } from "../../shared/scene-actions";
 import {
@@ -1031,7 +1031,7 @@ export const TOOLS = [
   define({
     name: "add_script",
     description:
-      "Thêm một kịch bản do bạn tự viết đầy đủ (tiêu đề, hook, lời thoại) vào cuối bảng của phiên. Người nói là @handle nhân vật của series. Dùng khi đã có sẵn lời (ví dụ chuyển thể một video tham khảo); muốn ứng dụng tự viết lời theo đề tài thì dùng add_scripts. Trả về số của kịch bản và độ dài ước tính.",
+      'Thêm một kịch bản do bạn tự viết đầy đủ (tiêu đề, hook, lời thoại) vào cuối bảng của phiên. Người nói là @handle nhân vật của series. Dùng khi đã có sẵn lời (ví dụ chuyển thể một video tham khảo); muốn ứng dụng tự viết lời theo đề tài thì dùng add_scripts. Series có sản phẩm thì phải gửi product (trừ khi cách nhắc là "Không nhắc" hoặc series chọn không có sản phẩm): viết kịch bản quanh sản phẩm cho kịch bản mới mà read_series cho biết, hoặc sản phẩm người dùng nêu; chỉ gửi "không" khi người dùng muốn video không có sản phẩm. Trả về số của kịch bản và độ dài ước tính.',
     shape: {
       title: z.string().min(1).max(80),
       hook: z.string().min(1).max(160),
@@ -1051,6 +1051,14 @@ export const TOOLS = [
     reach: "outside",
     async run({ title, hook, lines, product, staging, seconds: targetSec }, host) {
       const { ws, series } = await seriesOf(host.sessionId);
+      const missing =
+        product === undefined
+          ? missingProductProblem(
+              series,
+              ws.assets.filter((a) => a.kind === "product"),
+            )
+          : null;
+      if (missing) throw new Error(missing);
       const chosen = product === undefined ? null : productArg(ws.assets, product);
       if (chosen) await board.joinSeries(series, [chosen.id]);
       const ctx = await board.writerContext(host.sessionId);
@@ -1130,7 +1138,7 @@ export const TOOLS = [
   define({
     name: "add_scripts",
     description:
-      "Thêm kịch bản mới. Bạn lập tiêu đề và hook cho từng kịch bản; người viết sẽ viết lời thoại song song. Chờ đến khi viết xong. Kết quả liệt kê sản phẩm của từng kịch bản; khi tóm tắt cho người dùng, dùng đúng tên sản phẩm đó.",
+      "Thêm kịch bản mới. Bạn lập tiêu đề và hook cho từng kịch bản; người viết sẽ viết lời thoại song song. Chờ đến khi viết xong. Ứng dụng tự gán sản phẩm cho đề tài để trống product: theo sản phẩm series đang chọn, nếu không thì theo tỉ lệ của đợt hoặc chia đều các sản phẩm của series (series một sản phẩm thì mọi kịch bản có sản phẩm đó). Kết quả liệt kê sản phẩm của từng kịch bản; khi tóm tắt cho người dùng, dùng đúng tên sản phẩm đó.",
     shape: {
       topics: z
         .array(
@@ -1141,7 +1149,7 @@ export const TOOLS = [
               .string()
               .optional()
               .describe(
-                '@handle sản phẩm của video này, hoặc "không". Bỏ trống thì các sản phẩm của series được chia đều (hoặc theo tỉ lệ của đợt nếu đã đặt). Khi người dùng nêu sản phẩm (bằng @handle hoặc tên), đặt product cho mọi đề tài theo đó',
+                'Để trống, trừ khi trong yêu cầu này người dùng nêu sản phẩm (bằng @handle hoặc tên: đặt cho mọi đề tài theo đó) hoặc nói video không có sản phẩm ("không"). Ứng dụng tự gán sản phẩm. Không tự ý gửi "không", kể cả khi định hướng series nói một số tập không có sản phẩm',
               ),
           }),
         )
@@ -1245,7 +1253,7 @@ export const TOOLS = [
   define({
     name: "set_product_mix",
     description:
-      "Đặt tỉ lệ sản phẩm cho các kịch bản SẮP viết của đợt này (add_scripts tự chia sản phẩm theo tỉ lệ và theo những gì đã có trên bảng). Kịch bản đã có không đổi; muốn đổi thì dùng assign_products. Tổng phải là 100. Gửi products rỗng để bỏ tỉ lệ (các sản phẩm của series được chia đều).",
+      "Đặt tỉ lệ sản phẩm cho các kịch bản SẮP viết của đợt này (add_scripts tự chia sản phẩm theo tỉ lệ và theo những gì đã có trên bảng). Kịch bản đã có không đổi; muốn đổi thì dùng assign_products. Tổng phải là 100. Gửi products rỗng để bỏ tỉ lệ (các sản phẩm của series được chia đều). Tỉ lệ không áp dụng khi series đã chọn một sản phẩm hoặc không có sản phẩm cho kịch bản mới.",
     shape: {
       products: z
         .array(

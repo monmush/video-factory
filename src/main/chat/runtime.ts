@@ -13,6 +13,7 @@ import {
   resolveChoice,
 } from "../../shared/ipc";
 import { NOTE_AREAS } from "../../shared/notes";
+import { newScriptProductText } from "../../shared/product-mix";
 import { undoCount } from "../../shared/turn-changes";
 import { record } from "../activity";
 import * as board from "../board";
@@ -110,7 +111,14 @@ function partOf(m: ChatMessage, id: string) {
 
 async function systemPrompt(sessionId: string) {
   const ctx = await board.writerContext(sessionId);
-  const { session } = await board.findSession(sessionId);
+  const { ws, session } = await board.findSession(sessionId);
+  const series = ws.series.find((s) => s.id === session.seriesId);
+  const nextProduct = series
+    ? `\nSản phẩm cho kịch bản mới (người dùng chọn ở ô nhập yêu cầu): ${newScriptProductText(
+        series,
+        ws.assets.filter((a) => a.kind === "product"),
+      )}.`
+    : "";
   const feedback = await recentFeedback(session.seriesId);
   const earlier = feedback ? `\n\n## Góp ý sửa video gần đây trong series\n${feedback}` : "";
   const avoid = ctx.avoid.length
@@ -171,7 +179,7 @@ Ghi nhớ là sở thích người dùng muốn giữ cho mọi kịch bản và
 Trả lời bằng ngôn ngữ người dùng đang viết (mặc định tiếng Việt). Kịch bản trên bảng vẫn luôn bằng tiếng Việt, kể cả khi người dùng nhắn bằng ngôn ngữ khác.
 Một hoặc hai câu, nói đã làm gì. Không chép lại kịch bản vào chat vì người dùng thấy trên bảng. Không dùng tiêu đề hay danh sách dài.
 
-${writer.seriesBlock(ctx, NOTE_AREAS)}
+${writer.seriesBlock(ctx, NOTE_AREAS)}${nextProduct}
 
 ${writer.rulesFor(ctx, ctx.targetSec, ctx.productMention !== "none")}
 (Độ dài mặc định ${ctx.targetSec} giây; theo độ dài người dùng yêu cầu nếu có. Số âm tiết trên dành cho kịch bản bạn viết mới; khi sửa câu, không cắt hay viết thêm để khớp số đó.)${avoid}${earlier}`;

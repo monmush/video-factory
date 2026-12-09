@@ -1,3 +1,6 @@
+import type { Series } from "./ipc";
+import { effectiveMention } from "./series-guide";
+
 export interface ProductShare {
   productId: string;
   share: number;
@@ -63,7 +66,7 @@ export function assignProducts(
 
 export function defaultMix(productIds: readonly string[], offset: number): ProductMix {
   const n = productIds.length;
-  if (n < 2) return [];
+  if (!n) return [];
   const start = ((Math.trunc(offset) % n) + n) % n;
   return evenMix([...productIds.slice(start), ...productIds.slice(0, start)]);
 }
@@ -93,23 +96,84 @@ export function newTopicProducts(input: {
   named: readonly (string | null | undefined)[];
   onBoard: readonly (string | null)[];
   mentioned?: readonly string[];
+  choice?: ProductChoice;
   savedMix?: ProductMix;
   seriesProductIds: readonly string[];
   offset: number;
   withoutProducts?: boolean;
 }): (string | null | undefined)[] {
-  const { named, onBoard, mentioned, savedMix, seriesProductIds, offset } = input;
+  const { named, onBoard, mentioned, choice, savedMix, seriesProductIds, offset } = input;
   const given = named.filter((p): p is string | null => p !== undefined);
   const open = named.filter((p) => p === undefined).length;
+  const every = (product: string | null) => Array.from({ length: open }, () => product);
   const assigned: (string | null | undefined)[] = mentioned?.length
     ? assignProducts(evenMix(mentioned), [], open)
-    : input.withoutProducts
-      ? Array.from({ length: open }, () => null)
-      : assignProducts(
-          savedMix?.length ? savedMix : defaultMix(seriesProductIds, offset),
-          [...onBoard, ...given],
-          open,
-        );
+    : choice === "none"
+      ? every(null)
+      : choice
+        ? every(choice.productId)
+        : input.withoutProducts
+          ? every(null)
+          : assignProducts(
+              savedMix?.length ? savedMix : defaultMix(seriesProductIds, offset),
+              [...onBoard, ...given],
+              open,
+            );
   let next = 0;
   return named.map((p) => (p !== undefined ? p : assigned[next++]));
+}
+
+export type ProductChoice = { productId: string } | "none";
+
+export function liveProductChoice(
+  series: Pick<Series, "productChoice" | "productIds">,
+): ProductChoice | undefined {
+  const choice = series.productChoice;
+  if (choice === "none") return "none";
+  return choice && series.productIds.includes(choice.productId) ? choice : undefined;
+}
+
+export type NewScriptProduct = { productId: string } | "share" | "none";
+
+export function newScriptProduct(
+  series: Pick<Series, "productChoice" | "productIds" | "guide">,
+): NewScriptProduct {
+  const choice = liveProductChoice(series);
+  if (choice) return choice;
+  const [only, ...more] = series.productIds;
+  if (!only || effectiveMention(series.guide, series.productIds.length) === "none") return "none";
+  return more.length ? "share" : { productId: only };
+}
+
+interface NamedProduct {
+  id: string;
+  name: string;
+  handle: string;
+}
+
+const productLabel = (p: NamedProduct) => `${p.name} (@${p.handle})`;
+
+export function newScriptProductText(
+  series: Pick<Series, "productChoice" | "productIds" | "guide">,
+  products: readonly NamedProduct[],
+): string {
+  const next = newScriptProduct(series);
+  if (next === "share") return "chia đều các sản phẩm của series";
+  const product = next === "none" ? undefined : products.find((p) => p.id === next.productId);
+  return product ? productLabel(product) : "không có sản phẩm";
+}
+
+export function missingProductProblem(
+  series: Pick<Series, "productChoice" | "productIds" | "guide">,
+  products: readonly NamedProduct[],
+): string | null {
+  if (
+    !series.productIds.length ||
+    effectiveMention(series.guide, series.productIds.length) === "none" ||
+    liveProductChoice(series) === "none"
+  ) {
+    return null;
+  }
+  const own = series.productIds.flatMap((id) => products.find((p) => p.id === id) ?? []);
+  return `Series có sản phẩm nên cần product. Sản phẩm của series: ${own.map(productLabel).join(", ")}. Sản phẩm cho kịch bản mới: ${newScriptProductText(series, products)}. Viết kịch bản quanh một sản phẩm trong đó rồi gửi lại với product; chỉ gửi product: "không" khi người dùng muốn video không có sản phẩm.`;
 }
