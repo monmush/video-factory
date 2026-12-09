@@ -285,7 +285,6 @@ const toPlaceAgain = (s: JobShot): JobShot => ({
   start: undefined,
   end: undefined,
   cutFrom: undefined,
-  speedUp: undefined,
 });
 
 const remakeSegmentsOf = (segments: JobSegment[] | undefined, frameId: string) =>

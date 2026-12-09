@@ -76,7 +76,6 @@ import {
   requestKept,
   type SpeechBounds,
   type SpeechTimeline,
-  type SpeedUp,
   segmentAttemptFailed,
   segmentCutOff,
   segmentGaveUp,
@@ -161,7 +160,6 @@ export interface JobShot {
   sound?: string;
   speech?: string;
   cutFrom?: number;
-  speedUp?: SpeedUp;
   start?: number;
   end?: number;
   state: ShotState;
@@ -566,7 +564,7 @@ function pictureOfSpeaker(job: VideoJob, characterId: string): string | null {
 }
 
 const withoutSpeechMark = (shot: JobShot): JobShot => {
-  const { speech: _, cutFrom: __, speedUp: ___, ...rest } = shot;
+  const { speech: _, cutFrom: __, ...rest } = shot;
   return rest;
 };
 
@@ -1139,7 +1137,6 @@ export interface ShotInput {
   start: number;
   end: number;
   cutFrom?: number;
-  speedUp?: SpeedUp;
 }
 
 export function withShotTimes(job: VideoJob, inputs: ShotInput[]): VideoJob {
@@ -1182,7 +1179,7 @@ export function placedOnTimeline(job: VideoJob, speech: SpeechTimeline, at: stri
     const time = times[i] as { start: number; end: number };
     const piece = shot.speech && speech.pieces.find((p) => p.segment === shot.speech);
     const words = spoken[i] as { start: number; end: number };
-    return piece ? { ...time, cutFrom: cutFrom(piece, words.start), speedUp: piece.speedUp } : time;
+    return piece ? { ...time, cutFrom: cutFrom(piece, words.start) } : time;
   });
   const timed = withShotTimes(job, inputs);
   const shots = timed.shots.map((s, i) => heldAtItsEnd(job.shots[i] as JobShot, s, at));

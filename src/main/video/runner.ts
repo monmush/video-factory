@@ -194,7 +194,6 @@ import type { JobSegment } from "../../shared/speech";
 import {
   cutOffAskedAgainLonger,
   dialogueCuts,
-  heardOf,
   isRead,
   speechCutOff,
   speechTimeline,
@@ -2568,8 +2567,12 @@ async function runSpeechTimeline(key: string, job: VideoJob) {
   try {
     await assertFfmpegBeforeAnyPaidStep();
     const segments = job.segments ?? [];
-    const heard = segments.every((s) => s.clip) ? heardOf(segments) : null;
-    if (!heard) throw new Error("Thiếu lời nói");
+    const heard = segments.flatMap((s) =>
+      s.clip && s.clipSec && s.speech
+        ? [{ id: s.id, line: s.line, text: s.text, clipSec: s.clipSec, speech: s.speech }]
+        : [],
+    );
+    if (!segments.length || heard.length !== segments.length) throw new Error("Thiếu lời nói");
     const timeline = speechTimeline(heard, job.lines.length);
     if (!job.dialogue) {
       const dialogue = revFile(job, "dialogue", "mp3");
@@ -2579,7 +2582,7 @@ async function runSpeechTimeline(key: string, job: VideoJob) {
       const clipOf = (id: string) => segments.find((s) => s.id === id)?.clip;
       const cuts = dialogueCuts(timeline.pieces, clipOf, job.spokenBefore);
       await joinSpeech(
-        cuts.map((c) => ({ ...c, clip: join(dir, c.file) })),
+        cuts.map((c) => ({ clip: join(dir, c.file), from: c.from, to: c.to })),
         work,
         join(dir, dialogue),
       );
@@ -3163,7 +3166,6 @@ async function runSubmitShot(key: string, job: VideoJob, index: number) {
           frameCount(shot.start, shot.end),
           join(dir, clip),
           OUTPUT_SIZE,
-          shot.speedUp,
         );
       } else {
         await stillClip(
