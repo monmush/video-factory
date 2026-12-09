@@ -81,7 +81,7 @@ import {
 import { quotedReservation } from "../agent/outside-work";
 import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
-import { fitToBudget, pricesText, setBudget } from "../budget";
+import { batchBudget, fitToBudget, pricesText, setBudget, shortenScripts } from "../budget";
 import { commitToVideos } from "../commit-videos";
 import {
   assertNoOpenOrder,
@@ -1277,6 +1277,39 @@ export const TOOLS = [
         skipped.length
           ? `${numbersOf(skipped.map((s) => s.id))} chưa dàn dựng hoặc đã bắt đầu tạo.`
           : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    },
+  }),
+
+  define({
+    name: "shorten_scripts",
+    description:
+      "Rút gọn các kịch bản chưa dàn dựng mà giá ước tính vượt ngân sách cho vừa độ dài của series, như nút Rút gọn ở bước Kịch bản: giữ ý chính và câu chốt. Miễn phí (dùng Claude của người dùng). numbers bỏ trống là mọi kịch bản vượt ngân sách theo read_prices. Video đã dàn dựng mà vượt thì dùng fit_to_budget. Xong thì xem giá mới bằng read_prices.",
+    shape: { numbers: z.array(z.number().int().min(1)).min(1).max(30).optional() },
+    pending: "Rút gọn kịch bản",
+    cost: "own-ai",
+    destructive: true,
+    reach: "chat-and-outside",
+    async run({ numbers }, host) {
+      const ordered = await board.orderedScripts(host.sessionId);
+      const budget = await batchBudget(host.sessionId);
+      if (!budget) throw new Error("Series chưa có ngân sách; đặt bằng set_budget.");
+      const overByLength = budget.lines.filter((l) => l.over && !l.exact).map((l) => l.scriptId);
+      const asked = numbers
+        ? (await pick(host.sessionId, numbers)).scripts.map((s) => s.id)
+        : overByLength;
+      if (!asked.length) return "Không có kịch bản nào vượt ngân sách theo độ dài.";
+      const numbersOf = (ids: readonly string[]) => list(ids.map((id) => numberOf(ordered, id)));
+      host.label(`Rút gọn ${numbersOf(asked)}`);
+      const report = await shortenScripts(host.sessionId, asked);
+      return [
+        report.shortened.length ? `Đã rút gọn ${numbersOf(report.shortened)}.` : "",
+        report.notShortened.length
+          ? `${numbersOf(report.notShortened)} chưa rút gọn được (đã gửi làm video, hoặc không ngắn hơn được); báo người dùng.`
+          : "",
+        "Xem giá mới bằng read_prices.",
       ]
         .filter(Boolean)
         .join(" ");
