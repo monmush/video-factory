@@ -1,5 +1,4 @@
-import { formatSeconds } from "@shared/board";
-import { picksFit } from "@shared/cost/budget";
+import { withoutKinds } from "@shared/cost/budget";
 import { availableFormat } from "@shared/formats";
 import type { Series, SeriesUpdate } from "@shared/ipc";
 import {
@@ -10,7 +9,6 @@ import {
   type GuideQuestion,
   type GuideSlot,
   guideFromText,
-  lengthChoices,
   missingCast,
   PRODUCT_MENTION_LABEL,
   PRODUCT_MENTIONS,
@@ -19,21 +17,15 @@ import {
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { SeriesAssetFields, type SeriesAssetIds } from "@/components/asset-picker";
-import { BudgetChip, useSeriesBudgetPrices } from "@/components/budget-chip";
+import { BudgetChip, useSeriesPrices } from "@/components/budget-chip";
+import { ChoiceChip } from "@/components/choice-chip";
 import { FormatSummary } from "@/components/format-card";
 import { SeriesBookendFields } from "@/components/series-bookends";
 import { Button } from "@/components/ui/button";
-import {
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuTrigger,
-} from "@/components/ui/menu";
-import { SettingChip } from "@/components/ui/setting-chip";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { Textarea } from "@/components/ui/textarea";
 import { SeriesOutputFields, seriesModelsView } from "@/components/video-model-menu";
+import { LengthChip, VideoPrice } from "@/components/video-price";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { type GuideDraft, useGuideDraft } from "@/lib/guide-draft";
@@ -157,11 +149,10 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
     saver.save({ guide: series.guide ? edit : firstGuideEdit(series, edit) });
 
   const [budgetOpen, setBudgetOpen] = useState(false);
-  const prices = useSeriesBudgetPrices(series);
+  const prices = useSeriesPrices(series);
   const budgetAt =
     series.budget && prices ? { table: prices, usd: series.budget.usd, seconds: targetSec } : null;
-  const lengthAffordable = (sec: number) =>
-    !budgetAt || picksFit(budgetAt.table, series.models, budgetAt.usd, sec);
+  const priced = prices ? { table: prices, picked: series.models, usd: series.budget?.usd } : null;
 
   const saveAssets = (next: SeriesAssetIds) => {
     const field = ASSET_FIELDS.find((f) => !sameIds(next[f], series[f]));
@@ -204,18 +195,23 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
           budget={<BudgetChip series={series} open={budgetOpen} onOpenChange={setBudgetOpen} />}
           length={
             <Guessed guessed={unconfirmed && guide.targetSecGuessed}>
-              <ChoiceChip
-                label="Độ dài"
+              <LengthChip
                 value={targetSec}
+                priced={priced}
                 disabled={drafting}
-                choices={lengthChoices(targetSec).map((sec) => ({
-                  value: sec,
-                  label: formatSeconds(sec),
-                  disabled: !lengthAffordable(sec),
-                }))}
                 onChange={(sec) => void saveGuide({ targetSec: sec })}
               />
             </Guessed>
+          }
+          price={
+            priced && (
+              <VideoPrice
+                priced={priced}
+                seconds={targetSec}
+                onUseAuto={(kinds) => saver.save({ models: withoutKinds(series.models, kinds) })}
+                onShorten={(sec) => saveGuide({ targetSec: sec })}
+              />
+            )
           }
         />
         {series.productIds.length > 0 && (
@@ -504,52 +500,5 @@ function Question({
         <X />
       </Button>
     </div>
-  );
-}
-
-function ChoiceChip<T extends string | number>({
-  label,
-  value,
-  choices,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  choices: { value: T; label: string; disabled?: boolean }[];
-  disabled?: boolean;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <Menu>
-      <MenuTrigger
-        disabled={disabled}
-        render={
-          <SettingChip
-            aria-label={label}
-            className="disabled:pointer-events-none disabled:opacity-64"
-            value={choices.find((c) => c.value === value)?.label ?? String(value)}
-          />
-        }
-      />
-      <MenuPopup align="start">
-        <MenuRadioGroup
-          value={value}
-          onValueChange={(next) => {
-            if (next !== value) onChange(next as T);
-          }}
-        >
-          {choices.map((choice) => (
-            <MenuRadioItem
-              key={choice.value}
-              value={choice.value}
-              disabled={choice.disabled ?? false}
-            >
-              {choice.label}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuPopup>
-    </Menu>
   );
 }

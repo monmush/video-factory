@@ -269,8 +269,8 @@ export function registerIpc() {
   });
 
   handle("workspace:get", getWorkspace);
-  handle("series:create", ({ budget, ...input }) =>
-    saveNewSeries(input, undefined, budgetAsked(budget)),
+  handle("series:create", ({ budget, seconds, ...input }) =>
+    saveNewSeries(input, undefined, budgetAsked(budget), clampTarget(seconds) ?? undefined),
   );
   handle("series:draft-guide", draftGuide);
   handle("series:pick-bookend", pickBookend);

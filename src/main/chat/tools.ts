@@ -10,7 +10,7 @@ import {
   scriptNumber,
 } from "../../shared/board";
 import { kindsMade } from "../../shared/cost/before-staging";
-import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
+import { ceilingOfBudget, fitsBudget, seriesPickedModels } from "../../shared/cost/budget";
 import {
   fitsByStagingAgain,
   priceWithSpentUsd,
@@ -534,7 +534,10 @@ async function budgetSetText(
   if (!saved.budget) {
     return `Đã bỏ ngân sách. Video không còn trần theo ngân sách. Mô hình: ${models}.`;
   }
-  return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Mô hình: ${models}. Khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+  const price = fitsBudget(saved.videoUsd, saved.budget.usd)
+    ? `Khoảng ${formatCost(saved.videoUsd)} một video`
+    : `Khoảng ${formatCost(saved.videoUsd)} một video, vượt ngân sách: xem cách sửa bằng read_prices và hỏi người dùng`;
+  return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video. Độ dài series ${saved.targetSec} giây. Mô hình: ${models}. ${price}; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
 }
 
 const AUTO_ARG = "auto";
@@ -556,8 +559,7 @@ async function modelsSetText(seriesId: string, kind: ModelKind, model: string): 
   });
   const saved = await budgetOf(series.id);
   const models = modelsInEffectText(await budgetPrices(series.id), saved);
-  const price = saved.videoUsd === null ? "" : ` Khoảng ${formatCost(saved.videoUsd)} một video.`;
-  return `Đã đổi. Mô hình: ${models}.${price} Video đã bắt đầu tạo giữ mô hình cũ.`;
+  return `Đã đổi. Mô hình: ${models}. Khoảng ${formatCost(saved.videoUsd)} một video. Video đã bắt đầu tạo giữ mô hình cũ.`;
 }
 
 async function seriesOf(sessionId: string) {
@@ -1315,7 +1317,7 @@ export const TOOLS = [
   define({
     name: "read_prices",
     description:
-      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, mô hình đang dùng, giá một video theo độ dài với mô hình đang dùng, và với mỗi loại mô hình thể loại này dùng, giá một video theo từng mô hình. amount: số tiền một video để biết làm được dài nhất bao nhiêu giây và với mô hình nào. series: id hoặc tên series khác (list_series); khi đó chỉ có ngân sách và giá theo mô hình và độ dài của series đó, không cần phiên. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
+      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, mô hình đang dùng, giá mỗi video của series như dòng Giá mỗi video ở trang series (vượt ngân sách thì kèm cách sửa), giá một video theo độ dài với mô hình đang dùng, và với mỗi loại mô hình thể loại này dùng, giá một video theo từng mô hình. amount: số tiền một video để biết làm được dài nhất bao nhiêu giây và với mô hình nào. series: id hoặc tên series khác (list_series); khi đó chỉ có ngân sách và giá theo mô hình và độ dài của series đó, không cần phiên. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
     shape: {
       amount: z.number().positive().max(100).optional(),
       series: SERIES_REF_ARG.optional(),
@@ -1339,7 +1341,7 @@ export const TOOLS = [
 
   define({
     name: "set_budget",
-    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series: số tiền và độ dài, không chọn mô hình (mô hình đổi bằng set_models). Miễn phí. usd null là bỏ ngân sách (loại để Tự động về mô hình mặc định). seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. Với ngân sách, loại để Tự động lấy mô hình tốt nhất vừa ngân sách; mô hình người dùng đã chọn giữ nguyên, và nếu chúng làm video vượt ngân sách ở độ dài đó thì bị từ chối kèm giá: báo người dùng, hỏi có muốn để Tự động (set_models với auto) không. series: id hoặc tên series (list_series), bỏ trống là series của phiên này; ngân sách thuộc series nên không cần phiên. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình đang dùng (Tự động hay người dùng chọn) và giá một video.`,
+    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series: chỉ số tiền. Miễn phí. usd null là bỏ ngân sách (loại để Tự động về mô hình mặc định). Đặt số tiền không đổi độ dài và không đổi mô hình người dùng đã chọn; loại để Tự động lấy mô hình tốt nhất vừa ngân sách. Số tiền nhỏ hơn giá video hiện tại vẫn được lưu; khi đó giá mỗi video vượt ngân sách: đọc read_prices để biết cách sửa, rồi hỏi người dùng. Độ dài thuộc định hướng series (target_seconds của update_series_direction hay update_series), không thuộc ngân sách; seconds ở đây chỉ còn để tương thích và đi đúng đường đó (độ dài không vừa ngân sách bị từ chối kèm giá). series: id hoặc tên series (list_series), bỏ trống là series của phiên này; ngân sách thuộc series nên không cần phiên. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình đang dùng (Tự động hay người dùng chọn) và giá một video.`,
     shape: {
       usd: z.number().positive().max(100).nullable(),
       seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
@@ -2259,7 +2261,7 @@ export const TOOLS = [
 
   define({
     name: "update_series_direction",
-    description: `Sửa định hướng của series này: mọi kịch bản và video SAU này của series theo định hướng mới (cái đã có không đổi). Chỉ gọi khi người dùng đã chọn "Cả series". slot là mục cần sửa, text là toàn bộ nội dung mới của mục đó: viết lại cả mục, giữ ý cũ còn đúng, chép nguyên văn câu thoại mẫu người dùng đưa; text rỗng là bỏ mục đó. Các mục: people (từng nhân vật là ai, tính cách, cách nói, xưng hô với nhau thế nào; không tả ngoại hình), story (mỗi video kể chuyện gì, theo trình tự nào), tone (giọng điệu và mức độ, câu thoại mẫu), closing (câu kết lặp lại ở mọi video), look (hình ảnh và nhịp dựng), never (điều không được làm), other (yêu cầu khác không thuộc mục nào). product là cách nhắc sản phẩm: none (không nhắc), natural (nhắc tự nhiên trong câu chuyện), closing (giới thiệu ở cuối video). target_seconds là độ dài mặc định của video.`,
+    description: `Sửa định hướng của series này: mọi kịch bản và video SAU này của series theo định hướng mới (cái đã có không đổi). Chỉ gọi khi người dùng đã chọn "Cả series". slot là mục cần sửa, text là toàn bộ nội dung mới của mục đó: viết lại cả mục, giữ ý cũ còn đúng, chép nguyên văn câu thoại mẫu người dùng đưa; text rỗng là bỏ mục đó. Các mục: people (từng nhân vật là ai, tính cách, cách nói, xưng hô với nhau thế nào; không tả ngoại hình), story (mỗi video kể chuyện gì, theo trình tự nào), tone (giọng điệu và mức độ, câu thoại mẫu), closing (câu kết lặp lại ở mọi video), look (hình ảnh và nhịp dựng), never (điều không được làm), other (yêu cầu khác không thuộc mục nào). product là cách nhắc sản phẩm: none (không nhắc), natural (nhắc tự nhiên trong câu chuyện), closing (giới thiệu ở cuối video). target_seconds là độ dài mặc định của video, như ô Độ dài ở trang series; series có ngân sách thì độ dài không vừa ngân sách bị từ chối kèm giá và ngân sách (giá từng độ dài xem bằng read_prices).`,
     shape: {
       slot: z.enum(GUIDE_SLOTS).optional(),
       text: z.string().max(GUIDE_LINE_MAX).optional().describe("Toàn bộ nội dung mới của mục"),

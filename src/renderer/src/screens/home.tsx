@@ -1,4 +1,4 @@
-import { lengthForBudget } from "@shared/cost/budget";
+import { withoutKinds } from "@shared/cost/budget";
 import {
   availableFormat,
   byHandAfterPicking,
@@ -27,6 +27,7 @@ import {
 import { Composer } from "@/components/composer";
 import { FormatPicker } from "@/components/format-card";
 import { SeriesOutputFields, seriesModelsView } from "@/components/video-model-menu";
+import { LengthChip, VideoPrice } from "@/components/video-price";
 import { api } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { errorMessage } from "@/lib/errors";
@@ -59,6 +60,7 @@ export function HomePage() {
     "series-new:budget",
     null,
   );
+  const [length, setLength, clearLength] = useDraft<number | null>("series-new:length", null);
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [dropped, setDropped] = useState<StagedImage[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,16 +127,9 @@ export function HomePage() {
   };
 
   const prices = useNewSeriesPrices(chosen?.kind ?? null);
-  const newTargetSec = seriesTargetSec({ format: chosen?.kind });
-  const budgetAt =
-    budget && prices
-      ? {
-          table: prices,
-          usd: budget.usd,
-          seconds:
-            budget.seconds ?? lengthForBudget(budget.usd, newTargetSec, prices) ?? newTargetSec,
-        }
-      : null;
+  const seconds = length ?? seriesTargetSec({ format: chosen?.kind });
+  const budgetAt = budget && prices ? { table: prices, usd: budget.usd, seconds } : null;
+  const priced = prices ? { table: prices, picked: models, usd: budget?.usd } : null;
 
   const create = async () => {
     setBusy(true);
@@ -149,14 +144,8 @@ export function HomePage() {
         productIds,
         environmentIds: latestEnvironmentIds(),
         models,
-        ...(budget
-          ? {
-              budget: {
-                usd: budget.usd,
-                ...(budget.seconds ? { seconds: budget.seconds } : {}),
-              },
-            }
-          : {}),
+        ...(budget ? { budget: { usd: budget.usd } } : {}),
+        ...(length === null ? {} : { seconds: length }),
       });
       await refreshWorkspace();
       for (const clear of [
@@ -168,6 +157,7 @@ export function HomePage() {
         clearEnvironments,
         clearModels,
         clearBudget,
+        clearLength,
         clearByHand,
       ])
         clear();
@@ -234,13 +224,20 @@ export function HomePage() {
                 <NewSeriesBudgetChip
                   value={budget}
                   onChange={setBudget}
-                  models={models}
-                  onModels={setModels}
-                  table={prices}
-                  targetSec={newTargetSec}
                   open={budgetOpen}
                   onOpenChange={setBudgetOpen}
                 />
+              }
+              length={<LengthChip value={seconds} priced={priced} onChange={setLength} />}
+              price={
+                priced && (
+                  <VideoPrice
+                    priced={priced}
+                    seconds={seconds}
+                    onUseAuto={async (kinds) => setModels(withoutKinds(models, kinds))}
+                    onShorten={async (sec) => setLength(sec)}
+                  />
+                )
               }
             />
           </div>

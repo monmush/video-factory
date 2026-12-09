@@ -397,9 +397,11 @@ function modelsText(series: Series): string {
         `- Ngân sách mỗi video: ${formatCost(series.budget.usd)} (trần khi tạo ${formatCost(ceilingOfBudget(series.budget.usd))})`,
       ]
     : [];
-  return [...kinds, ...budget, "(đổi mô hình bằng set_models, ngân sách bằng set_budget)"].join(
-    "\n",
-  );
+  return [
+    ...kinds,
+    ...budget,
+    "(đổi mô hình bằng set_models, ngân sách bằng set_budget, độ dài bằng update_series)",
+  ].join("\n");
 }
 
 async function sessionLine(sessionId: string) {
@@ -523,7 +525,7 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
 
   define({
     name: "create_series",
-    description: `Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. budget_usd (tùy chọn) là ngân sách mỗi video, như set_budget: Tự động chọn mô hình tốt nhất vừa ngân sách; target_seconds đi cùng phải vừa ngân sách, bỏ trống thì lấy độ dài dài nhất vừa. Số tiền quá nhỏ hoặc độ dài không vừa thì bị từ chối kèm số cần: báo người dùng, không tự đổi số. Chỉ đặt khi người dùng nêu số tiền; đổi hay bỏ sau bằng set_budget. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): ${FORMATS_TEXT}. Trả về series như read_series, kèm việc còn lại.`,
+    description: `Tạo series mới. Nhân vật, sản phẩm, bối cảnh chọn từ Thư viện (list_library); nhân vật và bối cảnh chưa có thì tạo trước bằng create_library_item. Định hướng chờ người dùng xác nhận trong M5 Studio. Mô hình để Tự động. budget_usd (tùy chọn) là ngân sách mỗi video, như set_budget: chỉ số tiền; Tự động chọn mô hình tốt nhất vừa ngân sách. target_seconds đi cùng phải vừa ngân sách, không vừa thì bị từ chối kèm giá: báo người dùng, không tự đổi số. Bỏ trống target_seconds thì giữ độ dài mặc định, kể cả khi vượt ngân sách: xem giá mỗi video và cách sửa bằng read_prices. Chỉ đặt khi người dùng nêu số tiền; đổi hay bỏ sau bằng set_budget. Nếu định hướng cần nhân vật chưa có trong Thư viện, ghi họ vào direction.people và đặt characters_described là tổng số nhân vật có lời thoại: ứng dụng nhắc người dùng tạo nốt. Thể loại (format): ${FORMATS_TEXT}. Trả về series như read_series, kèm việc còn lại.`,
     shape: {
       name: z.string().optional().describe("Tên series; bỏ trống thì đặt tên mặc định"),
       format: z

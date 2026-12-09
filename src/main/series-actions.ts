@@ -6,6 +6,7 @@ import { record, recordDerived } from "./activity";
 import {
   type BudgetAsked,
   budgetChecked,
+  lengthEdit,
   newSeriesBudget,
   repickAutoModels,
   setBudget,
@@ -53,17 +54,20 @@ export async function saveNewSeries(
   input: NewSeriesInput,
   direction?: NewSeriesDirection,
   budget?: BudgetAsked,
+  seconds?: number,
 ): Promise<Series> {
-  const startingBudget = budget ? await budgetOfNew(budget, input, direction) : undefined;
+  const length = budget?.seconds ?? seconds;
+  const asked = budget ? { usd: budget.usd, ...(length ? { seconds: length } : {}) } : undefined;
+  const startingBudget = asked ? await budgetOfNew(asked, input, direction) : undefined;
   const series = await createSeries(input, direction, startingBudget);
   recordDerived(() => [seriesSaved(series, true)]);
   if (!series.guide) {
     void draftGuide(series.id).catch((e) => console.warn("[series] draft failed:", e.message));
   }
-  if (!budget) return series;
-  const saved = budgetOnceDrafted(series.id, budget);
+  if (!asked && length === undefined) return series;
+  const saved = asked ? budgetOnceDrafted(series.id, asked) : lengthOnceDrafted(series.id, length);
   if (!series.guide && series.guidance) {
-    void saved.catch((e) => console.warn("[budget] new series:", e.message));
+    void saved.catch((e) => console.warn("[series] new series settings:", e.message));
     return series;
   }
   await saved;
@@ -75,6 +79,12 @@ async function budgetOnceDrafted(seriesId: string, { usd, seconds }: BudgetAsked
   const now = (await getWorkspace()).series.find((s) => s.id === seriesId);
   if (now?.budget?.usd !== usd) return;
   await setBudget(seriesId, usd, seconds);
+}
+
+async function lengthOnceDrafted(seriesId: string, seconds: number | undefined) {
+  if (seconds === undefined) return;
+  await draftSettled(seriesId);
+  await saveSeriesChange(seriesId, (current) => ({ guide: lengthEdit(current, seconds) }));
 }
 
 export async function saveSeriesChange(

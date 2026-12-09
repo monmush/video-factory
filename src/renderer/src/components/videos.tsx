@@ -119,7 +119,7 @@ import {
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { AtCeilingActions, OverBudgetChoices, scriptsOf, VideosBudget } from "./budget-bar";
-import { useSeriesBudgetPrices } from "./budget-chip";
+import { useSeriesPrices } from "./budget-chip";
 import { type Fact, Facts } from "./facts";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
@@ -241,7 +241,7 @@ function SeriesModelsChip({ sessionId }: { sessionId: string }) {
   const { error, run } = useAction();
   const session = sessions.find((s) => s.id === sessionId);
   const current = series.find((s) => s.id === session?.seriesId);
-  const prices = useSeriesBudgetPrices(current);
+  const prices = useSeriesPrices(current);
   if (!current) return null;
   const save = (models: SeriesModels) =>
     run(async () => {

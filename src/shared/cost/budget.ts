@@ -40,7 +40,7 @@ export interface BudgetSaved {
   targetSec: number;
   models: JobModels;
   picked: SeriesModels;
-  videoUsd: number | null;
+  videoUsd: number;
 }
 
 export interface BudgetPrices {
@@ -200,14 +200,6 @@ export const picksFit = (
 export const lengthFitsBudget = (usd: number, seconds: number, table: BudgetPrices) =>
   picksFit(table, {}, usd, seconds);
 
-const NOTHING_LEFT_FOR_PICTURES_USD = 0;
-
-export const shortestVideoUsd = (table: BudgetPrices) =>
-  priceInEffect(table, {}, NOTHING_LEFT_FOR_PICTURES_USD, SHORTEST_BUDGET_SEC);
-
-export const budgetTooSmall = (usd: number, table: BudgetPrices) =>
-  !lengthFitsBudget(usd, SHORTEST_BUDGET_SEC, table);
-
 export function longestLengthWithin(
   usd: number,
   table: BudgetPrices,
@@ -216,13 +208,6 @@ export function longestLengthWithin(
   const fitting = GUIDE_LENGTH_CHOICES.filter((sec) => picksFit(table, picked, usd, sec));
   return fitting.at(-1) ?? null;
 }
-
-export const lengthForBudget = (
-  usd: number,
-  current: number,
-  table: BudgetPrices,
-  picked: SeriesModels | undefined = {},
-) => (picksFit(table, picked, usd, current) ? current : longestLengthWithin(usd, table, picked));
 
 export function longestSecWithin(
   usd: number,
@@ -256,6 +241,46 @@ export function kindsOverBudget(
     left = withModel(left, next, null);
   }
   return dropped;
+}
+
+export const withoutKinds = (
+  picked: SeriesModels | undefined,
+  kinds: readonly ModelKind[],
+): SeriesModels =>
+  kinds.reduce<SeriesModels>((next, kind) => withModel(next, kind, null), picked ?? {});
+
+export interface LengthRow {
+  seconds: number;
+  priceUsd: number;
+  fits: boolean;
+}
+
+export const lengthRows = (
+  table: BudgetPrices,
+  picked: SeriesModels | undefined,
+  usd: number,
+  lengths: readonly number[],
+): LengthRow[] =>
+  lengths.map((seconds) => {
+    const priceUsd = priceInEffect(table, picked, usd, seconds);
+    return { seconds, priceUsd, fits: fitsBudget(priceUsd, usd) };
+  });
+
+export type BudgetFix = { auto: ModelKind[] } | { shortenTo: number };
+
+export function budgetFix(
+  table: BudgetPrices,
+  picked: SeriesModels | undefined,
+  usd: number,
+  seconds: number,
+): BudgetFix | null {
+  if (picksFit(table, picked, usd, seconds)) return null;
+  const kinds = kindsOverBudget(table, picked, usd, seconds);
+  if (kinds.length > 0 && picksFit(table, withoutKinds(picked, kinds), usd, seconds)) {
+    return { auto: kinds };
+  }
+  const shorter = longestLengthWithin(usd, table, picked);
+  return shorter !== null && shorter < seconds ? { shortenTo: shorter } : null;
 }
 
 export interface KindRow {

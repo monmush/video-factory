@@ -5,16 +5,14 @@ import { withoutOldSeriesFields } from "../saved-series";
 import { followSeriesModels } from "../video-job";
 import {
   autoUnderBudget,
+  budgetFix,
   budgetPricesOf,
-  budgetTooSmall,
   kindRows,
   kindsOverBudget,
-  lengthForBudget,
   modelsInEffect,
   priceInEffect,
   type SeriesBudget,
   seriesPickedModels,
-  shortestVideoUsd,
   startingCeilingUsd,
 } from "./budget";
 import { batchTotal, waitsForBudgetChoice } from "./budget-batch";
@@ -114,16 +112,17 @@ describe("a series saved while the budget held the talking-video model", () => {
 });
 
 describe("what a budget allows", () => {
-  it("refuses a budget below the shortest video on the cheapest models Tự động reaches", () => {
-    expect(shortestVideoUsd(TALKING)).toBeCloseTo(15 * 0.1);
-    expect(budgetTooSmall(1.4, TALKING)).toBe(true);
-    expect(budgetTooSmall(2, TALKING)).toBe(false);
+  it("fixes a price over the budget by putting hand-picked kinds back on Tự động first", () => {
+    expect(budgetFix(TALKING, { speech: "happy-wan" }, 3, 20)).toEqual({ auto: ["speech"] });
   });
 
-  it("keeps the series length when it fits, else the longest length that does", () => {
-    expect(lengthForBudget(3, 20, TALKING)).toBe(20);
-    expect(lengthForBudget(3, 45, TALKING)).toBe(20);
-    expect(lengthForBudget(3, 20, TALKING, { speech: "happy-wan" })).toBeNull();
+  it("otherwise shortens to the longest length that fits", () => {
+    expect(budgetFix(TALKING, {}, 3, 45)).toEqual({ shortenTo: 20 });
+    expect(budgetFix(TALKING, {}, 3, 20)).toBeNull();
+  });
+
+  it("offers no fix when not even the shortest length fits", () => {
+    expect(budgetFix(TALKING, {}, 1, 45)).toBeNull();
   });
 
   it("starts a video kept over budget from its own price", () => {

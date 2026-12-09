@@ -11,6 +11,10 @@ import { costToFinishUsd, frameUsd, shotToMakeUsd, takenFromMaterial } from "./e
 
 const FEWEST_PICTURES = 1;
 
+export const SHARE_OF_FULL_VIDEO_KEPT_UNDER_BUDGET = 0.5;
+
+const keptUnderBudget = (full: number) => full * SHARE_OF_FULL_VIDEO_KEPT_UNDER_BUDGET;
+
 const motionUnitUsd = (models: JobModels) => unitUsdOf("motion", models);
 
 export function limitsFromBudget(
@@ -29,11 +33,18 @@ export function limitsFromBudget(
     promisedSec * shape.sounds * unitUsdOf("sound", models) +
     promisedSec * typicalReadingUsdPerSec(speaks);
   const room = Math.max(0, budgetUsd - fixedUsd);
+  const motionUsd = motionUnitUsd(models);
+  const fullPictures = Math.ceil(promisedSec * shape.pictures);
+  const fewestMovingSec = Math.ceil(keptUnderBudget(promisedSec * shape.movingClipSec));
   const pictures = Math.max(
     FEWEST_PICTURES,
-    Math.min(Math.ceil(promisedSec * shape.pictures), Math.floor(room / pictureUsd)),
+    Math.ceil(keptUnderBudget(fullPictures)),
+    Math.min(fullPictures, Math.floor((room - fewestMovingSec * motionUsd) / pictureUsd)),
   );
-  const movingSec = Math.max(0, Math.floor((room - pictures * pictureUsd) / motionUnitUsd(models)));
+  const movingSec = Math.max(
+    fewestMovingSec,
+    Math.floor((room - pictures * pictureUsd) / motionUsd),
+  );
   return { pictures, movingSec };
 }
 
@@ -62,6 +73,9 @@ export function tighterLimits(job: VideoJob, models: JobModels, budgetUsd: numbe
 const withoutBudgetUsd = ({ perSec }: Pricing, seconds: number) =>
   seconds * (perSec.image + perSec.speech + perSec.motion + perSec.sound + perSec.reading);
 
+const limitedUsd = (fullUsd: number, limitUsd: number) =>
+  Math.max(keptUnderBudget(fullUsd), Math.min(fullUsd, limitUsd));
+
 export function priceBeforeStagingUsd(
   pricing: Pricing,
   seconds: number,
@@ -72,7 +86,7 @@ export function priceBeforeStagingUsd(
   }
   const { models, perSec, speaks } = pricing;
   const limits = limitsFromBudget(models, seconds, budgetUsd, speaks);
-  const pictures = Math.min(seconds * perSec.image, limits.pictures * unitUsdOf("image", models));
-  const moving = Math.min(seconds * perSec.motion, limits.movingSec * motionUnitUsd(models));
+  const pictures = limitedUsd(seconds * perSec.image, limits.pictures * unitUsdOf("image", models));
+  const moving = limitedUsd(seconds * perSec.motion, limits.movingSec * motionUnitUsd(models));
   return seconds * (perSec.speech + perSec.sound + perSec.reading) + pictures + moving;
 }
