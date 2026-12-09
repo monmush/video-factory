@@ -1,6 +1,5 @@
 import { daysUntilPacked } from "@shared/archive";
 import { boardOrder } from "@shared/board";
-import { availableFormat } from "@shared/formats";
 import type { Series, Session } from "@shared/ipc";
 import type { MaterialItem } from "@shared/material";
 import { Link, useParams } from "@tanstack/react-router";
@@ -74,7 +73,6 @@ function SeriesView({ seriesId }: { seriesId: string }) {
   });
   if (!series) return <NotFound />;
 
-  const format = availableFormat(series.format);
   const sessions = workspace.sessions
     .filter((s) => s.seriesId === series.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -97,7 +95,6 @@ function SeriesView({ seriesId }: { seriesId: string }) {
     <Page className="@container flex min-h-full max-w-6xl flex-col pb-0">
       <div className="mb-6 flex items-center gap-2">
         <SeriesNameField series={series} save={saver.save} />
-        {format && <span className="shrink-0 text-xs text-muted-foreground">{format.title}</span>}
         <Menu>
           <MenuTrigger
             render={<Button variant="ghost-muted" size="icon" aria-label="Tùy chọn series" />}
@@ -131,7 +128,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
             autoFocus
             placeholder="Hôm nay làm video gì? Ví dụ: 5 video về sự kiên nhẫn"
             submitLabel="Tạo video"
-            className="shadow-lg/5"
+            className="border-foreground/20 shadow-xl/15 dark:border-foreground/25"
           >
             <ProductChoiceChip series={series} onError={setError} />
           </Composer>
@@ -207,7 +204,7 @@ function RecentSessions({ seriesId, sessions: all }: { seriesId: string; session
   const visible = showAll ? sessions : sessions.slice(0, VISIBLE_SESSIONS);
   const hasMore = sessions.length > VISIBLE_SESSIONS || archived.length > 0;
   return (
-    <section aria-labelledby={headingId} className="mb-8">
+    <section aria-labelledby={headingId} className="mb-8 max-w-3xl">
       <div className="mb-1 flex items-baseline justify-between gap-3">
         <h2 id={headingId} className="text-xs font-medium">
           Gần đây
@@ -269,8 +266,7 @@ function SessionRow({ session, showDate }: { session: Session; showDate: boolean
         Đang viết
       </>
     );
-  else if (session.approvedAt && ready > 0) state = `Đã duyệt ${ready} kịch bản`;
-  else if (ready > 0)
+  else if (!session.approvedAt && ready > 0)
     state = (
       <>
         <span className="size-1.5 rounded-full bg-foreground" />

@@ -4,7 +4,6 @@ import {
   byHandAfterPicking,
   castNote,
   type FilledByHand,
-  FORMATS,
   type FormatKind,
   formatStarters,
   guidanceForChosenFormat,
@@ -26,7 +25,7 @@ import {
   useNewSeriesPrices,
 } from "@/components/budget-chip";
 import { Composer } from "@/components/composer";
-import { FormatCard, FreeFormatRow } from "@/components/format-card";
+import { FormatPicker } from "@/components/format-card";
 import { SeriesOutputFields, seriesModelsView } from "@/components/video-model-menu";
 import { api } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
@@ -200,13 +199,23 @@ export function HomePage() {
           onDropFiles={dropImages}
           dropHint="Thả ảnh để lưu thành bối cảnh"
           header={
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Tên series (không bắt buộc)"
-              aria-label="Tên series"
-              className="block w-full border-b bg-transparent px-4 py-3 font-medium outline-none placeholder:font-normal placeholder:text-placeholder"
-            />
+            <>
+              <fieldset className="border-b px-4 pt-3.5 pb-3">
+                <legend className="float-left mb-2.5 w-full text-xs text-muted-foreground">
+                  Thể loại
+                </legend>
+                <div className="clear-both">
+                  <FormatPicker chosen={format} onChoose={chooseFormat} />
+                </div>
+              </fieldset>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Tên series (không bắt buộc)"
+                aria-label="Tên series"
+                className="block w-full border-b bg-transparent px-4 py-3 font-medium outline-none placeholder:font-normal placeholder:text-placeholder"
+              />
+            </>
           }
         >
           <div className="flex flex-col gap-2 px-1.5 pb-0.5">
@@ -241,22 +250,6 @@ export function HomePage() {
         </p>
         {error && <p className="mt-3 text-destructive-foreground">{error}</p>}
       </div>
-      <section className="mt-12">
-        <h2 className="mb-3 text-sm font-medium">Thể loại</h2>
-        <div className="mb-3">
-          <FreeFormatRow chosen={format === null} onChoose={() => chooseFormat(null)} />
-        </div>
-        <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
-          {FORMATS.map((f) => (
-            <FormatCard
-              key={f.kind}
-              format={f}
-              chosen={format === f.kind}
-              onChoose={() => chooseFormat(f.kind)}
-            />
-          ))}
-        </div>
-      </section>
       {dropped && (
         <AssetDialog
           kind="environment"

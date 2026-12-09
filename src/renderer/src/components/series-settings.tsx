@@ -1,5 +1,6 @@
 import { formatSeconds } from "@shared/board";
 import { picksFit } from "@shared/cost/budget";
+import { availableFormat } from "@shared/formats";
 import type { Series, SeriesUpdate } from "@shared/ipc";
 import {
   GUIDE_SLOT_LABEL,
@@ -19,6 +20,7 @@ import { Plus, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { SeriesAssetFields, type SeriesAssetIds } from "@/components/asset-picker";
 import { BudgetChip, useSeriesBudgetPrices } from "@/components/budget-chip";
+import { FormatSummary } from "@/components/format-card";
 import { SeriesBookendFields } from "@/components/series-bookends";
 import { Button } from "@/components/ui/button";
 import {
@@ -172,6 +174,12 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
       className="grid min-w-0 grid-cols-1 items-start gap-x-12 gap-y-8 @3xl:grid-cols-2"
     >
       <SettingsGroup title="Thành phần">
+        <div className="grid w-full grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3">
+          <span className="flex h-7 items-center text-xs text-muted-foreground">Thể loại</span>
+          <div className="flex min-h-7 items-center">
+            <FormatSummary format={availableFormat(series.format)} />
+          </div>
+        </div>
         <SeriesAssetFields
           value={{
             characterIds: series.characterIds,

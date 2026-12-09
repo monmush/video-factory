@@ -17,8 +17,8 @@ const LABEL: Record<AssetKind, { title: string }> = {
 
 const THUMB_SHAPE: Record<AssetKind, Record<"sm" | "md", string>> = {
   character: {
-    sm: "size-5.5 rounded-full [&_img]:object-[50%_18%]",
-    md: "size-7 rounded-full [&_img]:object-[50%_18%]",
+    sm: "size-5.5 rounded-full [&_img]:object-[0%_18%]",
+    md: "size-7 rounded-full [&_img]:object-[0%_18%]",
   },
   product: { sm: "size-5.5 rounded-[5px]", md: "size-7 rounded-md" },
   environment: { sm: "h-5.5 w-8 rounded-[5px]", md: "h-7 w-10.5 rounded-md" },
@@ -46,7 +46,7 @@ export function SeriesAssetFields({
           <span className="flex h-7 items-center text-xs text-muted-foreground">
             {LABEL[kind].title}
           </span>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-start gap-2">
             <AssetChips
               kind={kind}
               ids={value[field]}
@@ -74,7 +74,7 @@ export function AssetThumb({ asset, className }: { asset: Asset; className?: str
           src={mediaUrl.asset(asset.id, cover.file)}
           alt=""
           draggable={false}
-          className="size-full object-cover"
+          className={cn("size-full object-cover", asset.kind === "character" && "object-left")}
         />
       ) : (
         <Icon className="size-1/2" />
@@ -95,22 +95,31 @@ export function AssetChips({
   const [picking, setPicking] = useState(false);
   const assets = useWorkspace().assets;
   const selected = ids.flatMap((id) => assets.find((a) => a.id === id) ?? []);
+  const addLabel = `Chọn ${LABEL[kind].title.toLowerCase()}`;
 
   return (
     <>
       {selected.map((asset) => (
-        <span
-          key={asset.id}
-          className={cn(
-            "flex h-7 items-center gap-1.5 rounded-[var(--control-radius)] border bg-background pr-1 text-xs",
-            asset.kind === "character" ? "pl-[3px]" : "pl-0.5",
+        <span key={asset.id} className="group/tile relative flex flex-col gap-1">
+          {asset.images[0] ? (
+            <img
+              src={mediaUrl.asset(asset.id, asset.images[0].file)}
+              alt=""
+              draggable={false}
+              className={cn(
+                "h-28 rounded-lg border bg-muted object-cover",
+                kind === "character" ? "w-16 object-left" : "w-auto max-w-48 min-w-14",
+              )}
+            />
+          ) : (
+            <AssetThumb asset={asset} className="h-28 w-20 rounded-lg" />
           )}
-        >
-          <AssetThumb asset={asset} className={cn("border-0", thumbShape(asset.kind, "sm"))} />
-          <span className="max-w-32 truncate">{asset.name}</span>
+          <span className="w-0 min-w-full truncate text-xs" title={asset.name}>
+            {asset.name}
+          </span>
           <button
             type="button"
-            className="grid size-4.5 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="absolute top-1 right-1 grid size-5 cursor-pointer place-items-center rounded-full bg-background/90 text-muted-foreground opacity-0 shadow-sm outline-none group-hover/tile:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Bỏ ${asset.name}`}
             onClick={() => onChange(ids.filter((id) => id !== asset.id))}
           >
@@ -118,15 +127,27 @@ export function AssetChips({
           </button>
         </span>
       ))}
-      <Button
-        variant="ghost-muted"
-        size="icon-sm"
-        aria-label={`Chọn ${LABEL[kind].title.toLowerCase()}`}
-        title="Chọn từ thư viện"
-        onClick={() => setPicking(true)}
-      >
-        <Plus />
-      </Button>
+      {selected.length > 0 ? (
+        <button
+          type="button"
+          className="grid h-28 w-10 cursor-pointer place-items-center self-start rounded-lg border border-dashed text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={addLabel}
+          title="Chọn từ thư viện"
+          onClick={() => setPicking(true)}
+        >
+          <Plus className="size-4" />
+        </button>
+      ) : (
+        <Button
+          variant="ghost-muted"
+          size="icon-sm"
+          aria-label={addLabel}
+          title="Chọn từ thư viện"
+          onClick={() => setPicking(true)}
+        >
+          <Plus />
+        </Button>
+      )}
       <AssetPicker
         kind={kind}
         open={picking}
