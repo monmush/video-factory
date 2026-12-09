@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   billableUnits,
   cancelOutcome,
+  failureInStatus,
   mayStillBeBilled,
   outcomeOnceStarted,
   rejectsTheRequest,
@@ -39,17 +40,29 @@ describe("a queued request's result", () => {
     expect(rejectsTheRequest(503)).toBe(false);
   });
 
-  it("is a rejection when the finished request's model failed with a 500", () => {
-    const failed = { detail: "Runner crashed", error_type: "runner_server_error" };
-    expect(rejectsTheRequest(500, failed)).toBe(true);
-    expect(rejectsTheRequest(502, null)).toBe(false);
-    expect(rejectsTheRequest(500, { detail: "Internal Server Error" })).toBe(false);
+  it("is tried again on a 500 read, whatever its body says", () => {
+    expect(rejectsTheRequest(500)).toBe(false);
   });
 
   it("is priced from the unit price lookup only when it answers a positive number", () => {
     expect(unitPriceFrom({ total_cost: 0.045 })).toBe(0.045);
     expect(unitPriceFrom({ total_cost: 0 })).toBeNull();
     expect(unitPriceFrom({ error: "x" })).toBeNull();
+  });
+});
+
+describe("a finished request's status", () => {
+  it("says the request failed when it carries an error", () => {
+    const failed = { status: "COMPLETED", error: "Runner crashed", error_type: "runner_error" };
+    expect(failureInStatus(failed)).toBe("Runner crashed");
+    expect(failureInStatus({ status: "COMPLETED", error_type: "runner_error" })).toBe(
+      "runner_error",
+    );
+  });
+
+  it("says nothing failed for a plain completed or running request", () => {
+    expect(failureInStatus({ status: "COMPLETED", logs: [] })).toBeNull();
+    expect(failureInStatus({ status: "IN_PROGRESS", error: "x" })).toBeNull();
   });
 });
 

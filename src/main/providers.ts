@@ -60,8 +60,11 @@ async function currentKey(): Promise<{ key: string; source: ProductKeySource } |
   return stored ? { key: stored, source: "stored" } : null;
 }
 
+let latestKey: string | null = null;
+
 export async function getKey(): Promise<string | null> {
-  return (await currentKey())?.key ?? null;
+  latestKey = (await currentKey())?.key ?? null;
+  return latestKey;
 }
 
 export function providerMode(): ProviderMode {
@@ -106,6 +109,7 @@ export async function saveKey(input: string): Promise<ProductKeySaveResult> {
   const stored = await readStored();
   stored.fal = safeStorage.encryptString(key).toString("base64");
   await writeJsonAtomic(dataFile(SECRETS_FILE), stored);
+  await getKey();
   return { ok: true, status: await productKeyStatus() };
 }
 
@@ -117,8 +121,7 @@ function refuseClientInFixtureMode(provider: string) {
 
 export async function falClient() {
   refuseClientInFixtureMode("fal");
-  const credentials = await getKey();
-  if (!credentials) throw new Error("Chưa có mã sản phẩm. Nhập mã trong Cài đặt.");
+  if (!(await getKey())) throw new Error("Chưa có mã sản phẩm. Nhập mã trong Cài đặt.");
   const { createFalClient } = await import("@fal-ai/client");
-  return createFalClient({ credentials });
+  return createFalClient({ credentials: () => latestKey ?? undefined });
 }

@@ -2887,16 +2887,10 @@ async function runPollFrame(key: string, job: VideoJob, frameId: string) {
   });
 }
 
-const UNKNOWN_TO_FAL = 404;
-
 async function pollThrew(key: string, step: JobStep, requestId: string, error: unknown) {
   if (await offline(key, error)) return;
   console.warn("[video] poll:", error);
   const message = (error as Error).message || String(error);
-  if ((error as { status?: unknown }).status === UNKNOWN_TO_FAL) {
-    await update(key, (j) => stepReportedFailure(j, step, message, mishapOfError(error)));
-    return;
-  }
   await update(key, (j) => localWorkFailed(j, step, requestId, message));
 }
 
@@ -3823,10 +3817,6 @@ async function runPollSound(key: string, job: VideoJob, id: string) {
 }
 
 async function soundPollThrew(key: string, id: string, requestId: string, error: unknown) {
-  if ((error as { status?: unknown }).status === UNKNOWN_TO_FAL) {
-    await soundFailed(key, id, (error as Error).message || String(error));
-    return;
-  }
   console.warn("[video] sound poll:", error);
   await update(key, (j) =>
     localWorkFailed(j, { sound: id }, requestId, (error as Error).message || String(error)),

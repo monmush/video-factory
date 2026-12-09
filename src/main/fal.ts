@@ -17,6 +17,7 @@ import {
   billableUnits,
   type CancelOutcome,
   cancelOutcome,
+  failureInStatus,
   outcomeOnceStarted,
   rejectsTheRequest,
   requestUrl,
@@ -75,6 +76,8 @@ function errorMessage(body: unknown, status: number): string {
   return `Lỗi ${status}`;
 }
 
+const FAILED_IN_STATUS = 200;
+
 export class ResultRejected extends Error {
   constructor(
     message: string,
@@ -107,7 +110,7 @@ async function fetchResult(
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const message = errorMessage(body, res.status);
-    if (rejectsTheRequest(res.status, body)) throw new ResultRejected(message, res.status);
+    if (rejectsTheRequest(res.status)) throw new ResultRejected(message, res.status);
     throw Object.assign(new Error(message), { status: res.status });
   }
   return { data: await res.json(), billedUnits: billableUnits(res.headers) };
@@ -145,7 +148,12 @@ export async function collectResult<T>(
   log: FalCallLog<T>,
 ): Promise<FalCallResult<T>> {
   const { cost, purpose, costIsEstimate, ...extra } = log;
-  await fal.queue.subscribeToStatus(endpoint, { requestId });
+  const final = await fal.queue.subscribeToStatus(endpoint, { requestId });
+  const failure = failureInStatus(final);
+  if (failure) {
+    await recordFailed({ provider: "fal", requestId });
+    throw new ResultRejected(failure, FAILED_IN_STATUS);
+  }
   const result = await fetchResult(endpoint, requestId);
   const data = result.data as T;
   const charged = await costOf(endpoint, cost(data), result.billedUnits);
@@ -267,6 +275,11 @@ export async function falPoll<T>(
   const status = await fal.queue.status(endpoint, { requestId, logs: false });
   if (status.status !== "COMPLETED") {
     return { state: "pending", started: status.status === "IN_PROGRESS" };
+  }
+  const failure = failureInStatus(status);
+  if (failure) {
+    await recordFailed({ provider: "fal", requestId });
+    return { state: "failed", message: failure };
   }
   let result: Awaited<ReturnType<typeof fetchResult>>;
   try {
