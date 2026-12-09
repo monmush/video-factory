@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
+import { finished, NOW, plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
 import { nextActions, type VideoJob } from "../video-job";
 import { sendsRequest } from "../video-queue";
 import {
@@ -11,7 +11,7 @@ import {
   shortestVideoUsd,
   startingCeilingUsd,
 } from "./budget";
-import { batchTotal } from "./budget-batch";
+import { batchTotal, madeAgainstBudget } from "./budget-batch";
 import { continuedPastCeiling, heldAtCeiling, sendPriceUsd, withinCeiling } from "./ceiling";
 import { tighterLimits } from "./director-limits";
 import { costToFinishUsd, takenFromMaterial } from "./estimate";
@@ -131,5 +131,20 @@ describe("the batch against its budget", () => {
     expect(total.capUsd).toBe(6);
     expect(total.over).toEqual(["b"]);
     expect(batchTotal(budget, ["a"]).over).toEqual([]);
+  });
+});
+
+describe("the videos made against the budget", () => {
+  const paid = (usd: number) => ({
+    ...finished(),
+    charges: [{ kind: "speech" as const, step: "speech", usd, billed: true, at: NOW }],
+  });
+
+  it("counts the finished videos inside the budget once none waits at its ceiling", () => {
+    const made = madeAgainstBudget([paid(1.9), paid(2.4)], 2);
+    expect(made).toMatchObject({ settled: true, done: 2, inside: 1, capUsd: 4 });
+    expect(made.spentUsd).toBeCloseTo(4.3);
+    const waiting = heldAtCeiling({ ...running(withVoices(plannedJob())), ceilingUsd: 0.1 }, NOW);
+    expect(madeAgainstBudget([paid(1.9), waiting], 2).settled).toBe(false);
   });
 });

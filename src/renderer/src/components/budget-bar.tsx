@@ -1,5 +1,11 @@
-import { type BatchBudget, type BatchLine, batchTotal } from "@shared/cost/budget-batch";
+import {
+  type BatchBudget,
+  type BatchLine,
+  batchTotal,
+  madeAgainstBudget,
+} from "@shared/cost/budget-batch";
 import { formatCost } from "@shared/credits";
+import type { VideoJob } from "@shared/video-job";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
@@ -157,5 +163,27 @@ export function OverBudgetActions({
       </Button>
       {error && <span className="text-destructive-foreground">{error}</span>}
     </span>
+  );
+}
+
+export function VideosBudget({
+  sessionId,
+  jobs,
+}: {
+  sessionId: string;
+  jobs: readonly VideoJob[];
+}) {
+  const budget = useBatchBudget(sessionId);
+  if (!budget || jobs.length === 0) return null;
+  const made = madeAgainstBudget(jobs, budget.budgetUsd);
+  return (
+    <>
+      {made.settled && (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {made.done} video xong, {made.inside} video trong ngân sách
+        </span>
+      )}
+      <TotalAgainstBudget label="Đã chi" usd={made.spentUsd} capUsd={made.capUsd} />
+    </>
   );
 }

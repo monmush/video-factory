@@ -116,6 +116,7 @@ import {
   useWorkspace,
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
+import { VideosBudget } from "./budget-bar";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
@@ -404,6 +405,10 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
           </Button>
         </span>
       )}
+      <VideosBudget
+        sessionId={sessionId}
+        jobs={batch.sent.flatMap((s) => batch.jobOf(s.id) ?? [])}
+      />
       <MakeAll sessionId={sessionId} batch={batch} />
     </div>
   );
@@ -478,6 +483,33 @@ function stagingLine({ status, reasons }: ScriptStaging): string | null {
   return null;
 }
 
+function AtCeilingActions({
+  ids,
+  neededUsd,
+  run,
+}: {
+  ids: { sessionId: string; scriptId: string };
+  neededUsd: number;
+  run: (work: () => Promise<unknown>) => void;
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <Button variant="outline" onClick={() => run(() => api.invoke("video:stop-at-ceiling", ids))}>
+        Dừng
+      </Button>
+      <HoldButton
+        tone="outline"
+        onHold={() =>
+          run(() => api.invoke("video:continue-at-ceiling", { ...ids, shownUsd: neededUsd }))
+        }
+      >
+        Tiếp tục
+        <ButtonPrice>{formatCost(neededUsd)}</ButtonPrice>
+      </HoldButton>
+    </span>
+  );
+}
+
 function statusLine(
   job: VideoJob | null,
   seconds: number,
@@ -503,6 +535,7 @@ function statusLine(
     case "review":
       return "Xem cảnh chính";
     case "stopped":
+      if (job.atCeiling) return `Cần thêm ${formatCost(job.atCeiling.neededUsd)} để xong`;
       return `Đã dừng · ${done}/${total} cảnh`;
     case "failed": {
       const failed =
@@ -794,6 +827,9 @@ function VideoCard({
         Tải xuống
       </Button>
     );
+  } else if (job.atCeiling) {
+    cost = shownCost;
+    action = <AtCeilingActions ids={ids} neededUsd={job.atCeiling.neededUsd} run={run} />;
   } else if (stagingFailedBeforeSpending) {
     action = staging.canStage ? (
       <Button variant="outline" onClick={stageThis}>
