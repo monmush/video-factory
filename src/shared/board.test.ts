@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { boardFromFile } from "./board";
+import { boardFromFile, settleCutOffReply } from "./board";
+import type { ChatMessage } from "./ipc";
 
 const script = { id: "s1", title: "Ấm trà nhạt", lines: [], status: "ready" };
 
@@ -21,5 +22,31 @@ describe("boardFromFile", () => {
 
   it("treats a file that holds no board at all as an empty board", () => {
     expect(boardFromFile(null)).toEqual({ version: 1, scripts: [], messages: [] });
+  });
+});
+
+describe("settleCutOffReply", () => {
+  it("stops the spinner of a step the reply was still running when the app closed", () => {
+    const reply: ChatMessage = {
+      id: "r1",
+      role: "assistant",
+      text: "",
+      pending: true,
+      at: "2026-12-09",
+      parts: [
+        { type: "tool", id: "t1", name: "read_script", label: "Đọc #3", status: "done" },
+        {
+          type: "tool",
+          id: "t2",
+          name: "add_scripts",
+          label: "Viết 1 kịch bản mới",
+          status: "running",
+        },
+      ],
+    };
+    settleCutOffReply(reply);
+    expect(reply.pending).toBe(false);
+    expect(reply.outcome).toBe("stopped");
+    expect(reply.parts?.some((p) => p.type === "tool" && p.status === "running")).toBe(false);
   });
 });

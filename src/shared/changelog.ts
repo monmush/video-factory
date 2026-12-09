@@ -6,6 +6,7 @@ export interface Release {
 
 export const nextBuildChanges: string[] = [
   "Chọn sản phẩm cho kịch bản mới ngay ở ô nhập yêu cầu. Kịch bản mới luôn có sản phẩm của series, trừ khi bạn chọn không có sản phẩm.",
+  "Khung chat không còn quay mãi ở một bước bị ngắt khi app tắt giữa chừng.",
   "Các bản của cùng một kịch bản gộp thành một chồng thẻ, bản bạn chọn nằm trên cùng và chỉ bản đó được đưa đi làm video.",
   'Thanh bên liệt kê các phiên làm việc, phiên vừa làm nằm trên cùng, bấm "Xong" để cất phiên đã làm xong.',
   "Trang chủ mới: chọn thể loại video rồi mô tả series ngay tại đó. Kịch bản và cách dựng cảnh đi theo thể loại đã chọn.",
