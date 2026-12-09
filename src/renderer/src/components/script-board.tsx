@@ -138,7 +138,9 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const session = sessions.find((s) => s.id === sessionId);
   const askedFocus = view.focusId;
   const [, setNotice] = useBoardNotice(sessionId);
-  const [selection, setSelection] = useState<string[]>([]);
+  const selection = view.selection;
+  const setSelection = (next: string[] | ((current: string[]) => string[])) =>
+    setView((v) => ({ selection: typeof next === "function" ? next(v.selection) : next }));
   const [customiseId, setCustomiseId] = useState<string | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);

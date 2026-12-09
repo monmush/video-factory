@@ -2,6 +2,7 @@ import { boardOrder } from "@shared/board";
 import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estimate";
 import { estimateText } from "@shared/cost/table";
 import type { Script } from "@shared/ipc";
+import { orderOpen, unsettledIds } from "@shared/make-order";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { makeableNow } from "@shared/staging-status";
 import { followSeriesModels, type VideoJob } from "@shared/video-job";
@@ -69,7 +70,9 @@ export type Batch = NonNullable<ReturnType<typeof useBatch>>;
 
 export function MakeAll({ sessionId, batch }: { sessionId: string; batch: Batch }) {
   const all = useAction();
-  const { stalled, staged, sum } = batch;
+  const { staged, sum, session } = batch;
+  const ordered = orderOpen(session.order) ? unsettledIds(session.order) : [];
+  const stalled = batch.stalled.filter((s) => !ordered.includes(s.id));
   const ready = stalled.filter(staged);
   if (stalled.length <= 1 || ready.length === 0) return null;
   const holdAll = () => all.run(() => api.invoke("video:make-all", { sessionId, scriptIds: [] }));

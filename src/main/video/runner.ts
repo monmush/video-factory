@@ -452,6 +452,13 @@ function emit(job: VideoJob) {
 let makingShown = "{}";
 
 let batchesSeen: BatchesSeen = {};
+let ordered: Record<string, readonly string[]> = {};
+
+export function noteOrdered(sessionId: string, scriptIds: readonly string[]) {
+  const { [sessionId]: _, ...others } = ordered;
+  ordered = scriptIds.length ? { ...others, [sessionId]: scriptIds } : others;
+  noticeMaking();
+}
 
 function noticeMaking() {
   const counts = videosBeingMadeNow();
@@ -466,9 +473,19 @@ function noticeMaking() {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send("video:making", counts);
 }
 
+const batchSettledListeners = new Set<(sessionId: string) => void>();
+
+export function onBatchSettled(listener: (sessionId: string) => void): () => void {
+  batchSettledListeners.add(listener);
+  return () => batchSettledListeners.delete(listener);
+}
+
 function tellSettledBatches() {
-  const watched = watchBatches(batchesSeen, [...jobs.values()]);
+  const watched = watchBatches(batchesSeen, [...jobs.values()], ordered);
   batchesSeen = watched.seen;
+  for (const { sessionId } of watched.settled) {
+    for (const listener of batchSettledListeners) listener(sessionId);
+  }
   for (const outcome of watched.settled.filter(worthTelling)) void tell(outcome);
 }
 
@@ -757,6 +774,11 @@ export async function startRunner(): Promise<void> {
     );
   });
   await ensureLoaded();
+  for (const seriesId of new Set([...jobs.values()].map((job) => job.seriesId))) {
+    await noStopOnceLookKept(seriesId).catch((error) =>
+      console.error("[video] could not read the series look", error),
+    );
+  }
   void followVoices().catch((error) => console.error("[video] could not follow voices", error));
   void scriptsFollowTheirVideos();
   const resumed = [...jobs.values()].filter(resumesOnStart);
@@ -870,6 +892,11 @@ function schedule() {
     scheduled = false;
     asOwnerWork(pump);
   }, 50);
+}
+
+export async function jobsInSeries(seriesId: string): Promise<VideoJob[]> {
+  await ensureLoaded();
+  return [...jobs.values()].filter((j) => j.seriesId === seriesId);
 }
 
 export async function jobsFor(sessionId: string): Promise<VideoJob[]> {
@@ -1190,6 +1217,16 @@ export async function carryToCopy(
 
 const stagings = new Map<string, AbortController>();
 const stagingWaits = new StagingWaits();
+const stagingSettledListeners = new Set<(sessionId: string) => void>();
+
+export function onStagingSettled(listener: (sessionId: string) => void): () => void {
+  stagingSettledListeners.add(listener);
+  return () => stagingSettledListeners.delete(listener);
+}
+
+function tellStagingSettled(sessionId: string) {
+  for (const listener of stagingSettledListeners) listener(sessionId);
+}
 
 function stageWhatWaited(key: string, sessionId: string, scriptId: string) {
   if (stagings.has(key) || preparing.has(key)) return;
@@ -1199,6 +1236,16 @@ function stageWhatWaited(key: string, sessionId: string, scriptId: string) {
 
 export const isStaging = () => stagings.size > 0;
 const preparing = new Set<string>();
+
+export function stagingInFlight(sessionId: string, scriptId: string): boolean {
+  const key = keyOf(sessionId, scriptId);
+  return (
+    stagings.has(key) ||
+    preparing.has(key) ||
+    stagingWaits.has(key) ||
+    Boolean(stagingHolds.get(sessionId)?.asked.has(scriptId))
+  );
+}
 
 async function beginStaging(key: string): Promise<void> {
   const job = jobs.get(key);
@@ -1215,7 +1262,10 @@ async function beginStaging(key: string): Promise<void> {
   }
   void finishStaging(key, planning, staging)
     .catch(logStaging)
-    .finally(() => stageWhatWaited(key, job.sessionId, job.scriptId));
+    .finally(() => {
+      stageWhatWaited(key, job.sessionId, job.scriptId);
+      tellStagingSettled(job.sessionId);
+    });
 }
 
 async function finishStaging(key: string, planning: VideoJob | null, staging: AbortController) {
@@ -1520,7 +1570,7 @@ export async function changesInPlace(
   return editsInPlace(sent, jobs.get(keyOf(sessionId, scriptId)));
 }
 
-export async function runAll(sessionId: string): Promise<null> {
+export async function runAll(sessionId: string, only?: readonly string[]): Promise<null> {
   await ensureLoaded();
   const ws = await getWorkspace();
   const session = ws.sessions.find((s) => s.id === sessionId);
@@ -1532,7 +1582,9 @@ export async function runAll(sessionId: string): Promise<null> {
     const script = find(scriptId);
     return Boolean(job && script && makeableNow(job, script, placeNow, all));
   };
-  const committed = committedIds(session, board.scripts);
+  const committed = committedIds(session, board.scripts).filter(
+    (scriptId) => !only || only.includes(scriptId),
+  );
   const placeLost = committed.some((scriptId) => {
     const job = jobs.get(keyOf(sessionId, scriptId));
     const script = find(scriptId);
@@ -2007,8 +2059,23 @@ async function keepLook(job: VideoJob): Promise<void> {
   try {
     const inputs = await frameInputs(job);
     await saveLook(job, jobDir(job), await assets(), inputs?.place);
+    await noStopOnceLookKept(job.seriesId);
   } catch (error) {
     console.error("[video] could not save the series look", error);
+  }
+}
+
+const stopsUnstarted = (job: VideoJob) => Boolean(job.pause) && unstarted(job);
+
+async function noStopOnceLookKept(seriesId: string): Promise<void> {
+  if (!(await readLook(seriesId))) return;
+  for (const job of [...jobs.values()]) {
+    if (job.seriesId !== seriesId || !stopsUnstarted(job)) continue;
+    await update(jobKey(job), (j) => {
+      if (!stopsUnstarted(j)) return j;
+      const { pause: _, ...rest } = j;
+      return rest;
+    }).catch((error) => console.error("[video] could not remove the stop", error));
   }
 }
 
@@ -2252,6 +2319,7 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
     if (live) await writeJsonAtomic(join(jobDir(job), "live-plan.json"), live);
     measuredSince("plan", startedAt);
     const available = await availabilityIn(job.seriesId);
+    const firstOfSeries = !(await readLook(job.seriesId));
     await update(key, (j) => {
       if (j.plan || j.createdAt !== job.createdAt) return j;
       const { planningSteps: _, restageFrom: __, rewordedFrom: from, ...rest } = j;
@@ -2261,7 +2329,7 @@ async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
         withSpeech({
           ...planned,
           stagedDirection: job.direction ?? [],
-          ...(live && !j.reviewed ? { pause: true } : {}),
+          ...(live ? { pause: firstOfSeries && !j.reviewed } : {}),
           phaseStartedAt: nowIso(),
         }),
       );

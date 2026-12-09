@@ -5,6 +5,7 @@ import { startActivity } from "./activity";
 import { startAgentAccess, stopAgentAccess } from "./agent/server";
 import { registerIpc } from "./ipc";
 import { startLog } from "./log";
+import { startOrders } from "./make-order";
 import { clearStaging, handleMediaProtocol, registerMediaSchemeBeforeAppReady } from "./media";
 import { chooseDataFolder, superviseDevelopmentRestarts } from "./profiles";
 import { confirmBeforeClosing, confirmBeforeQuitting, quitWithoutAskingOnSignals } from "./quit";
@@ -144,6 +145,7 @@ function startApp() {
       void showVideos(sessionId).catch((error) => console.error("[notice] open:", error));
     });
     void startRunner()
+      .then(startOrders)
       .then(tidyStorageSoon)
       .catch((error) => console.error("[video] could not start", error));
     void startAgentAccess().catch((error) =>

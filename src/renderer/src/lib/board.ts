@@ -70,6 +70,7 @@ export interface BoardView {
   layout: BoardLayout | null;
   activeId: string | null;
   focusId: string | null;
+  selection: string[];
 }
 
 const GALLERY_DEFAULT_MAX = 6;
@@ -114,6 +115,7 @@ const DEFAULT_VIEW: BoardView = {
   layout: null,
   activeId: null,
   focusId: null,
+  selection: [],
 };
 
 const views = new Map<string, BoardView>();

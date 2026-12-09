@@ -14,6 +14,7 @@ import {
   type Workspace,
 } from "../shared/ipc";
 import { type SavedPictures, withMadePictures } from "../shared/made-picture";
+import type { VideoOrder } from "../shared/make-order";
 import { seriesModels } from "../shared/models";
 import { MAX_NOTE_LENGTH, type Note, type NoteArea, putNote } from "../shared/notes";
 import { withoutOutdatedChecks } from "../shared/place-check";
@@ -389,6 +390,20 @@ export function approveSession(sessionId: string, scriptIds: string[]): Promise<
     session.approvedAt ??= now();
     session.updatedAt = now();
     return session;
+  });
+}
+
+export function changeOrder(
+  sessionId: string,
+  change: (order: VideoOrder | undefined) => VideoOrder | undefined,
+): Promise<VideoOrder | undefined> {
+  return mutate((ws) => {
+    const session = ws.sessions.find((s) => s.id === sessionId);
+    if (!session) return undefined;
+    const next = change(session.order);
+    if (next) session.order = next;
+    else delete session.order;
+    return next;
   });
 }
 

@@ -160,7 +160,7 @@ async function spend(
   const reserved = await guard.limit.reserve(priced.usd);
   if (typeof reserved === "string") return reserved;
   console.log(`[agent] ${entry.name} started from outside, estimated ${formatCost(priced.usd)}`);
-  const record: QuotedRecord = { submitted: false };
+  const record: QuotedRecord = { submitted: false, reserved };
   const giveBack = (usd: number) =>
     guard.limit
       .release(reserved, usd)

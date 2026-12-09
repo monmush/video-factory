@@ -56,6 +56,22 @@ describe("watchBatches", () => {
     expect(settled?.every(worthTelling)).toBe(false);
   });
 
+  it("counts an ordered script whose staging failed as a failed video, once the order settles", () => {
+    let seen: BatchesSeen = {};
+    const steps: [ReturnType<typeof job>[], BatchesSeen][] = [
+      [[job("a", "idle"), job("b", "idle")], { s1: ["a", "b"] }],
+      [[job("a", "failed"), job("b", "running")], {}],
+      [[job("a", "failed"), job("b", "done")], {}],
+    ];
+    const settled = steps.map(([jobs, ordered]) => {
+      const next = watchBatches(seen, jobs, ordered);
+      seen = next.seen;
+      return next.settled;
+    });
+    expect(settled.slice(0, 2)).toEqual([[], []]);
+    expect(settled[2]).toEqual([{ sessionId: "s1", done: 1, failed: 1, review: 0 }]);
+  });
+
   it("settles two sessions independently", () => {
     const [, firstDone, secondDone] = settle([
       [job("a", "running", "s1"), job("x", "running", "s2")],

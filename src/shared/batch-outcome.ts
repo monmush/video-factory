@@ -26,17 +26,27 @@ function outcomeOf(sessionId: string, members: readonly string[], jobs: readonly
 export function watchBatches(
   seen: BatchesSeen,
   jobs: readonly BatchJob[],
+  ordered: BatchesSeen = {},
 ): { seen: BatchesSeen; settled: BatchOutcome[] } {
   const making = jobs.filter(makingVideo);
-  const sessions = new Set([...Object.keys(seen), ...making.map((job) => job.sessionId)]);
+  const sessions = new Set([
+    ...Object.keys(seen),
+    ...Object.keys(ordered),
+    ...making.map((job) => job.sessionId),
+  ]);
   const next: Record<string, readonly string[]> = {};
   const settled: BatchOutcome[] = [];
   for (const sessionId of sessions) {
     const makingHere = making.filter((job) => job.sessionId === sessionId);
+    const orderedHere = ordered[sessionId] ?? [];
     const members = [
-      ...new Set([...(seen[sessionId] ?? []), ...makingHere.map((job) => job.scriptId)]),
+      ...new Set([
+        ...(seen[sessionId] ?? []),
+        ...orderedHere,
+        ...makingHere.map((job) => job.scriptId),
+      ]),
     ];
-    if (makingHere.length) next[sessionId] = members;
+    if (makingHere.length || orderedHere.length) next[sessionId] = members;
     else if (members.length) settled.push(outcomeOf(sessionId, members, jobs));
   }
   return { seen: next, settled };

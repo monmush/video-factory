@@ -52,6 +52,13 @@ import { devFeatures } from "./dev";
 import { actionEvent, QUIET_CHANNELS, sessionWorkedOn } from "./ipc-activity";
 import { editLine, removeLine } from "./line-edit";
 import {
+  makeAllOutsideOrder,
+  orderQuote,
+  orderVideos,
+  stagingStoppedByHand,
+  stopOrder,
+} from "./make-order";
+import {
   addMaterialToCharacter,
   listMaterial,
   removeMaterial,
@@ -503,7 +510,10 @@ export function registerIpc() {
       again === true,
     ),
   );
-  handle("video:stage-stop", ({ sessionId, scriptId }) => video.stopStaging(sessionId, scriptId));
+  handle("video:stage-stop", async ({ sessionId, scriptId }) => {
+    await stagingStoppedByHand(sessionId, scriptId);
+    return video.stopStaging(sessionId, scriptId);
+  });
   handle("video:direct", ({ sessionId, scriptId, words, want, at }) =>
     video.direct(sessionId, scriptId, {
       ...(words ? { words } : {}),
@@ -513,10 +523,34 @@ export function registerIpc() {
   );
   handle("video:make-all", async ({ sessionId, scriptIds }) => {
     if (scriptIds.length) await commitToVideos(sessionId, scriptIds);
-    return video.runAll(sessionId);
+    return makeAllOutsideOrder(sessionId);
   });
   handle("video:stop", ({ sessionId, scriptId }) => video.stop(sessionId, scriptId));
-  handle("video:stop-all", ({ sessionId }) => video.stopAll(sessionId));
+  handle("video:order-price", ({ sessionId, scriptIds }) =>
+    orderQuote(
+      sessionId,
+      Array.isArray(scriptIds)
+        ? scriptIds.filter((id): id is string => typeof id === "string")
+        : [],
+    ),
+  );
+  handle("video:order", async ({ sessionId, scriptIds, shownMaxUsd }) => {
+    if (typeof shownMaxUsd !== "number" || !Number.isFinite(shownMaxUsd)) {
+      throw new Error("Giá không hợp lệ");
+    }
+    await orderVideos(
+      sessionId,
+      Array.isArray(scriptIds)
+        ? scriptIds.filter((id): id is string => typeof id === "string")
+        : [],
+      shownMaxUsd,
+    );
+    return null;
+  });
+  handle("video:stop-all", async ({ sessionId }) => {
+    await stopOrder(sessionId);
+    return video.stopAll(sessionId);
+  });
   handle("video:retry-shot", ({ sessionId, scriptId, shot, note, model }) =>
     video.retryShot(
       sessionId,

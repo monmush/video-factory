@@ -23,6 +23,12 @@ describe("which tools an outside agent gets", () => {
     expect(outsideRefusal(staging, false)).toBe(NEEDS_OWN_AI);
   });
 
+  it("refuses a paid step that stages first unless text work is on the operator's own AI", () => {
+    const order = { cost: "spends", needsOwnAi: true, reach: "outside" } as const;
+    expect(outsideRefusal(order, true)).toBeNull();
+    expect(outsideRefusal(order, false)).toBe(NEEDS_OWN_AI);
+  });
+
   it("keeps outside-only tools out of the in-app chat", () => {
     expect(inChat({ cost: "free", reach: "outside" })).toBe(false);
     expect(inChat({ cost: "free" })).toBe(true);

@@ -1,5 +1,6 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
 import type { AvailableFormatKind } from "./formats";
+import type { VideoOrder } from "./make-order";
 import type { MaterialItem } from "./material";
 import type { ModelKind, SeriesModels } from "./models";
 import type { Note } from "./notes";
@@ -54,8 +55,15 @@ export interface Session {
   doneAt?: string;
   settings?: SessionSettings;
   lastWorkedAt?: string;
+  order?: VideoOrder;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OrderQuote {
+  scriptIds: string[];
+  maxUsd: number;
+  exact: boolean;
 }
 
 export interface ScriptLine {
@@ -759,6 +767,14 @@ export interface IpcContract {
     result: null;
   };
   "video:make-all": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
+  "video:order-price": {
+    args: [input: { sessionId: string; scriptIds: string[] }];
+    result: OrderQuote;
+  };
+  "video:order": {
+    args: [input: { sessionId: string; scriptIds: string[]; shownMaxUsd: number }];
+    result: null;
+  };
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
   "video:stop-all": { args: [input: { sessionId: string }]; result: null };
   "video:retry-shot": {
@@ -917,6 +933,8 @@ export const IPC_CHANNELS = [
   "video:stage-stop",
   "video:direct",
   "video:make-all",
+  "video:order-price",
+  "video:order",
   "video:stop",
   "video:stop-all",
   "video:retry-shot",

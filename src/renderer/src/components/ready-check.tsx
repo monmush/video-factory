@@ -12,6 +12,7 @@ import { ArrowRight, ChevronDown, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "@/lib/api";
 import { addRefs, requestChatFocus, useBoard } from "@/lib/board";
+import { orderPriceText, useOrderQuote } from "@/lib/order";
 import { useAction } from "@/lib/use-action";
 import { useSeriesTargetSec, useWorkspace } from "@/lib/workspace";
 import { AssetDialog } from "./asset-dialog";
@@ -25,6 +26,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "./ui/dialog";
+import { ButtonPrice, HoldButton } from "./ui/hold-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 
 export function useSeriesPlaceIds(sessionId: string): string[] {
@@ -72,18 +74,46 @@ export function useMakeVideos({ sessionId }: { sessionId: string }) {
   };
 }
 
+export type OrderVideos = (ids: string[], shownMaxUsd: number) => Promise<unknown>;
+
+export function OrderHold({
+  sessionId,
+  scriptIds,
+  onOrder,
+  disabled,
+}: {
+  sessionId: string;
+  scriptIds: readonly string[];
+  onOrder: OrderVideos;
+  disabled?: boolean;
+}) {
+  const quote = useOrderQuote(sessionId, scriptIds);
+  const count = quote?.scriptIds.length ?? 0;
+  return (
+    <HoldButton
+      disabled={disabled || !quote || count === 0}
+      onHold={() => quote && onOrder(quote.scriptIds, quote.maxUsd)}
+    >
+      {count > 0 ? `Giữ để tạo ${count} video` : "Giữ để tạo video"}
+      {quote && count > 0 && <ButtonPrice>{orderPriceText(quote)}</ButtonPrice>}
+    </HoldButton>
+  );
+}
+
 export function ReadyCheckDialog({
   sessionId,
   scope,
   open,
   onOpenChange,
   onCommit,
+  onOrder,
 }: {
   sessionId: string;
   scope: string[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCommit: (ids: string[]) => Promise<unknown>;
+  onCommit?: (ids: string[]) => Promise<unknown>;
+  onOrder?: OrderVideos;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -93,6 +123,7 @@ export function ReadyCheckDialog({
             sessionId={sessionId}
             scope={scope}
             onCommit={onCommit}
+            onOrder={onOrder}
             onDone={() => onOpenChange(false)}
           />
         )}
@@ -105,11 +136,13 @@ function ReadyCheckBody({
   sessionId,
   scope,
   onCommit,
+  onOrder,
   onDone,
 }: {
   sessionId: string;
   scope: string[];
-  onCommit: (ids: string[]) => Promise<unknown>;
+  onCommit?: (ids: string[]) => Promise<unknown>;
+  onOrder?: OrderVideos;
   onDone: () => void;
 }) {
   const board = useBoard(sessionId);
@@ -130,8 +163,8 @@ function ReadyCheckBody({
   const linkSpeaker = (speaker: string, characterId: string) =>
     run(() => api.invoke("board:link-speaker", { sessionId, speaker, characterId }));
 
-  const commit = async () => {
-    if (await run(() => onCommit(toMakeIds))) onDone();
+  const commit = async (send: (ids: string[]) => Promise<unknown>) => {
+    if (await run(() => send(toMakeIds))) onDone();
   };
 
   const keepPlacePhotos = (place: Asset) =>
@@ -288,10 +321,23 @@ function ReadyCheckBody({
       )}
       <DialogFooter className="justify-end">
         <DialogClose render={<Button variant="ghost" />}>Hủy</DialogClose>
-        <Button disabled={toMakeIds.length === 0} onClick={commit}>
-          {title}
-          <ArrowRight />
-        </Button>
+        {onOrder ? (
+          <OrderHold
+            sessionId={sessionId}
+            scriptIds={toMakeIds}
+            onOrder={async (ids, shownMaxUsd) => {
+              await onOrder(ids, shownMaxUsd);
+              onDone();
+            }}
+          />
+        ) : (
+          onCommit && (
+            <Button disabled={toMakeIds.length === 0} onClick={() => commit(onCommit)}>
+              {title}
+              <ArrowRight />
+            </Button>
+          )
+        )}
       </DialogFooter>
 
       {editing && (

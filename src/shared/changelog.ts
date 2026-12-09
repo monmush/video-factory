@@ -13,6 +13,8 @@ export const nextBuildChanges: string[] = [
   "Có sẵn bốn bối cảnh mẫu để dùng ngay cho series mới.",
   "Trang chủ có lựa chọn Tự do khi bạn không theo thể loại nào.",
   "Đổi bối cảnh của series không còn làm đổi cảnh của video đang tạo.",
+  "Video tạo riêng chỉ dừng để nghe và xem cảnh chính khi series chưa có video nào đã tải về.",
+  "Ở bước Kịch bản, giữ một nút để tạo hết video: ứng dụng tự dàn dựng rồi tạo video.",
 ];
 
 const RELEASES: Release[] = [
