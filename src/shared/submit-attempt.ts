@@ -64,6 +64,9 @@ export const UNCERTAIN_WAIT_MS: Record<RequestKind, number> = {
 };
 
 export const CLOCK_SLACK_MS = 2 * 60_000;
+export const SUBMIT_TIMEOUT_MS = 60_000;
+export const ATTEMPT_KEPT_MS = 24 * 60 * 60_000;
+const LONGEST_WAIT_MS = Math.max(...Object.values(UNCERTAIN_WAIT_MS));
 const CANCEL_AND_LISTING_SLACK_MS = 15 * 60_000;
 
 export function listingWindow(a: SubmitAttempt): { start: string; end: string } {
@@ -98,11 +101,17 @@ export function listedMatch(
   listed: readonly ListedRequest[],
   knownIds: ReadonlySet<string>,
 ): ListedRequest | null {
-  const earliest = Date.parse(a.at) - CLOCK_SLACK_MS;
+  const at = Date.parse(a.at);
+  const earliest = at - CLOCK_SLACK_MS;
+  const latest = at + SUBMIT_TIMEOUT_MS + CLOCK_SLACK_MS;
+  const sentInTime = (r: ListedRequest) => {
+    const sent = Date.parse(r.sent_at);
+    return sent >= earliest && sent <= latest;
+  };
   const matches = listed.filter(
     (r) =>
       r.endpoint_id === a.endpoint &&
-      Date.parse(r.sent_at) >= earliest &&
+      sentInTime(r) &&
       !knownIds.has(r.request_id) &&
       sameInput(a.input, r.json_input),
   );
@@ -117,10 +126,20 @@ export function verdictOf(
   listed: readonly ListedRequest[],
   knownIds: ReadonlySet<string>,
   nowMs: number,
+  complete: boolean,
 ): Verdict {
   const match = listedMatch(a, listed, knownIds);
   if (match) return { state: "accepted", requestId: match.request_id, sentAt: match.sent_at };
-  return nowMs - Date.parse(a.at) >= UNCERTAIN_WAIT_MS[a.kind]
+  return complete && nowMs - Date.parse(a.at) >= UNCERTAIN_WAIT_MS[a.kind]
     ? { state: "not-sent" }
     : { state: "wait" };
 }
+
+export const unreadableAttemptVerdict = (fileAgeMs: number): Verdict =>
+  fileAgeMs >= LONGEST_WAIT_MS ? { state: "not-sent" } : { state: "wait" };
+
+export const attemptRemovable = (
+  referenced: ReadonlySet<string>,
+  id: string,
+  fileAgeMs: number,
+): boolean => !referenced.has(id) && fileAgeMs > ATTEMPT_KEPT_MS;

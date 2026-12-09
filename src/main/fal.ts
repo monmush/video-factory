@@ -6,8 +6,12 @@ import {
   resultCost,
 } from "../shared/cost/rates";
 import { isNetworkError } from "../shared/net-error";
-import type { RequestKind } from "../shared/request-deadline";
-import { type SubmitAttempt, submitOutcome } from "../shared/submit-attempt";
+import {
+  downloadFailedMessage,
+  type RequestKind,
+  resultLinkGone,
+} from "../shared/request-deadline";
+import { SUBMIT_TIMEOUT_MS, type SubmitAttempt, submitOutcome } from "../shared/submit-attempt";
 import { refreshMediaBalanceSoon } from "./balances";
 import {
   billableUnits,
@@ -30,7 +34,6 @@ export type { CancelOutcome } from "./fal-queue";
 const RESULT_TIMEOUT_MS = 60_000;
 const PRICE_TIMEOUT_MS = 10_000;
 const CANCEL_TIMEOUT_MS = 15_000;
-const SUBMIT_TIMEOUT_MS = 60_000;
 
 async function falKey(): Promise<string> {
   const key = await getKey();
@@ -78,6 +81,18 @@ export class ResultRejected extends Error {
     readonly status: number,
   ) {
     super(message);
+  }
+}
+
+export async function downloadPaid<T>(download: () => Promise<T>): Promise<T> {
+  try {
+    return await download();
+  } catch (error) {
+    const status = (error as { status?: unknown }).status;
+    if (typeof status === "number" && resultLinkGone(status)) {
+      throw new ResultRejected(downloadFailedMessage(status), status);
+    }
+    throw error;
   }
 }
 
@@ -182,36 +197,36 @@ async function postOnce(
   return body.request_id;
 }
 
-export async function submitRecorded(attempt: SubmitAttempt): Promise<string> {
+export async function submitRecorded(unsent: Omit<SubmitAttempt, "at">): Promise<string> {
   const key = await falKey();
   const sender: PaidQueue<Record<string, unknown>> = {
     queue: {
       async submit(endpoint, input) {
-        await openAttempt(attempt);
+        await openAttempt({ ...unsent, at: new Date().toISOString() });
         try {
           return { request_id: await postOnce(endpoint, input, key) };
         } catch (error) {
           if (submitOutcome(error) === "not-sent") {
-            await closeAttempt(attempt.attempt);
+            await closeAttempt(unsent.attempt);
             throw error;
           }
-          throw new UncertainSubmission(attempt.attempt, { cause: error });
+          throw new UncertainSubmission(unsent.attempt, { cause: error });
         }
       },
     },
   };
-  const requestId = await submitPaid(sender, attempt.endpoint, attempt.input);
+  const requestId = await submitPaid(sender, unsent.endpoint, unsent.input);
   try {
     await recordSubmitted({
       provider: "fal",
-      ...attempt.record,
+      ...unsent.record,
       requestId,
-      attempt: attempt.attempt,
+      attempt: unsent.attempt,
     });
   } catch (error) {
-    throw new UncertainSubmission(attempt.attempt, { cause: error });
+    throw new UncertainSubmission(unsent.attempt, { cause: error });
   }
-  await closeAttempt(attempt.attempt);
+  await closeAttempt(unsent.attempt);
   return requestId;
 }
 
@@ -227,7 +242,6 @@ export async function falSubmit(
   const { attempt, ...record } = log;
   return submitRecorded({
     attempt: attempt ?? randomUUID(),
-    at: new Date().toISOString(),
     kind,
     endpoint,
     input,

@@ -20,7 +20,7 @@ import {
   stageFromUrl,
 } from "./angles";
 import { askClaudeCode } from "./claude-code";
-import { ResultRejected } from "./fal";
+import { downloadPaid, ResultRejected } from "./fal";
 import { uploadImages } from "./fal-upload";
 import { assetDir, imageRefPath, stagingDir } from "./media";
 import { fileHash, orderIdentity, orderPaid } from "./paid-order";
@@ -237,7 +237,7 @@ export async function cleanPlacePhoto(path: string, finding: PlaceFinding): Prom
     async ({ data }) => {
       const imageUrl = data.images?.[0]?.url;
       if (!imageUrl) throw new ResultRejected("Mô hình không trả về ảnh", 200);
-      const file = await stageFromUrl(imageUrl);
+      const file = await downloadPaid(() => stageFromUrl(imageUrl));
       const checked = await checkFile(join(stagingDir(), file));
       return {
         image: { id: file, url: mediaUrl.staged(file) },

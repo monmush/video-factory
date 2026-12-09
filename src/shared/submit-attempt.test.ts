@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  attemptRemovable,
   CLOCK_SLACK_MS,
   type ListedRequest,
   listedMatch,
@@ -7,6 +8,7 @@ import {
   type SubmitAttempt,
   submitOutcome,
   UNCERTAIN_WAIT_MS,
+  unreadableAttemptVerdict,
   verdictOf,
 } from "./submit-attempt";
 
@@ -103,7 +105,7 @@ describe("finding a lost submit in fal's list", () => {
   });
 
   it("keeps a found request whatever its end, so the poll reads its failure", () => {
-    expect(verdictOf(attempt, [listed({ status_code: 500 })], none, atMs)).toEqual({
+    expect(verdictOf(attempt, [listed({ status_code: 500 })], none, atMs, true)).toEqual({
       state: "accepted",
       requestId: "r1",
       sentAt: listed().sent_at,
@@ -111,23 +113,63 @@ describe("finding a lost submit in fal's list", () => {
   });
 
   it("waits before sending again while the request may still be running", () => {
-    expect(verdictOf(attempt, [], none, atMs + minutes(4))).toEqual({ state: "wait" });
+    expect(verdictOf(attempt, [], none, atMs + minutes(4), true)).toEqual({ state: "wait" });
   });
 
   it("sends again once the set time has passed with nothing listed", () => {
-    expect(verdictOf(attempt, [], none, atMs + UNCERTAIN_WAIT_MS.still)).toEqual({
+    expect(verdictOf(attempt, [], none, atMs + UNCERTAIN_WAIT_MS.still, true)).toEqual({
       state: "not-sent",
     });
   });
 
   it("waits longer for a clip than for a picture", () => {
     const clip = { ...attempt, kind: "clip" as const };
-    expect(verdictOf(clip, [], none, atMs + minutes(10))).toEqual({ state: "wait" });
+    expect(verdictOf(clip, [], none, atMs + minutes(10), true)).toEqual({ state: "wait" });
+  });
+
+  it("never takes a request sent long after the attempt", () => {
+    const later = new Date(atMs + minutes(10)).toISOString();
+    expect(listedMatch(attempt, [listed({ sent_at: later })], none)).toBeNull();
+  });
+
+  it("waits when the listing was cut short, however long it has been", () => {
+    expect(verdictOf(attempt, [], none, atMs + minutes(60), false)).toEqual({ state: "wait" });
+  });
+
+  it("gives two attempts with the same input two different requests", () => {
+    const second = { ...attempt, attempt: "a2", at: "2026-12-09T03:00:01.000Z" };
+    const both = [listed(), listed({ request_id: "r2", sent_at: "2026-12-09T03:00:01.300Z" })];
+    const first = verdictOf(attempt, both, none, atMs, true);
+    const known = new Set(first.state === "accepted" ? [first.requestId] : []);
+    const next = verdictOf(second, both, known, atMs, true);
+    expect(first).toMatchObject({ state: "accepted", requestId: "r1" });
+    expect(next).toMatchObject({ state: "accepted", requestId: "r2" });
+  });
+
+  it("leaves the second of two same attempts waiting when only one request is listed", () => {
+    const second = { ...attempt, attempt: "a2", at: "2026-12-09T03:00:01.000Z" };
+    expect(verdictOf(second, [listed()], new Set(["r1"]), atMs, true)).toEqual({ state: "wait" });
   });
 
   it("lists by end time far enough to hold a request that ran to its deadline", () => {
     const window = listingWindow(attempt);
     expect(Date.parse(window.start)).toBeLessThan(atMs);
     expect(Date.parse(window.end)).toBeGreaterThan(atMs + minutes(30));
+  });
+});
+
+describe("an attempt file", () => {
+  it("is never removed while a step or an order refers to it, however old", () => {
+    expect(attemptRemovable(new Set(["a1"]), "a1", minutes(60 * 24 * 30))).toBe(false);
+  });
+
+  it("is removed a day after nothing refers to it", () => {
+    expect(attemptRemovable(new Set(), "a1", minutes(60 * 23))).toBe(false);
+    expect(attemptRemovable(new Set(), "a1", minutes(60 * 25))).toBe(true);
+  });
+
+  it("that cannot be read is waited on, then given up as not sent", () => {
+    expect(unreadableAttemptVerdict(minutes(10))).toEqual({ state: "wait" });
+    expect(unreadableAttemptVerdict(minutes(15))).toEqual({ state: "not-sent" });
   });
 });

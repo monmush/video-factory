@@ -121,6 +121,18 @@ const segmentWouldBeSentAgain = (s: JobSegment) =>
   !s.requestId && !s.clip && !s.resultUrl && (s.state === "queued" || s.state === "stopped");
 const voiceWouldBeSentAgain = (v: JobVoice) => !v.requestId && !v.ready;
 
+export function sendingMarks(job: VideoJob): string[] {
+  const items: { sending?: string }[] = [
+    ...job.frames,
+    ...job.shots,
+    ...(job.voices ?? []),
+    ...(job.segments ?? []),
+    ...(job.segments ?? []).flatMap((s) => (s.swap ? [s.swap] : [])),
+    ...(job.sounds ?? []),
+  ];
+  return items.flatMap((item) => (item.sending ? [item.sending] : []));
+}
+
 function withoutMark<T extends { sending?: string }>(item: T): T {
   const { sending: _, ...rest } = item;
   return rest as T;

@@ -19,7 +19,7 @@ import {
   picturePrompt,
 } from "../shared/picture-prompt";
 import { stageFromUrl } from "./angles";
-import { ResultRejected } from "./fal";
+import { downloadPaid, ResultRejected } from "./fal";
 import { uploadImages } from "./fal-upload";
 import { stagingDir } from "./media";
 import { fileHash, orderIdentity, orderPaid } from "./paid-order";
@@ -122,7 +122,7 @@ async function makeWithFal(
     async ({ data, cost }) => {
       const url = data.images?.[0]?.url;
       if (!url) throw new ResultRejected("Mô hình không trả về ảnh", 200);
-      return { file: await stagePaidPicture(url), cost };
+      return { file: await downloadPaid(() => stagePaidPicture(url)), cost };
     },
   );
 }

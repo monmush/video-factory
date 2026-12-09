@@ -1,12 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, rename } from "node:fs/promises";
 import type { ResultCost } from "../shared/cost/rates";
-import {
-  afterFailedDelivery,
-  orderMove,
-  orderOutdated,
-  type PaidOrder,
-} from "../shared/paid-order";
+import { orderMove, orderOutdated, ordersFrom, type PaidOrder } from "../shared/paid-order";
 import type { RequestKind } from "../shared/request-deadline";
 import {
   collectResult,
@@ -25,12 +20,40 @@ const FIND_OUT_EVERY_MS = 20_000;
 
 type Orders = Record<string, PaidOrder>;
 
-async function readOrders(): Promise<Orders> {
+const missing = (error: unknown) => (error as { code?: unknown }).code === "ENOENT";
+
+const parsedOrNull = (text: string): unknown => {
   try {
-    return JSON.parse(await readFile(dataFile(ORDERS), "utf8")) as Orders;
+    return JSON.parse(text);
   } catch {
-    return {};
+    return null;
   }
+};
+
+async function setUnreadableAside(): Promise<void> {
+  const aside = `orders.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+  await rename(dataFile(ORDERS), dataFile(aside));
+  console.warn(`[orders] ${ORDERS} could not be understood; kept as ${aside}`);
+}
+
+async function readOrders(): Promise<Orders> {
+  let text: string;
+  try {
+    text = await readFile(dataFile(ORDERS), "utf8");
+  } catch (error) {
+    if (missing(error)) return {};
+    throw error;
+  }
+  const orders = ordersFrom(parsedOrNull(text));
+  if (orders) return orders;
+  await setUnreadableAside();
+  return {};
+}
+
+export async function orderAttempts(): Promise<string[]> {
+  return Object.values(await readOrders()).flatMap((order) =>
+    order.attempt ? [order.attempt] : [],
+  );
 }
 
 let writing: Promise<unknown> = Promise.resolve();
@@ -111,27 +134,27 @@ async function fulfil<T, R>(
 async function send<T>(spec: OrderSpec<T>): Promise<PaidOrder> {
   const at = new Date().toISOString();
   const attempt = randomUUID();
-  const placed: PaidOrder = { at, kind: spec.kind, attempt, failedDeliveries: 0 };
+  const placed: PaidOrder = { at, kind: spec.kind, attempt };
   await saveOrder(spec.identity, placed);
   const { cost: _, costIsEstimate: __, ...record } = spec.log;
+  let sent: PaidOrder;
   try {
     const { endpoint, input } = await spec.request();
     await saveOrder(spec.identity, { ...placed, endpoint });
     const requestId = await submitRecorded({
       attempt,
-      at,
       kind: spec.kind,
       endpoint,
       input,
       record: { endpoint, ...record },
     });
-    const sent = { ...placed, endpoint, requestId };
-    await saveOrder(spec.identity, sent);
-    return sent;
+    sent = { ...placed, endpoint, requestId };
   } catch (error) {
     if (!(error instanceof UncertainSubmission)) await forgetOrder(spec.identity);
     throw error;
   }
+  await saveOrder(spec.identity, sent);
+  return sent;
 }
 
 async function findOut(identity: string, order: PaidOrder): Promise<PaidOrder | undefined> {
@@ -179,9 +202,7 @@ async function deliverOrder<T, R>(
   try {
     delivered = await deliver({ ...result, requestId: order.requestId as string });
   } catch (error) {
-    const kept = error instanceof ResultRejected ? null : afterFailedDelivery(order);
-    if (kept) await saveOrder(identity, kept);
-    else await forgetOrder(identity);
+    if (error instanceof ResultRejected) await forgetOrder(identity);
     throw error;
   }
   await forgetOrder(identity);

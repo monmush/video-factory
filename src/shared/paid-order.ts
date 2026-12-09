@@ -1,5 +1,5 @@
 import type { ResultCost } from "./cost/rates";
-import type { RequestKind } from "./request-deadline";
+import { deadlineMs, type RequestKind } from "./request-deadline";
 
 export interface PaidOrder {
   at: string;
@@ -8,10 +8,8 @@ export interface PaidOrder {
   attempt?: string;
   requestId?: string;
   result?: { data: unknown; cost: ResultCost };
-  failedDeliveries: number;
 }
 
-export const MAX_FAILED_DELIVERIES = 3;
 export const ORDER_KEPT_MS = 7 * 24 * 60 * 60_000;
 
 export type OrderMove = "send" | "find-out" | "collect" | "deliver";
@@ -28,7 +26,17 @@ export function orderMove(order: PaidOrder | undefined, nowMs: number): OrderMov
   return order.attempt ? "find-out" : "send";
 }
 
-export function afterFailedDelivery(order: PaidOrder): PaidOrder | null {
-  const failedDeliveries = order.failedDeliveries + 1;
-  return failedDeliveries >= MAX_FAILED_DELIVERIES ? null : { ...order, failedDeliveries };
+const knownKind = (kind: unknown) =>
+  typeof kind === "string" && typeof deadlineMs(kind as RequestKind) === "number";
+
+const isOrder = (value: unknown): value is PaidOrder =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as PaidOrder).at === "string" &&
+  knownKind((value as PaidOrder).kind);
+
+export function ordersFrom(parsed: unknown): Record<string, PaidOrder> | null {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const entries = Object.entries(parsed);
+  return entries.every(([, order]) => isOrder(order)) ? Object.fromEntries(entries) : null;
 }

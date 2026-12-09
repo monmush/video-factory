@@ -35,7 +35,9 @@ export async function historicalAverageImageCost(model: AngleModel): Promise<num
 
 export async function stageFromUrl(url: string): Promise<string> {
   const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  if (!res.ok) throw new Error(`Không tải được ảnh (${res.status})`);
+  if (!res.ok) {
+    throw Object.assign(new Error(`Không tải được ảnh (${res.status})`), { status: res.status });
+  }
   const file = `${randomUUID()}.png`;
   await writeFile(join(stagingDir(), file), Buffer.from(await res.arrayBuffer()));
   return file;

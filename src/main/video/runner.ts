@@ -133,7 +133,13 @@ import {
   timedOutMessage,
   unreadableResultMessage,
 } from "../../shared/request-deadline";
-import { attachRecord, reconcileJob, sendingOf, withSending } from "../../shared/request-reconcile";
+import {
+  attachRecord,
+  reconcileJob,
+  sendingMarks,
+  sendingOf,
+  withSending,
+} from "../../shared/request-reconcile";
 import {
   basisFits,
   basisInPlace,
@@ -316,12 +322,13 @@ import {
   recordUse,
 } from "../material";
 import { assetDir } from "../media";
+import { orderAttempts } from "../paid-order";
 import { bookendsDir, dataFile, mediaDir, removeStaleTmp, writeJsonAtomic } from "../paths";
 import { providerMode } from "../providers";
 import { saveFolderForBatch } from "../save-folder";
 import { shareFile } from "../share-file";
 import { afterPendingChanges, getWorkspace } from "../store";
-import { attemptVerdict, openAttemptIds, removeOldAttempts } from "../submit-attempts";
+import { attemptVerdict, openAttemptIds, removeUnreferencedAttempts } from "../submit-attempts";
 import { recordTurnChange } from "../turn-record";
 import { batchSettled, dockBadge, stayAwakeWhile, watchSleep } from "../unattended";
 import { logUsage, openFalRequests } from "../usage";
@@ -756,18 +763,30 @@ async function withStoreAsItIs(read: LoadedJob[], assets: readonly Asset[]): Pro
 
 async function loadAll(): Promise<void> {
   await loadAverages();
-  await removeOldAttempts(Date.now());
   const ws = await getWorkspace();
   const read = await readJobs(ws);
   await fileVideosMade(read.filter(({ job }) => !finishedVideo(job)));
   const loadedJobs = await withStoreAsItIs(read, ws.assets);
   for (const { job } of loadedJobs) jobs.set(jobKey(job), job);
+  await removeAttemptsNoOneNeeds();
   for (const { job } of loadedJobs.filter(({ changed }) => changed)) {
     save(jobKey(job), job).catch((error) =>
       console.error(`[video] ${jobKey(job)}: could not save after loading`, error),
     );
   }
   void fileVideosMade(loadedJobs.filter(({ job }) => finishedVideo(job)));
+}
+
+async function removeAttemptsNoOneNeeds(): Promise<void> {
+  try {
+    const referenced = new Set([
+      ...[...jobs.values()].flatMap(sendingMarks),
+      ...(await orderAttempts()),
+    ]);
+    await removeUnreferencedAttempts(referenced, Date.now());
+  } catch (error) {
+    console.warn("[video] could not tidy the attempt files:", (error as Error).message);
+  }
 }
 
 function ensureLoaded() {
@@ -2469,13 +2488,25 @@ async function uncertainSubmission(key: string, step: JobStep, error: unknown): 
   return true;
 }
 
-async function sendMarked(key: string, frameId: string, inputs: FrameInputs) {
+async function keepSentId(step: JobStep, store: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await store();
+    return true;
+  } catch (error) {
+    console.warn(`[video] ${stepKey(step)}: sent, but its request id was not saved:`, error);
+    return false;
+  }
+}
+
+async function sendMarked(key: string, frameId: string, inputs: FrameInputs): Promise<boolean> {
   const job = await markSending(key, { frame: frameId });
   const marked = job?.frames.find((f) => f.id === frameId);
-  if (!job || !marked) return;
+  if (!job || !marked) return false;
   const model = frameModelId(job, marked);
   const sent = await sendFrame(job, marked, inputs);
-  await patchFrameOf(key, frameId)({ ...sent, model, submittedAt: nowIso(), sending: undefined });
+  return keepSentId({ frame: frameId }, () =>
+    patchFrameOf(key, frameId)({ ...sent, model, submittedAt: nowIso(), sending: undefined }),
+  );
 }
 
 const frameFile = (job: VideoJob, frame: JobFrame) =>
@@ -2518,8 +2549,7 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
       return;
     }
     if (jobs.get(key)?.status !== "running") return;
-    await sendMarked(key, frameId, inputs);
-    await online(key);
+    if (await sendMarked(key, frameId, inputs)) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { frame: frameId }, error)) return;
     if (providerBusy(error)) {
@@ -2951,15 +2981,17 @@ async function runSubmitShot(key: string, job: VideoJob, index: number) {
     const model = await motionModelFor(key, sending, marked);
     if (!model) return;
     const sent = await submitMotion(sending, marked, model, join(dir, frame.file));
-    await update(key, (j) => ({
-      ...j,
-      shots: j.shots.map((s) =>
-        s.index === index
-          ? { ...s, state: "rendering", ...sent, submittedAt: nowIso(), sending: undefined }
-          : s,
-      ),
-    }));
-    await online(key);
+    const stored = await keepSentId({ shot: index }, () =>
+      update(key, (j) => ({
+        ...j,
+        shots: j.shots.map((s) =>
+          s.index === index
+            ? { ...s, state: "rendering", ...sent, submittedAt: nowIso(), sending: undefined }
+            : s,
+        ),
+      })),
+    );
+    if (stored) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { shot: index }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
@@ -3191,18 +3223,20 @@ async function runSubmitSegment(key: string, initial: VideoJob, id: string) {
       voicePath,
       prompt,
     });
-    await patchSegmentOf(
-      key,
-      id,
-    )({
-      state: "rendering",
-      model: model.id,
-      seconds,
-      requestId,
-      submittedAt: nowIso(),
-      sending: undefined,
-    });
-    await online(key);
+    const stored = await keepSentId({ segment: id }, () =>
+      patchSegmentOf(
+        key,
+        id,
+      )({
+        state: "rendering",
+        model: model.id,
+        seconds,
+        requestId,
+        submittedAt: nowIso(),
+        sending: undefined,
+      }),
+    );
+    if (stored) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { segment: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
@@ -3229,17 +3263,19 @@ async function runSubmitReading(key: string, job: VideoJob, segment: JobSegment)
       return;
     }
     const requestId = await submitReading({ job, segment: marked, reader });
-    await patchSegmentOf(
-      key,
-      id,
-    )({
-      state: "rendering",
-      model: readerModel(reader),
-      requestId,
-      submittedAt: nowIso(),
-      sending: undefined,
-    });
-    await online(key);
+    const stored = await keepSentId({ segment: id }, () =>
+      patchSegmentOf(
+        key,
+        id,
+      )({
+        state: "rendering",
+        model: readerModel(reader),
+        requestId,
+        submittedAt: nowIso(),
+        sending: undefined,
+      }),
+    );
+    if (stored) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { segment: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
@@ -3427,17 +3463,19 @@ async function runSubmitSwap(key: string, job: VideoJob, id: string) {
       sampleSec,
       prompt: segmentSwapPrompt(job, marked),
     });
-    await patchSwapOf(
-      key,
-      id,
-    )({
-      state: "rendering",
-      requestId,
-      submittedAt: nowIso(),
-      sampleSec,
-      sending: undefined,
-    });
-    await online(key);
+    const stored = await keepSentId({ swap: id }, () =>
+      patchSwapOf(
+        key,
+        id,
+      )({
+        state: "rendering",
+        requestId,
+        submittedAt: nowIso(),
+        sampleSec,
+        sending: undefined,
+      }),
+    );
+    if (stored) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { swap: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
@@ -3620,13 +3658,15 @@ async function runSubmitVoice(key: string, job: VideoJob, id: string) {
     const marked = sending && voiceOf(sending, id);
     if (!marked) return;
     const requestId = await submitVoice(job, marked);
-    await patchVoiceOf(key, id, (v) => ({
-      ...v,
-      requestId,
-      submittedAt: nowIso(),
-      sending: undefined,
-    }));
-    await online(key);
+    const stored = await keepSentId({ voice: id }, () =>
+      patchVoiceOf(key, id, (v) => ({
+        ...v,
+        requestId,
+        submittedAt: nowIso(),
+        sending: undefined,
+      })),
+    );
+    if (stored) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { voice: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
@@ -3716,7 +3756,9 @@ async function runSubmitSound(key: string, job: VideoJob, id: string) {
   if (!marked) return;
   try {
     const { requestId, model } = await soundMaker(job).submit(job, marked);
-    await patchSoundOf(key, id)({ requestId, model, submittedAt: nowIso(), sending: undefined });
+    await keepSentId({ sound: id }, () =>
+      patchSoundOf(key, id)({ requestId, model, submittedAt: nowIso(), sending: undefined }),
+    );
   } catch (error) {
     if (await uncertainSubmission(key, { sound: id }, error)) return;
     await soundFailed(key, id, (error as Error).message || String(error));

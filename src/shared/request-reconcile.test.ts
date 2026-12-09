@@ -7,6 +7,7 @@ import {
   parseLines,
   type RequestRecord,
   reconcileJob,
+  sendingMarks,
   withSending,
 } from "./request-reconcile";
 import { rulesPlan } from "./shot-plan";
@@ -213,6 +214,26 @@ describe("a mark whose submit may have reached fal", () => {
     const marked = withSending(job(), { shot: 0 }, "m");
     const { job: next } = reconcileJob(marked, [], new Set(["m"]));
     expect(next.shots[0]?.sending).toBe("m");
+  });
+
+  it("is found on every kind of step, so its attempt file is kept", () => {
+    const swap = {
+      state: "queued" as const,
+      own: { clip: "c.mp4", clipSec: 4, speech: { start: 0, end: 3 } },
+      retried: false,
+      failures: 0,
+    };
+    const withSwap = { ...job(), segments: [segment({ swap })] };
+    const marked = withSending(
+      withSending(
+        withSending(withSwap, { shot: 0 }, "m-shot"),
+        { frame: frameId(withSwap) },
+        "m-frame",
+      ),
+      { swap: "g1" },
+      "m-swap",
+    );
+    expect(sendingMarks(marked).sort()).toEqual(["m-frame", "m-shot", "m-swap"]);
   });
 
   it("is dropped when nothing was left uncertain", () => {
