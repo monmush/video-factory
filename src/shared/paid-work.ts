@@ -39,7 +39,7 @@ function sent<T extends { requestId?: string; resultUrl?: string }>(
 
 export const sentRequests = (job: VideoJob): SentRequest[] => [
   ...sent(
-    job.frames.filter((f) => !f.file),
+    job.frames.filter((f) => !f.file && !f.error),
     (f) => ({ frame: f.id }),
     (f) => frameUsd(job, f),
   ),

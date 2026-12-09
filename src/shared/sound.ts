@@ -193,6 +193,17 @@ export function soundAttemptFailed(sound: JobSound, message: string): JobSound {
   };
 }
 
+export const soundGaveUp = (sound: JobSound, message: string): JobSound => ({
+  ...sound,
+  requestId: undefined,
+  submittedAt: undefined,
+  sending: undefined,
+  resultUrl: undefined,
+  attempts: sound.attempts + 1,
+  error: message,
+  dropped: true,
+});
+
 export function soundLocalWorkFailed(sound: JobSound, message: string): JobSound {
   const attempts = sound.attempts + 1;
   return {

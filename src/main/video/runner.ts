@@ -2912,7 +2912,7 @@ async function keptResultFailedOffNetwork(
   error: unknown,
 ) {
   if (resultLinkGone((error as { status?: unknown }).status)) {
-    await update(key, (j) => stepReportedFailure(j, step, resultFailure(error)));
+    await update(key, (j) => stepGaveUp(j, step, resultFailure(error)));
     return;
   }
   console.warn("[video] work on a paid result:", error);

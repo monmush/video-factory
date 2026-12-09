@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { costToFinishUsd } from "./cost/estimate";
+import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import type { ScriptLine } from "./ipc";
 import { finished, NOW, placed, plannedJob, running, spoken, withStills } from "./job.fixture";
-import { keepsRunnerBusy } from "./paid-work";
+import { keepsRunnerBusy, sentRequests } from "./paid-work";
 import { retryPriceUsd } from "./video-fix";
 import {
   frameFor,
   JOB_VERSION,
   type JobShot,
+  type JobStep,
   jobPhase,
   localWorkFailed,
   migrateJob,
@@ -20,9 +21,11 @@ import {
   runThrough,
   settle,
   shotFailed,
+  stepGaveUp,
   stopJob,
   type VideoJob,
 } from "./video-job";
+import { requestsInFlight } from "./video-queue";
 
 function patch<T>(list: T[], i: number, fields: Partial<T>) {
   list[i] = { ...(list[i] as T), ...fields };
@@ -327,6 +330,7 @@ describe("jobs saved before there was one way of making videos", () => {
 describe("a paid result the app could not save", () => {
   const URL = "https://fal.media/result";
   const MOVING = 1;
+  const OTHER_MOTION = "kling-2-5-turbo";
   const twice = (job: VideoJob, step: Parameters<typeof localWorkFailed>[1], id: string) =>
     localWorkFailed(localWorkFailed(job, step, id, "disk full"), step, id, "disk full");
   const actions = (job: VideoJob) => nextActions(job, new Set());
@@ -359,7 +363,7 @@ describe("a paid result the app could not save", () => {
 
   const clipAnswered = (): VideoJob => {
     const j = readyForShots();
-    patch(j.shots, MOVING, { state: "rendering", requestId: "c1", resultUrl: URL });
+    patch(j.shots, MOVING, { state: "rendering", requestId: "c1", resultUrl: URL, model: "wan-3" });
     return j;
   };
 
@@ -374,15 +378,47 @@ describe("a paid result the app could not save", () => {
     expect(forShot).toEqual([]);
   });
 
-  it("Thử lại on such a clip saves it again for nothing; a new model asks anew", () => {
+  it("Thử lại with the model it was made with saves it again for nothing", () => {
     const failed = settle(twice(clipAnswered(), { shot: MOVING }, "c1"));
-    const retried = retryShot(failed, MOVING, NOW);
-    expect(actions(retried)).toContainEqual({ kind: "poll-shot", index: MOVING });
-    expect(retryPriceUsd(failed, MOVING)).toBe(0);
+    const madeWith = failed.shots[MOVING]?.model;
+    const retried = retryShot(failed, MOVING, NOW, undefined, madeWith);
+    expect(retried.shots[MOVING]).toMatchObject({ requestId: "c1", resultUrl: URL });
+    expect(actions(running(retried))).toContainEqual({ kind: "poll-shot", index: MOVING });
+    expect(retryPriceUsd(failed, MOVING, undefined, madeWith)).toBe(0);
     expect(costToFinishUsd(failed)).toBe(costToFinishUsd(clipAnswered()));
-    const remade = retryShot(failed, MOVING, NOW, undefined, "wan-3");
+  });
+
+  it("Thử lại with another model or a wish asks for a new clip at its price", () => {
+    const failed = settle(twice(clipAnswered(), { shot: MOVING }, "c1"));
+    const remade = retryShot(failed, MOVING, NOW, undefined, OTHER_MOTION);
     expect(remade.shots[MOVING]).toMatchObject({ state: "queued", requestId: undefined });
-    expect(retryPriceUsd(failed, MOVING, undefined, "wan-3")).toBeGreaterThan(0);
+    expect(retryPriceUsd(failed, MOVING, undefined, OTHER_MOTION)).toBeGreaterThan(0);
+    const noted = retryShot(failed, MOVING, NOW, "calmer", failed.shots[MOVING]?.model);
+    expect(noted.shots[MOVING]).toMatchObject({ state: "queued", requestId: undefined });
+  });
+
+  const speakingAnswered = (): VideoJob => {
+    const j = readyForShots();
+    j.segments = j.segments?.map((g, i) =>
+      i === 0 ? { ...g, state: "rendering", requestId: "g1", resultUrl: URL, model: "wan-3" } : g,
+    );
+    return j;
+  };
+  const firstSegmentId = (j: VideoJob) => j.segments?.[0]?.id as string;
+  const speakingShot = (j: VideoJob) => j.segments?.[0]?.shots[0] as number;
+
+  it("Thử lại on a speaking line keeps its paid clip unless the model or a wish changes", () => {
+    const id = firstSegmentId(speakingAnswered());
+    const failed = settle(twice(speakingAnswered(), { segment: id }, "g1"));
+    const shot = speakingShot(failed);
+    const same = retryShot(failed, shot, NOW, undefined, "wan-3");
+    expect(same.segments?.[0]).toMatchObject({ requestId: "g1", resultUrl: URL });
+    expect(actions(running(same))).toContainEqual({ kind: "poll-segment", segment: id });
+    expect(retryPriceUsd(failed, shot, undefined, "wan-3")).toBe(0);
+    const other = retryShot(failed, shot, NOW, undefined, "minimax-h3-max");
+    expect(other.segments?.[0]).toMatchObject({ state: "queued", requestId: undefined });
+    const noted = retryShot(failed, shot, NOW, "slower", "wan-3");
+    expect(noted.segments?.[0]).toMatchObject({ state: "queued", requestId: undefined });
   });
 
   it("resuming a video keeps the paid clip and fetches it again", () => {
@@ -425,6 +461,67 @@ describe("a paid result the app could not save", () => {
     const dropped = twice(j, { sound: "rain" }, "s1");
     expect(dropped.sounds?.[0]?.dropped).toBe(true);
     expect(actions(dropped).some((a) => a.kind.endsWith("sound"))).toBe(false);
+  });
+
+  const soundAnswered = (): VideoJob =>
+    readyForShots({
+      sounds: [
+        {
+          id: "rain",
+          role: "ambience",
+          text: "rain",
+          seconds: 4,
+          loop: true,
+          attempts: 0,
+          requestId: "s1",
+          resultUrl: URL,
+        },
+      ],
+    });
+  const voiceAnswered = (): VideoJob => {
+    const j = running(plannedJob());
+    j.voices = j.voices?.map((v, i) =>
+      i === 0 ? { ...v, ready: false, requestId: "v1", resultUrl: URL } : v,
+    );
+    return j;
+  };
+  const answeredSteps = (): [VideoJob, JobStep, string][] => [
+    [pictureAnswered(), { frame: "kf:master" }, "f0"],
+    [clipAnswered(), { shot: MOVING }, "c1"],
+    [speakingAnswered(), { segment: firstSegmentId(speakingAnswered()) }, "g1"],
+    [voiceAnswered(), { voice: "a" }, "v1"],
+    [soundAnswered(), { sound: "rain" }, "s1"],
+  ];
+  const touches = (job: VideoJob, step: JobStep) =>
+    actions(job).filter((a) => Object.values(a).includes(Object.values(step)[0]));
+
+  it("gives up a step whose paid result is gone: no request kept and nothing sent by itself", () => {
+    for (const [job, step] of answeredSteps()) {
+      const gaveUp = stepGaveUp(job, step, "gone");
+      expect(sentRequests(gaveUp)).toEqual([]);
+      expect(touches(gaveUp, step)).toEqual([]);
+    }
+  });
+
+  it("prices a given-up clip, where the kept one cost nothing to finish", () => {
+    const kept = twice(clipAnswered(), { shot: MOVING }, "c1");
+    const gaveUp = stepGaveUp(kept, { shot: MOVING }, "gone");
+    const shot = gaveUp.shots[MOVING] as JobShot;
+    expect(costToFinishUsd(gaveUp)).toBeCloseTo(
+      (costToFinishUsd(kept) ?? 0) + shotEstimateUsd(gaveUp, shot),
+    );
+    expect(shotEstimateUsd(gaveUp, shot)).toBeGreaterThan(0);
+  });
+
+  const unread = (job: VideoJob): VideoJob =>
+    JSON.parse(JSON.stringify(job), (k, v) => (k === "resultUrl" ? undefined : v));
+
+  it("frees the place of a step that failed with its request kept", () => {
+    for (const [job, step, id] of answeredSteps()) {
+      const failed = twice(unread(job), step, id);
+      expect(requestsInFlight(failed)).toEqual([]);
+      expect(keepsRunnerBusy(stopJob(failed, NOW))).toBe(false);
+    }
   });
 
   it("never touches a step that has moved on to another request", () => {

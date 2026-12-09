@@ -107,6 +107,13 @@ export function voiceAttemptFailed(v: JobVoice, message: string): JobVoice {
   return v.retried ? { ...reset, error: message } : { ...reset, retried: true, error: undefined };
 }
 
+export const voiceGaveUp = (v: JobVoice, message: string): JobVoice => ({
+  ...v,
+  ...notSent,
+  retried: true,
+  error: message,
+});
+
 export function voiceLocalWorkFailed(v: JobVoice, message: string): JobVoice {
   return v.retried ? { ...v, error: message } : { ...v, retried: true };
 }

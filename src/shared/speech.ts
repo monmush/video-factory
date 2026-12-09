@@ -191,6 +191,12 @@ export const segmentGaveUp = (seg: JobSegment, message: string): JobSegment => (
 
 export const requestKept = (item: { requestId?: string }) => Boolean(item.requestId);
 
+export const asksForANewResult = (
+  kept: { requestId?: string; model?: string },
+  note: string | undefined,
+  model: string | undefined,
+) => !requestKept(kept) || Boolean(note?.trim()) || (model !== undefined && model !== kept.model);
+
 export function segmentLocalWorkFailed(seg: JobSegment, message: string): JobSegment {
   const failures = seg.failures + 1;
   return seg.retried

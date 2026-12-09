@@ -46,6 +46,7 @@ import {
   type SoundCue,
   soundAttemptFailed,
   soundCues,
+  soundGaveUp,
   soundInFlight,
   soundLocalWorkFailed,
   soundSource,
@@ -56,6 +57,7 @@ import {
 } from "./sound";
 import { type SoundModel, soundModel } from "./sound-models";
 import {
+  asksForANewResult,
   cutFrom,
   cutOffAskedAgainLonger,
   type DialogueSource,
@@ -105,6 +107,7 @@ import {
   type VoiceChoice,
   voiceAttemptFailed,
   voiceFailed,
+  voiceGaveUp,
   voiceInFlight,
   voiceLocalWorkFailed,
   voiceOf,
@@ -1009,9 +1012,9 @@ export function retryShot(
     const noted = remadeByModel ? withNote(s, note) : s;
     const picked = !segment && madeByProvider(s) ? withPick(noted, model) : noted;
     if (s.state !== "failed") return picked;
-    return requestKept(s) && model === undefined && !note?.trim()
-      ? shotResultTriedAgain(picked)
-      : { ...picked, ...again };
+    return asksForANewResult(s, note, model)
+      ? { ...picked, ...again }
+      : shotResultTriedAgain(picked);
   });
   const active = job.status === "running" || job.status === "waiting";
   return {
@@ -1023,9 +1026,9 @@ export function retryShot(
             s.id === segment.id
               ? swapFailed(s)
                 ? swapRetried(s)
-                : model === undefined
-                  ? segmentRetried(s)
-                  : withPick(segmentTriedAfresh(s), model)
+                : asksForANewResult(s, note, model)
+                  ? withPick(segmentTriedAfresh(s), model)
+                  : segmentRetried(s)
               : s,
           ),
         }
@@ -1491,17 +1494,59 @@ export function stepReportedFailure(
   };
 }
 
-export function stepGaveUp(
-  job: VideoJob,
-  step: { segment: string } | { swap: string },
-  message: string,
-): VideoJob {
+const frameGaveUp = (frame: JobFrame, message: string): JobFrame => ({
+  ...frame,
+  requestId: undefined,
+  submittedAt: undefined,
+  resultUrl: undefined,
+  sending: undefined,
+  busyAnswers: undefined,
+  model: undefined,
+  endpoint: undefined,
+  retried: true,
+  error: message,
+});
+
+const shotGaveUp = (shot: JobShot, message: string): JobShot => ({
+  ...shot,
+  requestId: undefined,
+  submittedAt: undefined,
+  sending: undefined,
+  resultUrl: undefined,
+  busyAnswers: undefined,
+  endpoint: undefined,
+  model: undefined,
+  failures: shot.failures + 1,
+  state: "failed",
+  error: message,
+});
+
+export function stepGaveUp(job: VideoJob, step: JobStep, message: string): VideoJob {
+  if ("voice" in step) return withVoice(job, step.voice, (v) => voiceGaveUp(v, message));
   if ("swap" in step) return withSwapOf(job, step.swap, (s) => swapGaveUp(s, message));
+  if ("segment" in step) {
+    return {
+      ...job,
+      segments: job.segments?.map((s) =>
+        s.id === step.segment && !s.swap ? segmentGaveUp(s, message) : s,
+      ),
+    };
+  }
+  if ("sound" in step) {
+    return {
+      ...job,
+      sounds: (job.sounds ?? []).map((s) => (s.id === step.sound ? soundGaveUp(s, message) : s)),
+    };
+  }
+  if ("frame" in step) {
+    return {
+      ...job,
+      frames: job.frames.map((f) => (f.id === step.frame ? frameGaveUp(f, message) : f)),
+    };
+  }
   return {
     ...job,
-    segments: job.segments?.map((s) =>
-      s.id === step.segment && !s.swap ? segmentGaveUp(s, message) : s,
-    ),
+    shots: job.shots.map((s) => (s.index === step.shot ? shotGaveUp(s, message) : s)),
   };
 }
 
