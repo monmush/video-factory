@@ -80,16 +80,18 @@ export function OrderHold({
   sessionId,
   scriptIds,
   onOrder,
+  disabled,
 }: {
   sessionId: string;
   scriptIds: readonly string[];
   onOrder: OrderVideos;
+  disabled?: boolean;
 }) {
   const quote = useOrderQuote(sessionId, scriptIds);
   const count = quote?.scriptIds.length ?? 0;
   return (
     <HoldButton
-      disabled={!quote || count === 0}
+      disabled={disabled || !quote || count === 0}
       onHold={() => quote && onOrder(quote.scriptIds, quote.maxUsd)}
     >
       {count > 0 ? `Giữ để tạo ${count} video` : "Giữ để tạo video"}

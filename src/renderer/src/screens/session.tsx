@@ -1,4 +1,5 @@
 import { boardOrder } from "@shared/board";
+import { orderOpen } from "@shared/make-order";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { sessionSteps } from "@shared/session-steps";
 import { stageable } from "@shared/staging-status";
@@ -197,6 +198,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const selected = unsent.filter((s) => view.selection.includes(s.id));
   const toOrder = (selected.length ? selected : unsent).map((s) => s.id);
   const busy = writing || chatting;
+  const ordering = orderOpen(session.order);
   const stageAll = () =>
     run(async () => {
       if (placeReady) await api.invoke("video:stage", { sessionId, scriptIds: toStage });
@@ -249,12 +251,17 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
         ) : busy ? (
           <Button disabled>Tạo {toOrder.length} video</Button>
         ) : make.needsCheck(toOrder) ? (
-          <Button onClick={() => make.open(toOrder)}>
+          <Button disabled={ordering} onClick={() => make.open(toOrder)}>
             Tạo {toOrder.length} video
             <ArrowRight />
           </Button>
         ) : (
-          <OrderHold sessionId={sessionId} scriptIds={toOrder} onOrder={order} />
+          <OrderHold
+            sessionId={sessionId}
+            scriptIds={toOrder}
+            onOrder={order}
+            disabled={ordering}
+          />
         ))}
       <AssetPicker
         kind="environment"

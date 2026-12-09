@@ -7,7 +7,7 @@ import { formatCost } from "@shared/credits";
 import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
 import { mediaUrl, type Script } from "@shared/ipc";
 import { cleanWords, draftOf, scenesText } from "@shared/line-words";
-import { orderOpen, usedUsd, type VideoOrder } from "@shared/make-order";
+import { orderOpen, unsettledIds, usedUsd, type VideoOrder } from "@shared/make-order";
 import { shotModelId } from "@shared/model-requests";
 import {
   MODEL_KIND_ORDER,
@@ -727,6 +727,8 @@ function VideoCard({
     run(() => api.invoke("video:stage", { sessionId, scriptIds: [script.id] }));
   const playhead = useRef(0);
   const oldWay = Boolean(job?.dubbed);
+  const order = useWorkspace().sessions.find((s) => s.id === sessionId)?.order;
+  const waitingInOrder = orderOpen(order) && unsettledIds(order).includes(script.id);
 
   const status = statusLine(job, scriptSeconds(script, seriesTargetSec), staging, averages, now);
   const length = job?.status === "done" && job.final ? finishedLength(job) : null;
@@ -742,17 +744,16 @@ function VideoCard({
       </span>
     );
   } else if (!job || job.status === "idle") {
-    action =
-      job && readyToMake(job, script, placeId) ? (
-        <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
-          {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
-          <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
-        </HoldButton>
-      ) : staging.canStage ? (
-        <Button variant="outline" onClick={stageThis}>
-          {STAGE_LABEL[staging.status]}
-        </Button>
-      ) : null;
+    action = waitingInOrder ? null : job && readyToMake(job, script, placeId) ? (
+      <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
+        {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
+        <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
+      </HoldButton>
+    ) : staging.canStage ? (
+      <Button variant="outline" onClick={stageThis}>
+        {STAGE_LABEL[staging.status]}
+      </Button>
+    ) : null;
   } else if (active) {
     const left = stillToPayUsd(job);
     cost =
