@@ -1,3 +1,5 @@
+import { boardOrder } from "@shared/board";
+import { type BoardLayout, layoutFor } from "@shared/board-layout";
 import type { Board } from "@shared/ipc";
 import { type Stack, stacksOf, underIds, type VersionPicks } from "@shared/versions";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -64,26 +66,14 @@ export function useBoard(sessionId: string): Board | null {
   return board;
 }
 
-export type BoardLayout = "gallery" | "list";
+export type { BoardLayout };
 
 export interface BoardView {
   refs: string[];
   layout: BoardLayout | null;
-  activeId: string | null;
   focusId: string | null;
   selection: string[];
 }
-
-const GALLERY_DEFAULT_MAX = 6;
-
-export const layoutFor = (count: number, preferred: BoardLayout | null): BoardLayout =>
-  preferred ?? (count > GALLERY_DEFAULT_MAX ? "list" : "gallery");
-
-export const boardLayout = (
-  view: BoardView,
-  count: number,
-  preferred: BoardLayout | null,
-): BoardLayout => view.layout ?? layoutFor(count, preferred);
 
 const LAYOUT_STORAGE_KEY = "hyan:board-layout";
 
@@ -100,7 +90,14 @@ function storedLayout(): BoardLayout | null {
 
 let preferredLayout = storedLayout();
 
-export const usePreferredLayout = () => useSyncExternalStore(subscribe, () => preferredLayout);
+const usePreferredLayout = () => useSyncExternalStore(subscribe, () => preferredLayout);
+
+export function useSessionLayout(sessionId: string): BoardLayout {
+  const board = useBoard(sessionId);
+  const [view] = useBoardView(sessionId);
+  const preferred = usePreferredLayout();
+  return layoutFor(board ? boardOrder(board.scripts).length : 0, preferred, view.layout);
+}
 
 export function preferLayout(sessionId: string, layout: BoardLayout) {
   preferredLayout = layout;
@@ -195,7 +192,6 @@ export function useStacks(sessionId: string): BoardStacks {
 const DEFAULT_VIEW: BoardView = {
   refs: [],
   layout: null,
-  activeId: null,
   focusId: null,
   selection: [],
 };
@@ -325,7 +321,7 @@ export async function editAsNewVersion(sessionId: string, scriptId: string): Pro
   const current = views.get(sessionId) ?? DEFAULT_VIEW;
   views.set(sessionId, {
     ...current,
-    activeId: id,
+    focusId: id,
     refs: [...current.refs.filter((x) => x !== scriptId), id],
   });
   emit();

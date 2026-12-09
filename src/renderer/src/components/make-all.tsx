@@ -1,4 +1,4 @@
-import { boardOrder, inPlay } from "@shared/board";
+import { beingShortened } from "@shared/board";
 import { startUnderBudget } from "@shared/cost/budget-start";
 import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estimate";
 import { estimateText } from "@shared/cost/table";
@@ -6,7 +6,7 @@ import type { Script } from "@shared/ipc";
 import { orderOpen, unsettledIds } from "@shared/make-order";
 import { committedIds } from "@shared/ready-check";
 import { makeableNow } from "@shared/staging-status";
-import { leftOutVersion } from "@shared/versions";
+import { leftOutVersion, shownOrder } from "@shared/versions";
 import { followSeriesModels, type VideoJob } from "@shared/video-job";
 import { api } from "@/lib/api";
 import { useBoard, useStacks } from "@/lib/board";
@@ -40,11 +40,11 @@ export function useBatch(sessionId: string) {
   const state = useVideoJobs(sessionId);
   const make = useMakeVideos({ sessionId });
   const placeId = useSeriesPlaceId(sessionId);
-  const { hidden } = useStacks(sessionId);
+  const { hidden, stacks, stacked } = useStacks(sessionId);
   if (!board || !session || !state) return null;
-  const order = boardOrder(board.scripts);
+  const order = shownOrder(board.scripts, stacks, stacked);
   const committed = committedIds(session, board.scripts);
-  const finished = inPlay(board.scripts);
+  const finished = order.filter((s) => s.status === "ready" || beingShortened(s));
   const sent = finished.filter((s) => committed.includes(s.id));
   const jobOf = (scriptId: string) => {
     const job = state.jobs.get(scriptId);

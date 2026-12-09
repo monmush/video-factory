@@ -8,7 +8,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Ellipsis, LoaderCircle, MessageSquarePlus, Pencil, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "@/lib/api";
-import { addRefs, requestCardFocus, requestChatFocus } from "@/lib/board";
+import { addRefs, requestChatFocus } from "@/lib/board";
 import type { ScriptStaging } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -92,13 +92,15 @@ export function useCard(
       </span>
     );
   }
+  const statusParts = statusLine(script, seconds, job, staging);
+  const statusFailed =
+    staging.status === "failed" || Boolean(script.notShortened && !script.changing);
   const status = (
     <Facts
-      parts={statusLine(script, seconds, job, staging)}
+      parts={statusParts}
       className={cn(
         "text-xs text-muted-foreground tabular-nums",
-        (staging.status === "failed" || (script.notShortened && !script.changing)) &&
-          "text-destructive-foreground",
+        statusFailed && "text-destructive-foreground",
       )}
     />
   );
@@ -135,6 +137,8 @@ export function useCard(
     error,
     action,
     status,
+    statusParts,
+    statusFailed,
     price,
     overBudget,
     attention: needsLook ? attention : null,
@@ -176,10 +180,13 @@ export function CardMenu({
           Nhắc trong chat
         </MenuItem>
         <MenuItem
-          onClick={() => {
-            requestCardFocus(sessionId, script.id);
-            void navigate({ to: "/sessions/$sessionId/scripts", params: { sessionId } });
-          }}
+          onClick={() =>
+            void navigate({
+              to: "/sessions/$sessionId/scripts",
+              params: { sessionId },
+              search: { script: script.id },
+            })
+          }
         >
           <Pencil />
           Sửa kịch bản
@@ -189,11 +196,24 @@ export function CardMenu({
   );
 }
 
-export function Title({ script, number }: { script: Script; number: number }) {
+export function Title({
+  script,
+  number,
+  quiet,
+}: {
+  script: Script;
+  number: number;
+  quiet?: boolean;
+}) {
   return (
     <>
       <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
-      <span className="line-clamp-2 min-w-0 font-semibold leading-snug text-balance">
+      <span
+        className={cn(
+          "line-clamp-2 min-w-0 font-semibold leading-snug text-balance",
+          quiet && "text-muted-foreground",
+        )}
+      >
         {script.title}
         {script.version && (
           <span className="ml-1.5 text-xs font-normal text-muted-foreground">

@@ -3,7 +3,14 @@ import { orderOpen } from "@shared/make-order";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { sessionSteps } from "@shared/session-steps";
 import { stageable } from "@shared/staging-status";
-import { Link, Outlet, useMatches, useNavigate, useParams } from "@tanstack/react-router";
+import {
+  Link,
+  Outlet,
+  useMatches,
+  useNavigate,
+  useParams,
+  useSearch,
+} from "@tanstack/react-router";
 import { ArrowRight, Check, ChevronRight, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AssetPicker } from "@/components/asset-picker";
@@ -22,14 +29,7 @@ import { StagingList, StagingToolbar } from "@/components/staging";
 import { Button } from "@/components/ui/button";
 import { VideosList, VideosToolbar } from "@/components/videos";
 import { api } from "@/lib/api";
-import {
-  boardLayout,
-  requestChatFocus,
-  useBoard,
-  useBoardView,
-  usePreferredLayout,
-  useStacks,
-} from "@/lib/board";
+import { requestChatFocus, useBoard, useBoardView, useSessionLayout, useStacks } from "@/lib/board";
 import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -182,7 +182,8 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const session = useWorkspace().sessions.find((s) => s.id === sessionId);
   const navigate = useNavigate();
   const [view] = useBoardView(sessionId);
-  const preferredLayout = usePreferredLayout();
+  const layout = useSessionLayout(sessionId);
+  const opened = Boolean(useSearch({ from: "/sessions/$sessionId/scripts" }).script);
   const placeId = useSeriesPlaceId(sessionId);
   const placeReady = placeId !== null;
   const placeIds = useSeriesPlaceIds(sessionId);
@@ -194,7 +195,6 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const scripts = boardOrder(board.scripts);
   const writing = scripts.some((s) => s.status === "writing");
   const chatting = board.messages.some((m) => m.pending);
-  const layout = boardLayout(view, scripts.length, preferredLayout);
   const staging = finishedScripts(board.scripts).map((s) => ({
     id: s.id,
     ...stagingOf(jobs?.jobs.get(s.id), s, placeId),
@@ -226,8 +226,8 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {scripts.length > 0 && <LayoutToggle sessionId={sessionId} layout={layout} />}
-      {canStack && <StackToggle on={stacked} />}
+      {scripts.length > 0 && !opened && <LayoutToggle sessionId={sessionId} layout={layout} />}
+      {canStack && !opened && <StackToggle on={stacked} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
       <ScriptsBudget
         sessionId={sessionId}

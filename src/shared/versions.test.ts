@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { numberScripts } from "./board";
 import type { Script } from "./ipc";
-import { appendVersion, copyScript, stacksOf, underIds, versionRoot } from "./versions";
+import { appendVersion, copyScript, shownOrder, stacksOf, underIds, versionRoot } from "./versions";
 
 const script = (id: string, fields: Partial<Script> = {}): Script => ({
   id,
@@ -169,5 +169,26 @@ describe("a new version made by the assistant", () => {
     expect(scripts.map((s) => s.id)).toEqual(["a", "b", "c", "b2"]);
     expect(copy).toMatchObject({ versionOf: "b", version: 2 });
     expect(stacksOf(scripts, {}).map((stack) => stack.root)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("the order every step lists videos in", () => {
+  const variant = (id: string, sourceId: string, createdAt: string) =>
+    script(id, { brief: { kind: "variant", sourceId, targetSec: 45 }, createdAt });
+
+  it("keeps a later variant at its family's place when versions are stacked, as the script board shows it", () => {
+    const scripts = [
+      script("a", { createdAt: "1" }),
+      script("b", { createdAt: "2" }),
+      variant("a9", "a", "3"),
+    ];
+    const stacks = stacksOf(scripts, {});
+    expect(shownOrder(scripts, stacks, true).map((s) => s.id)).toEqual(["a9", "a", "b"]);
+    expect(shownOrder(scripts, stacks, false).map((s) => s.id)).toEqual(["a", "b", "a9"]);
+  });
+
+  it("puts pinned scripts first on every step", () => {
+    const scripts = [script("a"), script("b", { pinned: true })];
+    expect(shownOrder(scripts, stacksOf(scripts, {}), true).map((s) => s.id)).toEqual(["b", "a"]);
   });
 });

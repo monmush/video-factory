@@ -79,7 +79,7 @@ describe("a still drawn again after a failed check", () => {
     const second = paint(again, "r2", 0.065);
     expect(spentUsd(second)).toBeCloseTo(0.0855 + 0.065);
     const panel = costPanel(second);
-    expect(panel?.groups.find((g) => g.label === "Khung hình")?.paid).toEqual({
+    expect(panel?.groups.find((g) => g.label === "Ảnh")?.paid).toEqual({
       usd: 0.065,
       billed: true,
     });

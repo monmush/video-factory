@@ -117,3 +117,8 @@ export const leftOutVersion = (
   status: StagingStatus,
   committed: readonly string[],
 ) => hidden.has(scriptId) && status === "none" && !committed.includes(scriptId);
+
+export const shownOrder = (scripts: Script[], stacks: readonly Stack[], stacked: boolean) =>
+  stacked
+    ? stacks.flatMap((stack) => [stack.top, ...stack.members.filter((s) => s !== stack.top)])
+    : boardOrder(scripts);

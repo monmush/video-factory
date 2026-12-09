@@ -37,7 +37,7 @@ import {
   useState,
 } from "react";
 import { api } from "@/lib/api";
-import { addRefs, requestCardFocus, requestChatFocus } from "@/lib/board";
+import { addRefs, requestChatFocus } from "@/lib/board";
 import { lineSavedNotice, removeScriptLine, showBoardNotice } from "@/lib/board-notice";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -61,6 +61,7 @@ import { StagingPrice } from "./staging-price";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
+import { BackToList } from "./video-table";
 
 const WIDE_PX = 650;
 const FILTER_FROM_SCENES = 12;
@@ -210,9 +211,7 @@ export function StagingFocus({
       {...planningWork(script, staging, job)}
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5">
-        <Button variant="ghost-muted" size="icon-sm" aria-label="Về danh sách" onClick={onBack}>
-          <ArrowLeft />
-        </Button>
+        <BackToList onBack={onBack} />
         <h2 className="flex min-w-48 flex-1 items-baseline gap-1.5">
           <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
           <span className="line-clamp-2 leading-snug font-semibold">{script.title}</span>
@@ -909,10 +908,13 @@ function SceneInspector({
             <Button
               variant="ghost-muted"
               size="sm"
-              onClick={() => {
-                requestCardFocus(sessionId, script.id);
-                void navigate({ to: "/sessions/$sessionId/scripts", params: { sessionId } });
-              }}
+              onClick={() =>
+                void navigate({
+                  to: "/sessions/$sessionId/scripts",
+                  params: { sessionId },
+                  search: { script: script.id },
+                })
+              }
             >
               <Pencil />
               Sửa kịch bản
