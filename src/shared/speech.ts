@@ -53,6 +53,7 @@ export interface JobSegment extends SpeechSegment {
   clip?: string;
   clipSec?: number;
   speech?: SpeechBounds;
+  rate?: number;
   swap?: VoiceSwap;
   mishaps?: Mishap[];
   error?: string;
@@ -229,6 +230,7 @@ export const segmentRemade = (seg: JobSegment, pick?: string): JobSegment => ({
   clip: undefined,
   clipSec: undefined,
   speech: undefined,
+  rate: undefined,
   swap: undefined,
   costUsd: undefined,
   costBilled: undefined,
@@ -261,7 +263,7 @@ export function segmentKept(
     state: "done",
     clip: heard.clip,
     clipSec: heard.clipSec,
-    speech: heard.speech,
+    ...spokenAt(seg, heard.speech),
   };
   return heard.cutOff ? withMishaps(made, ["cut-kept"], at, seg.model) : made;
 }
@@ -280,6 +282,27 @@ export function segmentCutOff(
     cutOffs: (seg.cutOffs ?? 0) + 1,
     atLeastSec: longerSpeechSec(model, asked),
   };
+}
+
+export const SPEECH_LONGER_THAN_PLANNED_TOLERANCE = 1.1;
+export const FASTEST_SPEECH_RATE = 1.25;
+
+export function speechRate(
+  seg: Pick<SpeechSegment, "text" | "pace">,
+  speech: SpeechBounds,
+): number {
+  const planned = speakingSec(seg);
+  const real = speech.end - speech.start;
+  if (!(planned > 0) || real <= planned * SPEECH_LONGER_THAN_PLANNED_TOLERANCE) return 1;
+  return round3(Math.min(real / planned, FASTEST_SPEECH_RATE));
+}
+
+export function spokenAt(
+  seg: Pick<SpeechSegment, "text" | "pace">,
+  speech: SpeechBounds,
+): Pick<JobSegment, "speech" | "rate"> {
+  const rate = speechRate(seg, speech);
+  return { speech, rate: rate > 1 ? rate : undefined };
 }
 
 export const segmentOpen = (s: JobSegment) => s.state === "queued" || s.state === "rendering";
@@ -371,6 +394,13 @@ export interface HeardSegment {
   text: string;
   clipSec: number;
   speech: SpeechBounds;
+  rate?: number;
+}
+
+export interface SpeedUp {
+  from: number;
+  to: number;
+  rate: number;
 }
 
 export interface SpokenPiece {
@@ -378,6 +408,30 @@ export interface SpokenPiece {
   from: number;
   to: number;
   at: number;
+  speedUp?: SpeedUp;
+}
+
+const spedSavingSec = (speedUp: SpeedUp | undefined) =>
+  speedUp ? (speedUp.to - speedUp.from) * (1 - 1 / speedUp.rate) : 0;
+
+export const pieceSec = (piece: Pick<SpokenPiece, "from" | "to" | "speedUp">) =>
+  round3(piece.to - piece.from - spedSavingSec(piece.speedUp));
+
+export function timelineAt(piece: Pick<SpokenPiece, "from" | "at" | "speedUp">, source: number) {
+  const sped = piece.speedUp;
+  if (!sped || source <= sped.from) return piece.at + source - piece.from;
+  const spedSec = (Math.min(source, sped.to) - sped.from) / sped.rate;
+  return piece.at + sped.from - piece.from + spedSec + Math.max(0, source - sped.to);
+}
+
+export function sourceAt(piece: Pick<SpokenPiece, "from" | "at" | "speedUp">, timeline: number) {
+  const sped = piece.speedUp;
+  const plain = piece.from + timeline - piece.at;
+  if (!sped || plain <= sped.from) return plain;
+  const spedStart = timelineAt(piece, sped.from);
+  const spedEnd = timelineAt(piece, sped.to);
+  if (timeline >= spedEnd) return sped.to + timeline - spedEnd;
+  return sped.from + (timeline - spedStart) * sped.rate;
 }
 
 export interface DialogueSource {
@@ -389,12 +443,22 @@ export interface DialogueCut {
   file: string;
   from: number;
   to: number;
+  speedUp?: SpeedUp;
 }
 
 export function heardOf(segments: readonly JobSegment[]): HeardSegment[] | null {
   const heard = segments.flatMap((s) =>
     s.clipSec && s.speech
-      ? [{ id: s.id, line: s.line, text: s.text, clipSec: s.clipSec, speech: s.speech }]
+      ? [
+          {
+            id: s.id,
+            line: s.line,
+            text: s.text,
+            clipSec: s.clipSec,
+            speech: s.speech,
+            ...(s.rate ? { rate: s.rate } : {}),
+          },
+        ]
       : [],
   );
   return segments.length && heard.length === segments.length ? heard : null;
@@ -408,11 +472,16 @@ export function dialogueCuts(
   return pieces.map((piece) => {
     const kept = before?.pieces.find((k) => k.segment === piece.segment);
     if (before && kept) {
-      return { file: before.dialogue, from: kept.at, to: round3(kept.at + kept.to - kept.from) };
+      return { file: before.dialogue, from: kept.at, to: round3(kept.at + pieceSec(kept)) };
     }
     const clip = clipOf(piece.segment);
     if (!clip) throw new Error("Thiếu lời nói");
-    return { file: clip, from: piece.from, to: piece.to };
+    return {
+      file: clip,
+      from: piece.from,
+      to: piece.to,
+      ...(piece.speedUp ? { speedUp: piece.speedUp } : {}),
+    };
   });
 }
 
@@ -439,12 +508,21 @@ export function speechTimeline(
   for (const s of ordered) {
     const from = Math.max(0, s.speech.start - SPEECH_LEAD_SEC);
     const to = Math.min(s.clipSec, s.speech.end + SPEECH_LEAD_SEC);
-    pieces.push({ segment: s.id, from: round3(from), to: round3(to), at: round3(cursor) });
-    heard.set(s.id, {
-      start: round3(cursor + s.speech.start - from),
-      end: round3(cursor + s.speech.end - from),
+    const speedUp =
+      s.rate && s.rate > 1 ? { from: s.speech.start, to: s.speech.end, rate: s.rate } : undefined;
+    const exact = { from, at: cursor, speedUp };
+    pieces.push({
+      segment: s.id,
+      from: round3(from),
+      to: round3(to),
+      at: round3(cursor),
+      ...(speedUp ? { speedUp } : {}),
     });
-    cursor += to - from;
+    heard.set(s.id, {
+      start: round3(timelineAt(exact, s.speech.start)),
+      end: round3(timelineAt(exact, s.speech.end)),
+    });
+    cursor += to - from - spedSavingSec(speedUp);
   }
   const characters: string[] = [];
   const starts: number[] = [];
@@ -496,4 +574,4 @@ export function speechTimeline(
 }
 
 export const cutFrom = (piece: SpokenPiece, spokenStart: number) =>
-  round3(piece.from + spokenStart - piece.at);
+  round3(sourceAt(piece, spokenStart));

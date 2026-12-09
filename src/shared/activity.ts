@@ -5,6 +5,7 @@ import type { Mishap, MishapKind } from "./mishaps";
 import type { JobModels, SeriesModels } from "./models";
 import { promisedSec, scriptSeconds } from "./pace";
 import { totalSec } from "./phase-clock";
+import type { JobSegment } from "./speech";
 import { jobTempo } from "./tempo";
 import {
   type JobPhase,
@@ -162,6 +163,7 @@ export type ActivityEvent =
       models: JobModels;
       reuseSavedUsd?: number;
       reusedItems?: number;
+      speechRate?: SpeechRateUsed;
     } & VideoRef)
   | ({ name: "video-picked"; picked: boolean } & VideoRef)
   | ({ name: "video-saved" } & VideoRef)
@@ -291,6 +293,19 @@ function usedRequestIds(job: VideoJob): string[] {
 
 export type VideoDoneEvent = Extract<ActivityEvent, { name: "video-done" }>;
 
+export interface SpeechRateUsed {
+  spedLines: number;
+  fastestRate: number;
+}
+
+export function speechRateUsed(segments: readonly Pick<JobSegment, "line" | "rate">[]) {
+  const sped = segments.filter((s) => (s.rate ?? 1) > 1);
+  return {
+    spedLines: new Set(sped.map((s) => s.line)).size,
+    fastestRate: Math.max(1, ...sped.map((s) => s.rate ?? 1)),
+  };
+}
+
 export function videoDoneEvent(job: VideoJob): VideoDoneEvent {
   const phaseSec = job.phaseSec ?? {};
   const savings = reuseSavings(job);
@@ -313,6 +328,7 @@ export function videoDoneEvent(job: VideoJob): VideoDoneEvent {
     shots: job.shots.length,
     segments: job.segments?.length ?? 0,
     models: modelsOf(job),
+    speechRate: speechRateUsed(job.segments ?? []),
     ...(savings ? { reuseSavedUsd: savings.usd, reusedItems: savings.items } : {}),
   };
 }

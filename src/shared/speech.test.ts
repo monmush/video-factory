@@ -1,18 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { shotTimes, withHolds } from "./shot-plan";
 import {
+  cutFrom,
   cutOffAskedAgainLonger,
+  dialogueCuts,
   endingBeforeTrailingQuiet,
+  FASTEST_SPEECH_RATE,
   type GroupedShot,
   type HeardSegment,
+  heardOf,
   newSegment,
   SPEECH_LEAD_SEC,
   type SpeechBounds,
   type SpeechSegment,
+  type SpokenPiece,
   segmentCutOff,
   segmentKept,
   segmentTriedAfresh,
   silenceThresholdDb,
+  speakingSec,
   speechBounds,
   speechCutOff,
   speechSegments,
@@ -298,5 +304,96 @@ describe("the dialogue timeline from the segments", () => {
     const spoken = shotTimes(planned, t.lineSpans, t.dialogueSec, t.timing);
     const { times } = withHolds(spoken, planned);
     expect(times.at(-1)?.end).toBeCloseTo(t.dialogueSec + 2);
+  });
+});
+
+describe("each spoken line brought back to its planned pace", () => {
+  const text = "Anh đã bảo em bao nhiêu lần rồi, đừng uống trà buổi tối nữa.";
+  const planned = speakingSec({ text, pace: 4 });
+  const startsAt = 0.6;
+
+  const spokenOver = (realSec: number) => {
+    const sent = {
+      ...newSegment({
+        id: "line-1-1",
+        line: 0,
+        shots: [0],
+        speakerShot: 0,
+        characterId: "a",
+        text,
+        frame: "f",
+        hold: 0,
+        pace: 4,
+      }),
+      state: "rendering" as const,
+    };
+    const speech = { start: startsAt, end: startsAt + realSec };
+    return segmentKept(sent, { clip: "c.mp4", clipSec: realSec + 1.5, speech, cutOff: false });
+  };
+  const timelineOf = (...segments: ReturnType<typeof spokenOver>[]) =>
+    speechTimeline(heardOf(segments) ?? [], 1);
+  const spokenSec = (t: ReturnType<typeof timelineOf>) =>
+    (t.lineSpans[0]?.end ?? 0) - (t.lineSpans[0]?.start ?? 0);
+
+  it("a line spoken 20% longer than planned lasts its planned length on the timeline", () => {
+    const t = timelineOf(spokenOver(planned * 1.2));
+    expect(spokenSec(t)).toBeCloseTo(planned, 2);
+  });
+
+  it("a line spoken 60% slower is sped up no faster than the cap", () => {
+    const real = planned * 1.6;
+    const t = timelineOf(spokenOver(real));
+    expect(spokenSec(t)).toBeCloseTo(real / FASTEST_SPEECH_RATE, 2);
+  });
+
+  it("a line within a tenth of its planned length is left as it was spoken", () => {
+    const real = planned * 1.08;
+    const kept = spokenOver(real);
+    expect(kept.rate).toBeUndefined();
+    expect(spokenSec(timelineOf(kept))).toBeCloseTo(real, 3);
+  });
+
+  it("the breath around a line and the hold after it keep their length", () => {
+    const t = timelineOf(spokenOver(planned * 1.2));
+    expect(t.dialogueSec).toBeCloseTo(planned + 2 * SPEECH_LEAD_SEC, 2);
+    const shots = [{ line: 0, text, hold: 1.5 }];
+    const { times } = withHolds(shotTimes(shots, t.lineSpans, t.dialogueSec, t.timing), shots);
+    expect(times[0]?.end).toBeCloseTo(t.dialogueSec + 1.5, 3);
+  });
+
+  it("subtitle timings of a sped line stay inside its span", () => {
+    const t = timelineOf(spokenOver(planned * 1.4));
+    const span = t.lineSpans[0] as { start: number; end: number };
+    const { characterStartTimesSeconds: starts, characterEndTimesSeconds: ends } =
+      t.timing.alignment;
+    expect(Math.min(...starts)).toBeGreaterThanOrEqual(span.start - 1e-9);
+    expect(Math.max(...ends)).toBeLessThanOrEqual(span.end + 1e-9);
+  });
+
+  it("a segment saved without a rate keeps the timeline it was made with", () => {
+    const real = planned * 1.5;
+    const { rate: _, ...saved } = spokenOver(real);
+    const t = timelineOf(saved);
+    expect(t.pieces[0]?.speedUp).toBeUndefined();
+    expect(spokenSec(t)).toBeCloseTo(real, 3);
+  });
+
+  it("the picture of a sped line meets its words where the sound does", () => {
+    const real = planned * 1.2;
+    const t = timelineOf(spokenOver(real));
+    const piece = t.pieces[0] as SpokenPiece;
+    const span = t.lineSpans[0] as { start: number; end: number };
+    expect(cutFrom(piece, span.start)).toBeCloseTo(startsAt, 2);
+    expect(cutFrom(piece, span.end)).toBeCloseTo(startsAt + real, 2);
+    expect(cutFrom(piece, t.dialogueSec)).toBeCloseTo(startsAt + real + SPEECH_LEAD_SEC, 2);
+  });
+
+  it("a sped piece kept from the earlier dialogue is cut at its sped length", () => {
+    const t = timelineOf(spokenOver(planned * 1.2));
+    const [cut] = dialogueCuts(t.pieces, () => "unused.mp4", {
+      dialogue: "dialogue.mp3",
+      pieces: t.pieces,
+    });
+    expect((cut?.to ?? 0) - (cut?.from ?? 0)).toBeCloseTo(t.dialogueSec, 2);
   });
 });

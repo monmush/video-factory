@@ -7,6 +7,7 @@ import {
   type SegmentState,
   type SpeechBounds,
   speechCutOff,
+  spokenAt,
   triedOnceMore,
 } from "./speech";
 import { SWAP_CLIP_MIN_SEC, swapsVoice, videoModel } from "./video-models";
@@ -67,6 +68,7 @@ const withoutClip = (seg: JobSegment): JobSegment => ({
   clip: undefined,
   clipSec: undefined,
   speech: undefined,
+  rate: undefined,
 });
 
 export function swapStarted(kept: JobSegment): JobSegment {
@@ -197,7 +199,7 @@ export function swapJudged(
     state: "done",
     clip: heard.clip,
     clipSec: heard.clipSec,
-    speech: heard.speech,
+    ...spokenAt(seg, heard.speech),
     swap: { ...seg.swap, state: "done" },
   };
   return past ? withMishaps(kept, ["lips-kept"], at, SWAP_MODEL.id) : kept;
