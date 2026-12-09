@@ -1,5 +1,6 @@
 import { boardOrder } from "@shared/board";
 import { formatCost } from "@shared/credits";
+import { foldedRuns } from "@shared/folded-runs";
 import {
   type ChatAttachment,
   type ChatEffort,
@@ -21,13 +22,21 @@ import { useMatches } from "@tanstack/react-router";
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   CircleAlert,
   FileText,
   LoaderCircle,
   Paperclip,
   X,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api } from "@/lib/api";
 import {
   addRefs,
@@ -268,8 +277,19 @@ export function SessionChat({ sessionId }: { sessionId: string }) {
         ref={scroller}
         className="scroll-fade-top flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 pb-3"
       >
-        {messages.map((m, i) =>
-          m.role === "user" ? (
+        {foldedRuns(messages, (m) => onlyActivity(m, ctx.undoId)).map((entry) => {
+          if (entry.kind === "folded") {
+            return (
+              <FoldedActivity key={`fold-${entry.items[0]?.id}`} count={entry.items.length}>
+                {entry.items.map((m) => (
+                  <AssistantMessage key={m.id} message={m} liveText="" ctx={ctx} />
+                ))}
+              </FoldedActivity>
+            );
+          }
+          const m = entry.item;
+          const i = messages.indexOf(m);
+          return m.role === "user" ? (
             <UserMessage key={m.id} message={m} ctx={ctx} />
           ) : (
             <AssistantMessage
@@ -279,8 +299,8 @@ export function SessionChat({ sessionId }: { sessionId: string }) {
               request={messages[i - 1]?.role === "user" ? messages[i - 1] : undefined}
               ctx={ctx}
             />
-          ),
-        )}
+          );
+        })}
       </div>
       <div className="relative px-3 pb-3">
         {scriptPicker.open && (
@@ -655,6 +675,37 @@ function UserMessage({ message, ctx }: { message: ChatMessage; ctx: MessageConte
   );
 }
 
+const finishedTool = (part: ChatPart) => part.type === "tool" && part.status === "done";
+
+const onlyActivity = (message: ChatMessage, undoId: string | null) =>
+  message.role === "assistant" &&
+  !message.pending &&
+  !message.error &&
+  message.id !== undoId &&
+  Boolean(message.parts?.length) &&
+  (message.parts ?? []).every(finishedTool);
+
+function FoldedActivity({ count, children }: { count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex cursor-pointer items-center gap-1.5 self-start rounded-sm text-chat-meta text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRight
+          aria-hidden
+          className={cn("size-3.5 transition-transform", open && "rotate-90")}
+        />
+        {count} bước
+      </button>
+      {open && children}
+    </div>
+  );
+}
+
 function AssistantMessage({
   message,
   liveText,
@@ -676,9 +727,18 @@ function AssistantMessage({
 
   return (
     <div className="flex flex-col gap-1.5 leading-relaxed">
-      {withOccurrenceKeys(parts, (part) => (part.type === "text" ? "text" : part.id)).map(
-        ({ item: part, key }) => (
-          <Part key={key} part={part} message={message} ctx={ctx} />
+      {foldedRuns(
+        withOccurrenceKeys(parts, (part) => (part.type === "text" ? "text" : part.id)),
+        ({ item }) => finishedTool(item),
+      ).map((entry) =>
+        entry.kind === "folded" ? (
+          <FoldedActivity key={`fold-${entry.items[0]?.key}`} count={entry.items.length}>
+            {entry.items.map(({ item: part, key }) => (
+              <Part key={key} part={part} message={message} ctx={ctx} />
+            ))}
+          </FoldedActivity>
+        ) : (
+          <Part key={entry.item.key} part={entry.item.item} message={message} ctx={ctx} />
         ),
       )}
       {liveText && (

@@ -84,7 +84,7 @@ function MenuRadioItem({ className, children, ...props }: MenuPrimitive.RadioIte
   return (
     <MenuPrimitive.RadioItem
       className={cn(
-        "grid min-h-8 cursor-pointer grid-cols-[1rem_1fr] items-center gap-2 rounded-md py-1 pr-2.5 pl-2 text-sm outline-none data-highlighted:bg-accent",
+        "grid min-h-8 cursor-pointer grid-cols-[1rem_1fr] items-center gap-2 rounded-md py-1 pr-2.5 pl-2 text-sm outline-none data-highlighted:bg-accent data-disabled:cursor-default data-disabled:text-muted-foreground",
         className,
       )}
       {...props}

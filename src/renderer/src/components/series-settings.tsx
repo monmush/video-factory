@@ -155,7 +155,7 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
     saver.save({ guide: series.guide ? edit : firstGuideEdit(series, edit) });
 
   const [budgetOpen, setBudgetOpen] = useState(false);
-  const openBudget = () => requestAnimationFrame(() => setBudgetOpen(true));
+  const openBudget = () => setBudgetOpen(true);
   const prices = useSeriesBudgetPrices(series);
   const lengthAffordable = (sec: number) =>
     !series.budget ||

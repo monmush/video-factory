@@ -116,7 +116,7 @@ import {
   useWorkspace,
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
-import { OverBudgetChoices, VideosBudget } from "./budget-bar";
+import { AtCeilingActions, OverBudgetChoices, scriptsOf, VideosBudget } from "./budget-bar";
 import { BudgetPopover } from "./budget-chip";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
@@ -258,7 +258,7 @@ function SeriesModelsChip({ sessionId }: { sessionId: string }) {
               followed: modelsFollowingBudget(current.models, model),
               budget: {
                 model,
-                onOpen: () => requestAnimationFrame(() => setBudgetOpen(true)),
+                onOpen: () => setBudgetOpen(true),
               },
             }
           : {})}
@@ -402,7 +402,7 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
   }).length;
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2.5">
+    <div className="flex items-center justify-end gap-2.5">
       {(making > 1 || orderOpen(batch.session.order)) && (
         <HoldButton
           tone="stop"
@@ -430,6 +430,7 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
         sessionId={sessionId}
         scriptIds={batch.sent.map((s) => s.id)}
         jobOf={batch.jobOf}
+        scripts={scriptsOf(batch.order)}
       />
       <MakeAll sessionId={sessionId} batch={batch} />
     </div>
@@ -503,33 +504,6 @@ function stagingLine({ status, reasons }: ScriptStaging): string | null {
   if (status === "failed") return "Lỗi dàn dựng";
   if (status === "outdated" && reasons[0]) return OUTDATED_TEXT[reasons[0]];
   return null;
-}
-
-function AtCeilingActions({
-  ids,
-  neededUsd,
-  run,
-}: {
-  ids: { sessionId: string; scriptId: string };
-  neededUsd: number;
-  run: (work: () => Promise<unknown>) => void;
-}) {
-  return (
-    <span className="flex items-center gap-2">
-      <Button variant="outline" onClick={() => run(() => api.invoke("video:stop-at-ceiling", ids))}>
-        Dừng
-      </Button>
-      <HoldButton
-        tone="outline"
-        onHold={() =>
-          run(() => api.invoke("video:continue-at-ceiling", { ...ids, shownUsd: neededUsd }))
-        }
-      >
-        Tiếp tục
-        <ButtonPrice>{formatCost(neededUsd)}</ButtonPrice>
-      </HoldButton>
-    </span>
-  );
 }
 
 function statusLine(

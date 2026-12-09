@@ -7,7 +7,7 @@ import { Link, Outlet, useMatches, useNavigate, useParams } from "@tanstack/reac
 import { ArrowRight, Check, ChevronRight, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AssetPicker } from "@/components/asset-picker";
-import { ScriptsBudget } from "@/components/budget-bar";
+import { ScriptsBudget, scriptsOf } from "@/components/budget-bar";
 import { DownloadStep, useHasDownloads } from "@/components/download-step";
 import { LayoutToggle, StackToggle } from "@/components/layout-toggle";
 import {
@@ -225,11 +225,16 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
     });
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="flex items-center justify-end gap-2">
       {scripts.length > 0 && <LayoutToggle sessionId={sessionId} layout={layout} />}
       {canStack && <StackToggle on={stacked} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
-      <ScriptsBudget sessionId={sessionId} scriptIds={unsent.map((s) => s.id)} disabled={busy} />
+      <ScriptsBudget
+        sessionId={sessionId}
+        scriptIds={unsent.map((s) => s.id)}
+        scripts={scriptsOf(board.scripts)}
+        disabled={busy}
+      />
       {toStage.length > 0 || writing ? (
         <Button
           variant={toOrder.length > 0 ? "outline" : "default"}
@@ -241,6 +246,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
       ) : staged ? (
         <Button
           variant="outline"
+          className="@max-md:hidden"
           render={<Link to="/sessions/$sessionId/staging" params={{ sessionId }} />}
         >
           Xem dàn dựng

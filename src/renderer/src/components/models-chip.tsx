@@ -11,7 +11,7 @@ import {
   withModel,
 } from "@shared/models";
 import { AudioLines, Clapperboard, Image, type LucideIcon, MessagesSquare } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { cn } from "@/lib/utils";
 import {
   Menu,
@@ -185,11 +185,29 @@ export function ModelsMenu({
   trigger,
   ...rows
 }: Parameters<typeof ModelRows>[0] & { trigger: ReactNode }) {
+  const budgetAfterClose = useRef(false);
+  const { budget } = rows;
   return (
-    <Menu>
+    <Menu
+      onOpenChangeComplete={(open) => {
+        if (open || !budgetAfterClose.current) return;
+        budgetAfterClose.current = false;
+        budget?.onOpen();
+      }}
+    >
       {trigger}
       <MenuPopup align="start" className="min-w-72">
-        <ModelRows {...rows} />
+        <ModelRows
+          {...rows}
+          budget={
+            budget && {
+              ...budget,
+              onOpen: () => {
+                budgetAfterClose.current = true;
+              },
+            }
+          }
+        />
       </MenuPopup>
     </Menu>
   );

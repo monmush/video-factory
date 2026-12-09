@@ -311,8 +311,9 @@ function BudgetPanel({
             {lengthChoices(targetSec).map((sec) => (
               <Button
                 key={sec}
-                variant={sec === seconds ? "secondary" : "outline"}
+                variant="outline"
                 size="xs"
+                className={cn(sec === seconds && "border-ring bg-accent font-medium")}
                 disabled={!lengthFitsBudget(amount, sec, table)}
                 aria-pressed={sec === seconds}
                 onClick={() => setPickedSec(sec)}

@@ -225,7 +225,7 @@ export function HomePage() {
                   />
                 ),
                 model: budget?.model ?? null,
-                onOpen: () => requestAnimationFrame(() => setBudgetOpen(true)),
+                onOpen: () => setBudgetOpen(true),
               }}
             />
           </div>

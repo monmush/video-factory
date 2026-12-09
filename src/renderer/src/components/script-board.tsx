@@ -1,4 +1,5 @@
 import { boardOrder, formatSeconds, formatSecondsShort } from "@shared/board";
+import { formatCost } from "@shared/credits";
 import { editsInPlace } from "@shared/edit-in-place";
 import type { Script } from "@shared/ipc";
 import { cleanWords, draftOf, videoLineOf } from "@shared/line-words";
@@ -43,6 +44,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { lineOf, overBudgetOnCard, useBatchBudget } from "@/components/budget-bar";
 import { api } from "@/lib/api";
 import {
   addRefs,
@@ -152,6 +154,7 @@ const NOT_EMPTY_BOARD_SPACE = "[data-card], [data-reader], button, a, input, tex
 
 export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
+  const budget = useBatchBudget(sessionId);
   const [view, setView] = useBoardView(sessionId);
   const preferredLayout = usePreferredLayout();
   const { sessions, series } = useWorkspace();
@@ -412,6 +415,10 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const seriesProductIds = sessionSeries?.productIds ?? [];
   const shared: SharedProps = {
     sessionId,
+    overBudgetUsd: (id) => {
+      const line = lineOf(budget, id);
+      return !sent.has(id) && overBudgetOnCard(line) ? line.usd : null;
+    },
     seriesProductIds,
     seriesTargetSec: seriesTargetSec(sessionSeries ?? {}),
     sourceOf: (id) => board.scripts.find((x) => x.id === id),
@@ -490,6 +497,7 @@ interface Box {
 
 interface SharedProps {
   sessionId: string;
+  overBudgetUsd: (id: string) => number | null;
   seriesProductIds: readonly string[];
   seriesTargetSec: number;
   sourceOf: (id: string) => Script | undefined;
@@ -931,6 +939,7 @@ function ScriptCard({
                 onStep={(step, control) => shared.stepVersion(script.id, step, control)}
               />
             )}
+            <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
             <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
           </CardMeta>
           {script.title ? (
@@ -1344,6 +1353,11 @@ function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null
       {label}
     </Link>
   );
+}
+
+function OverBudgetPrice({ usd }: { usd: number | null }) {
+  if (usd === null) return null;
+  return <span className="whitespace-nowrap text-destructive-foreground">{formatCost(usd)}</span>;
 }
 
 function CardMeta({
