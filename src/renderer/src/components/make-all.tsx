@@ -1,10 +1,10 @@
-import { boardOrder } from "@shared/board";
+import { boardOrder, inPlay } from "@shared/board";
 import { startUnderBudget } from "@shared/cost/budget-start";
 import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estimate";
 import { estimateText } from "@shared/cost/table";
 import type { Script } from "@shared/ipc";
 import { orderOpen, unsettledIds } from "@shared/make-order";
-import { committedIds, finishedScripts } from "@shared/ready-check";
+import { committedIds } from "@shared/ready-check";
 import { makeableNow } from "@shared/staging-status";
 import { leftOutVersion } from "@shared/versions";
 import { followSeriesModels, type VideoJob } from "@shared/video-job";
@@ -44,7 +44,7 @@ export function useBatch(sessionId: string) {
   if (!board || !session || !state) return null;
   const order = boardOrder(board.scripts);
   const committed = committedIds(session, board.scripts);
-  const finished = finishedScripts(board.scripts);
+  const finished = inPlay(board.scripts);
   const sent = finished.filter((s) => committed.includes(s.id));
   const jobOf = (scriptId: string) => {
     const job = state.jobs.get(scriptId);

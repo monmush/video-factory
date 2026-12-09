@@ -1,4 +1,4 @@
-import { formatSeconds } from "@shared/board";
+import { beingShortened, formatSeconds } from "@shared/board";
 import type { BatchBudget } from "@shared/cost/budget-batch";
 import type { Script } from "@shared/ipc";
 import { scriptSeconds } from "@shared/pace";
@@ -44,7 +44,9 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { VideoLength } from "./video-length";
 
 function onStagingStep(batch: Batch) {
-  const stageableScripts = batch.finished.filter((s) => stageable(s) && !batch.leftOut(s));
+  const stageableScripts = batch.finished.filter(
+    (s) => (stageable(s) || beingShortened(s)) && !batch.leftOut(s),
+  );
   const started = stageableScripts.filter((s) => batch.stagingOfScript(s).status === "started");
   const unstarted = stageableScripts.filter((s) => !started.includes(s));
   const toStage = unstarted.filter((s) => batch.stagingOfScript(s).canStage);
@@ -250,8 +252,15 @@ function StartedRow({
   );
 }
 
-function statusLine(seconds: number, job: VideoJob | undefined, staging: ScriptStaging): string {
+function statusLine(
+  script: Script,
+  seconds: number,
+  job: VideoJob | undefined,
+  staging: ScriptStaging,
+): string {
   const length = formatSeconds(seconds);
+  if (script.changing === "length") return "Đang rút gọn";
+  if (script.notShortened) return "Chưa rút gọn được";
   switch (staging.status) {
     case "ready":
       return `${job?.shots.length ?? 0} cảnh · ${length}`;
@@ -304,8 +313,10 @@ function StagingCard({
   const ready = staging.status === "ready" && job;
 
   let action: ReactNode = null;
-  const stageLabel = placeReady && STAGE_ACTION[staging.status];
-  if (stageLabel) {
+  const stageLabel = placeReady && !script.changing && STAGE_ACTION[staging.status];
+  if (script.changing === "length") {
+    action = <LoaderCircle className="size-3.5 animate-spin text-muted-foreground" />;
+  } else if (stageLabel) {
     action = (
       <Button variant="outline" onClick={() => stage()}>
         {stageLabel}
@@ -394,10 +405,11 @@ function StagingCard({
         <span
           className={cn(
             "text-muted-foreground tabular-nums",
-            staging.status === "failed" && "text-destructive-foreground",
+            (staging.status === "failed" || (script.notShortened && !script.changing)) &&
+              "text-destructive-foreground",
           )}
         >
-          {statusLine(scriptSeconds(script, seriesTargetSec), job, staging)}
+          {statusLine(script, scriptSeconds(script, seriesTargetSec), job, staging)}
         </span>
         {error && <span className="text-destructive-foreground">{error}</span>}
         {ready && (

@@ -12,9 +12,10 @@ import { formatCost } from "@shared/credits";
 import type { Script, ShortenReport } from "@shared/ipc";
 import type { VideoJob } from "@shared/video-job";
 import { LoaderCircle } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
+import { showBoardNotice } from "@/lib/board-notice";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
@@ -48,6 +49,8 @@ export const lineOf = (budget: BatchBudget | null, scriptId: string): BatchLine 
 export const overBudgetOnCard = (line: BatchLine | null): line is BatchLine =>
   Boolean(line?.over && !line.kept);
 
+const CloseMeter = createContext<() => void>(() => {});
+
 function BudgetMeter({
   usd,
   capUsd,
@@ -61,8 +64,9 @@ function BudgetMeter({
 }) {
   const over = usd > capUsd + 0.005;
   const filled = Math.min(100, capUsd > 0 ? (usd / capUsd) * 100 : 0);
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <button
@@ -100,7 +104,7 @@ function BudgetMeter({
         initialFocus={(openedBy) => openedBy === "keyboard"}
       >
         <div className="-mx-1 flex max-h-[min(36rem,70vh)] flex-col gap-3 overflow-y-auto px-1 text-sm">
-          {children}
+          <CloseMeter.Provider value={() => setOpen(false)}>{children}</CloseMeter.Provider>
         </div>
       </PopoverPopup>
     </Popover>
@@ -135,41 +139,52 @@ function OverRow({
   );
 }
 
-const shortenReportText = (report: ShortenReport) =>
-  report.notShortened.length ? `${report.notShortened.length} kịch bản chưa rút gọn được` : null;
+const shortenedText = (report: ShortenReport) =>
+  report.shortened.length > 1
+    ? `Đã rút gọn ${report.shortened.length} kịch bản`
+    : "Đã rút gọn kịch bản";
+
+function shortenNotice(sessionId: string, report: ShortenReport) {
+  if (!report.shortened.length) return;
+  const versionOf = new Map(report.newVersions.map((v) => [v.sourceId, v.versionId]));
+  showBoardNotice(sessionId, {
+    text: shortenedText(report),
+    undoMany: report.shortened.map((id) => versionOf.get(id) ?? id),
+  });
+}
 
 function useShorten(sessionId: string) {
-  const { error, run, fail } = useAction();
+  const closeMeter = useContext(CloseMeter);
   const [busy, setBusy] = useState(false);
-  const shorten = (scriptIds: string[]) =>
-    run(async () => {
-      setBusy(true);
-      try {
-        const text = shortenReportText(
-          await api.invoke("budget:shorten", { sessionId, scriptIds }),
-        );
-        if (text) fail(text);
-      } finally {
-        setBusy(false);
-      }
-    });
-  return { error, busy, shorten };
+  const shorten = async (scriptIds: string[]) => {
+    closeMeter();
+    setBusy(true);
+    try {
+      shortenNotice(sessionId, await api.invoke("budget:shorten", { sessionId, scriptIds }));
+    } catch (error) {
+      showBoardNotice(sessionId, { text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, shorten };
 }
 
 function useFit(sessionId: string) {
-  const { error, run, fail } = useAction();
+  const closeMeter = useContext(CloseMeter);
+  const { error, run } = useAction();
   const [busy, setBusy] = useState(false);
-  const bringIntoBudget = (scriptIds: string[]) =>
-    run(async () => {
-      setBusy(true);
-      try {
-        const report = await api.invoke("video:fit-budget", { sessionId, scriptIds });
-        const text = shortenReportText(report);
-        if (text) fail(text);
-      } finally {
-        setBusy(false);
-      }
-    });
+  const bringIntoBudget = async (scriptIds: string[]) => {
+    closeMeter();
+    setBusy(true);
+    try {
+      await api.invoke("video:fit-budget", { sessionId, scriptIds });
+    } catch (error) {
+      showBoardNotice(sessionId, { text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
   return { error, run, busy, bringIntoBudget };
 }
 
@@ -231,9 +246,6 @@ function OverLines({
             Đưa cả {staged.length} về ngân sách
           </Button>
         </AllAction>
-      )}
-      {(shortening.error ?? fitting.error) && (
-        <p className="text-destructive-foreground">{shortening.error ?? fitting.error}</p>
       )}
       <ul className="flex flex-col gap-2.5">
         {over.map((id) => {
