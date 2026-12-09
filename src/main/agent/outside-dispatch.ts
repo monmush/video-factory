@@ -1,5 +1,7 @@
 import { z } from "zod";
+import type { AgentToolEvent, AgentToolOutcome } from "../../shared/activity";
 import { formatCost } from "../../shared/credits";
+import { neverThrow } from "../never-throw";
 import {
   offeredOutside,
   outsideError,
@@ -10,6 +12,7 @@ import {
 import { asOutsideWork, asQuotedWork, PaidFromOutside, type QuotedRecord } from "./outside-work";
 import { type Priced, QUOTE_LIFETIME_MS, type QuoteBook, type Redeemed } from "./quotes";
 import type { SpendLimit } from "./spend-limit";
+import { cutText, storedArgs } from "./stored-args";
 
 export type OutsideAnswer =
   | { kind: "text"; text: string; unspentUsd?: number }
@@ -18,6 +21,13 @@ export type OutsideAnswer =
 export interface SpendGuard {
   quotes: QuoteBook;
   limit: SpendLimit;
+}
+
+export type NoteToolCall = (event: AgentToolEvent) => void;
+
+interface Trace {
+  outcome?: AgentToolOutcome;
+  usd?: number;
 }
 
 export interface OutsideEntry extends ToolTerms {
@@ -152,9 +162,14 @@ async function spend(
   entry: OutsideEntry & Required<Pick<OutsideEntry, "price">>,
   { quote, ...args }: Record<string, unknown>,
   guard: SpendGuard,
+  trace: Trace,
 ): Promise<OutsideAnswer | string> {
   const priced = await asOutsideWork(() => entry.price(args));
-  if (typeof quote !== "string") return quoteAnswer(entry, args, priced, guard);
+  trace.usd = priced.usd;
+  if (typeof quote !== "string") {
+    trace.outcome = "quoted";
+    return quoteAnswer(entry, args, priced, guard);
+  }
   const redeemed = guard.quotes.redeem(quote, entry.name, args, priced);
   if (!redeemed.ok) return quoteRefusal(redeemed);
   const reserved = await guard.limit.reserve(priced.usd);
@@ -180,34 +195,94 @@ const hasPrice = (
   entry: OutsideEntry,
 ): entry is OutsideEntry & Required<Pick<OutsideEntry, "price">> => entry.price !== undefined;
 
-async function run(entry: OutsideEntry, args: Record<string, unknown>, guard: SpendGuard) {
+async function run(
+  entry: OutsideEntry,
+  args: Record<string, unknown>,
+  guard: SpendGuard,
+  trace: Trace,
+) {
   if (entry.cost !== "spends") return asOutsideWork(() => entry.call(args));
   if (!hasPrice(entry)) return NO_SUCH_TOOL;
-  return spend(entry, args, guard);
+  return spend(entry, args, guard, trace);
 }
 
-export async function callOutside(
+interface OutsideRequest {
+  name: string;
+  args: unknown;
+  ownTextAi: boolean;
+  roots: readonly string[];
+}
+
+interface Settled {
+  result: OutsideResult;
+  outcome: AgentToolOutcome;
+  error?: string;
+}
+
+const refusedWith = (text: string): Settled => ({
+  result: failed(text),
+  outcome: "refused",
+  error: text,
+});
+
+async function settle(
   entries: readonly OutsideEntry[],
-  request: { name: string; args: unknown; ownTextAi: boolean; roots: readonly string[] },
+  request: OutsideRequest,
   guard: SpendGuard,
-): Promise<OutsideResult> {
+  trace: Trace,
+): Promise<Settled> {
   const entry = offered(entries).find((e) => e.name === request.name);
-  if (!entry) return failed(NO_SUCH_TOOL);
+  if (!entry) return { result: failed(NO_SUCH_TOOL), outcome: "no-such-tool" };
   const refused = outsideRefusal(entry, request.ownTextAi);
-  if (refused) return failed(refused);
+  if (refused) return refusedWith(refused);
   const parsed = z.object(shapeOf(entry)).safeParse(request.args ?? {});
-  if (!parsed.success) return failed(invalidArguments(parsed.error));
+  if (!parsed.success) return refusedWith(invalidArguments(parsed.error));
   try {
-    const answer = await run(entry, parsed.data, guard);
-    return typeof answer === "string" ? failed(answer) : shown(answer, request.roots);
+    const answer = await run(entry, parsed.data, guard, trace);
+    if (typeof answer === "string") return refusedWith(answer);
+    return { result: shown(answer, request.roots), outcome: trace.outcome ?? "done" };
   } catch (error) {
     if (error instanceof PaidFromOutside) {
       console.error(`[agent] ${entry.name} tried to spend money from outside`);
     } else {
       console.warn(`[agent] ${entry.name} failed:`, error);
     }
-    return failed(
-      outsideError(error instanceof Error ? error.message : String(error), request.roots),
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      result: failed(outsideError(message, request.roots)),
+      outcome: "failed",
+      error: message,
+    };
+  }
+}
+
+const sessionOf = (args: unknown) => {
+  const session = (args as { session?: unknown } | null)?.session;
+  return typeof session === "string" && session ? { sessionId: session } : {};
+};
+
+export async function callOutside(
+  entries: readonly OutsideEntry[],
+  request: OutsideRequest,
+  guard: SpendGuard,
+  note?: NoteToolCall,
+): Promise<OutsideResult> {
+  const began = Date.now();
+  const trace: Trace = {};
+  const settled = await settle(entries, request, guard, trace);
+  if (note) {
+    neverThrow(() =>
+      note({
+        name: "agent-tool",
+        tool: request.name,
+        args: storedArgs(request.args),
+        outcome: settled.outcome,
+        ms: Date.now() - began,
+        ...sessionOf(request.args),
+        ...(trace.usd !== undefined && settled.outcome !== "refused" ? { usd: trace.usd } : {}),
+        ...(settled.error ? { error: cutText(settled.error) } : {}),
+      }),
     );
   }
+  return settled.result;
 }

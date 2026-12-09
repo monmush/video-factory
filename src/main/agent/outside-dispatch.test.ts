@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import type { AgentToolEvent } from "../../shared/activity";
 import {
   callOutside,
   listed,
@@ -364,5 +365,64 @@ describe("paid work an outside agent starts", () => {
     expect(saved()).toBe("unreadable");
     await guard.limit.startOver();
     expect(tokenIn(await call([tool], guard, { number: 1 }))).toBeTruthy();
+  });
+});
+
+describe("what is written down about each call from outside", () => {
+  const noted = () => {
+    const events: AgentToolEvent[] = [];
+    return { events, note: (event: AgentToolEvent) => events.push(event) };
+  };
+  const callNoted = (
+    tools: OutsideEntry[],
+    guard: SpendGuard,
+    note: (event: AgentToolEvent) => void,
+    name: string,
+    args: unknown,
+  ) => callOutside(tools, { name, args, ownTextAi: true, roots: [] }, guard, note);
+
+  it("writes one event per call with what came of it", async () => {
+    const paid = paidClient();
+    const { tool, state } = paidTool(paid, []);
+    const tools = [tool, ...entries(paid, [])];
+    const { guard } = guardFor();
+    const { events, note } = noted();
+
+    await callNoted(tools, guard, note, "reads", { number: 1, session: "s1" });
+    await callNoted(tools, guard, note, "no_such", {});
+    await callNoted(tools, guard, note, "reads", { number: "two" });
+    const quoted = await callNoted(tools, guard, note, "make_video", { number: 1 });
+    await callNoted(tools, guard, note, "make_video", { number: 1, quote: tokenIn(quoted) });
+    state.fails = true;
+    const failing = await callNoted(tools, guard, note, "make_video", { number: 2 });
+    await callNoted(tools, guard, note, "make_video", { number: 2, quote: tokenIn(failing) });
+
+    expect(events.map((e) => [e.tool, e.outcome, e.usd])).toEqual([
+      ["reads", "done", undefined],
+      ["no_such", "no-such-tool", undefined],
+      ["reads", "refused", undefined],
+      ["make_video", "quoted", 6],
+      ["make_video", "done", 6],
+      ["make_video", "quoted", 6],
+      ["make_video", "failed", 6],
+    ]);
+    expect(events[0]).toMatchObject({ sessionId: "s1", args: { number: 1, session: "s1" } });
+    expect(events[2]?.error).toContain("number");
+    expect(events[6]?.error).toBe("Chưa tạo được video này.");
+    expect(events.every((e) => !("quote" in e.args))).toBe(true);
+  });
+
+  it("keeps the call answering when writing it down fails", async () => {
+    const tools = entries(paidClient(), []);
+    const result = await callNoted(
+      tools,
+      guardFor().guard,
+      () => {
+        throw new Error("disk full");
+      },
+      "reads",
+      { number: 1 },
+    );
+    expect(result).toEqual({ content: [{ type: "text", text: "Đã xong." }] });
   });
 });

@@ -83,6 +83,10 @@ Added 7–8 December 2026, after the first try in Claude Desktop: Claude created
 
 Results pass through `outsideText`: the home, temporary, application and data folders, any other absolute path (to the end of its line, spaces included), stack lines, provider names and anything shaped like a key are removed; model names stay. Errors pass through `outsideError`: only a first line in Vietnamese with nothing internal in it (system error codes, English error words, brackets, file names, paths, provider names) goes through; anything else becomes one plain sentence. Invalid arguments are answered by the app, not the MCP library: "Tham số chưa đúng: <fields>." A product change that fails inside `assign_products` reports the same filtered sentence. Outside results also leave out the automatic still checks and the internal picture prompts of a shot. No tool takes a file path; pictures are found by item and number and resolved inside the app's own folders, then sent shrunk as JPEG.
 
+## What the activity log keeps
+
+Every call that reaches `callOutside` writes one `agent-tool` event to `activity/events.jsonl`: the tool name, its arguments, the outcome (`done`, `failed`, `refused`, `quoted` for a paid tool called without a quote, `no-such-tool`), how long it took, the session id when the call names one, the quoted price for `quoted` calls and for paid calls that started, and the error text when it failed or was refused. The arguments are cut before they are written (`stored-args.ts`): the `quote` is dropped, every text is cut to 500 characters ending in "…", long base64 or picture data and binary values are replaced by their length, arrays keep their first 20 items. The dispatcher gets the recorder from `server.ts` and stays free of Electron; a failing write never changes the answer. When a client finishes the MCP handshake, an `agent-connected` event keeps the client name and version it reports. Neither event appears on any screen.
+
 ## Security
 
 - The server listens on 127.0.0.1 on a port the system picks.

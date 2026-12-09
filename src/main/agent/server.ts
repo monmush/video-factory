@@ -19,6 +19,7 @@ import {
 import { app } from "electron";
 import { z } from "zod";
 import { listenerIsApp, nonceOf, proofFor } from "../../agent-bridge/proof";
+import { record } from "../activity";
 import { TOOLS, type Tool } from "../chat/tools";
 import { dataDir } from "../paths";
 import { textAiIsOwn } from "../text-ai";
@@ -105,6 +106,14 @@ function buildServer(): Server {
     { name: "m5-studio", version: app.getVersion() },
     { capabilities: { tools: { listChanged: true } }, instructions: INSTRUCTIONS },
   );
+  server.oninitialized = () => {
+    const client = server.getClientVersion();
+    record({
+      name: "agent-connected",
+      client: client?.name ?? "",
+      clientVersion: client?.version ?? "",
+    });
+  };
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed(entries) }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const roots = privateRoots();
@@ -117,6 +126,7 @@ function buildServer(): Server {
         roots: [...new Set([...roots, ...roots.map((r) => r.replace(/^\/private/, ""))])],
       },
       spendGuard(),
+      record,
     );
     return result;
   });
