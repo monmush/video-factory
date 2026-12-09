@@ -229,6 +229,17 @@ describe("the price per second before staging, against videos really paid for", 
     expect(perSec).toBeCloseTo(typicalUsdPerSec(OMNI_THEN));
   });
 
+  it("learns from a finished video elsewhere when the series' only video on the model failed", () => {
+    const failedHere = finished({ ...OMNI_PAID, speech: 5 }, OMNI_THEN, "this", "failed");
+    const doneElsewhere = finished(OMNI_PAID, OMNI_THEN, "other");
+    const perSec = usdPerSec(OMNI_THEN, {
+      seriesJobs: [failedHere],
+      allJobs: [failedHere, doneElsewhere],
+    });
+    const total = OMNI_PAID.speech + OMNI_PAID.picture + OMNI_PAID.motion + OMNI_PAID.sound;
+    expect(perSec).toBeCloseTo(total);
+  });
+
   it("prefers the series' own videos over the rest of the data folder", () => {
     const own = finished({ ...OMNI_PAID, speech: 0.02 }, OMNI_THEN, "this");
     const elsewhere = finished({ ...OMNI_PAID, speech: 0.3 }, OMNI_THEN, "other");
