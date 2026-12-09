@@ -60,7 +60,7 @@ import { StagingPrice } from "./staging-price";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
-import { ListNav, type ListPlace } from "./video-table";
+import { BackToList, type ListPlace, StepThrough } from "./video-table";
 
 const WIDE_PX = 650;
 const FILTER_FROM_SCENES = 12;
@@ -209,9 +209,9 @@ export function StagingFocus({
       className="flex h-full min-h-0 flex-col"
       {...planningWork(script, staging, job)}
     >
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5">
-        <ListNav place={place} previousLabel="Video trước" nextLabel="Video sau" />
-        <h2 className="flex min-w-48 flex-1 items-baseline gap-1.5">
+      <header className="flex items-center gap-2 border-b px-4 py-2.5">
+        <BackToList place={place} />
+        <h2 className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
           <span className="line-clamp-2 leading-snug font-semibold">{script.title}</span>
           <Versions
@@ -221,7 +221,7 @@ export function StagingFocus({
             onPick={(member) => place.show(member.id)}
           />
         </h2>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <div className="flex shrink-0 items-center gap-3 text-xs">
           {card.ready ? (
             <>
               {card.price}
@@ -235,13 +235,14 @@ export function StagingFocus({
               {card.action}
             </>
           )}
-          <CardMenu
-            sessionId={sessionId}
-            script={script}
-            canRestage={placeReady && staging.status === "ready"}
-            onRestage={() => card.stage(true)}
-          />
         </div>
+        <StepThrough place={place} previousLabel="Video trước" nextLabel="Video sau" />
+        <CardMenu
+          sessionId={sessionId}
+          script={script}
+          canRestage={placeReady && staging.status === "ready"}
+          onRestage={() => card.stage(true)}
+        />
       </header>
       {planned && (summary || whole.length > 0) && (
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">

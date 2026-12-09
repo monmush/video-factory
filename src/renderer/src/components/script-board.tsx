@@ -90,11 +90,12 @@ import {
 import { Input } from "./ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import {
-  ListNav,
+  BackToList,
   type ListPlace,
   NUMBER_CELL,
   placeIn,
   returnToRow,
+  StepThrough,
   VersionControl,
   type VideoColumn,
   VideoRow,
@@ -584,10 +585,12 @@ const lengthOf = (script: Script, seriesTargetSec: number) =>
   script.status === "ready" ? formatSeconds(scriptSeconds(script, seriesTargetSec)) : null;
 
 const ROW_GRID =
-  "grid-cols-[2.75rem_minmax(8rem,1fr)_10rem_2.5rem] @3xl:grid-cols-[2.75rem_minmax(8rem,1fr)_minmax(0,1.4fr)_7rem_10rem_2.5rem]";
+  "grid-cols-[2.75rem_minmax(8rem,1fr)_10rem_2.5rem] @3xl:grid-cols-[2.75rem_minmax(8rem,1fr)_7rem_10rem_2.5rem] @5xl:grid-cols-[2.75rem_minmax(10rem,3fr)_minmax(0,2fr)_7rem_10rem_2.5rem]";
+
+const LINE_CELL = "hidden @5xl:block";
 
 const COLUMNS: VideoColumn[] = [
-  { key: "line", label: "Lời thoại", className: WIDE_CELL },
+  { key: "line", label: "Lời thoại", className: LINE_CELL },
   { key: "length", label: "Độ dài", className: cn(WIDE_CELL, NUMBER_CELL) },
   { key: "state" },
 ];
@@ -653,7 +656,7 @@ function ScriptRow({ entry, number, ...shared }: SharedProps & { entry: Stack; n
       >
         <span
           {...agentWork(`script:${script.id}`, writing && "Viết kịch bản")}
-          className={cn(WIDE_CELL, "min-w-0 truncate text-muted-foreground", writing && "shimmer")}
+          className={cn(LINE_CELL, "min-w-0 truncate text-muted-foreground", writing && "shimmer")}
         >
           {script.status === "failed" ? "Chưa viết được." : (firstLine ?? "Đang viết…")}
         </span>
@@ -662,21 +665,16 @@ function ScriptRow({ entry, number, ...shared }: SharedProps & { entry: Stack; n
         </span>
         <span className="flex min-w-0 items-center justify-end gap-2.5 overflow-hidden text-xs">
           <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
-          {script.changing === "length" || script.notShortened ? (
+          {writing ? (
+            <WorkBadge text="Đang viết" />
+          ) : script.changing === "length" || script.notShortened ? (
             <ShortenBadge failed={!script.changing} />
           ) : (
             <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
           )}
         </span>
         <span className="flex items-center justify-end">
-          <Menu>
-            <MenuTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label="Thêm" />}>
-              <Ellipsis />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <CardMenuItems script={script} shared={shared} Separator={MenuSeparator} />
-            </MenuPopup>
-          </Menu>
+          <ScriptMenu script={script} shared={shared} />
         </span>
       </VideoRow>
     </ContextCardMenu>
@@ -830,43 +828,42 @@ function ScriptCard({
         className="group relative flex flex-col rounded-xl border bg-card p-4 shadow-xs/5"
         {...shared.dragProps(script, number)}
       >
-        <header>
-          <CardMeta
-            script={script}
-            number={number}
-            isRef={isRef}
-            leading={
-              <ListNav place={place} previousLabel="Kịch bản trước" nextLabel="Kịch bản sau" />
-            }
-            versions={
+        <header className="flex items-center gap-2">
+          <BackToList place={place} />
+          <h3 className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+              #{number}
+            </span>
+            {script.title ? (
+              <span className="line-clamp-2 leading-snug font-semibold" data-selectable>
+                {script.title}
+              </span>
+            ) : (
+              <Bars count={1} className="w-40 self-center" />
+            )}
+            <span className="flex shrink-0 items-center gap-1.5 self-center text-xs text-muted-foreground">
               <VersionControl
                 sessionId={shared.sessionId}
                 script={script}
                 keyOf={(member) => lengthOf(member, shared.seriesTargetSec)}
                 onPick={(member) => place.show(member.id)}
               />
-            }
-          >
-            {writingSibling && (
-              <span className="flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-muted-foreground">
-                <LoaderCircle className="size-3 animate-spin" />
-                Đang viết bản mới
-              </span>
-            )}
+              <ChangeMark mark={script.mark} />
+              {isRef && <RefMark />}
+              {script.pinned && <Pin className="size-3 shrink-0" aria-label="Đã ghim" />}
+            </span>
+          </h3>
+          <div className="flex shrink-0 items-center gap-3 text-xs">
+            {writingSibling && <WorkBadge text="Đang viết bản mới" />}
             <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
             {script.changing === "length" || script.notShortened ? (
               <ShortenBadge failed={!script.changing} />
             ) : (
               <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
             )}
-          </CardMeta>
-          {script.title ? (
-            <h3 className="mt-1.5 font-semibold leading-snug text-balance" data-selectable>
-              {script.title}
-            </h3>
-          ) : (
-            <Bars count={1} className="mt-2" />
-          )}
+          </div>
+          <StepThrough place={place} previousLabel="Kịch bản trước" nextLabel="Kịch bản sau" />
+          <ScriptMenu script={script} shared={shared} />
         </header>
 
         {script.lines.length > 0 ? (
@@ -1030,6 +1027,19 @@ function ContextCardMenu({
         <CardMenuItems script={script} shared={shared} Separator={ContextMenuSeparator} />
       </ContextMenuPopup>
     </ContextMenu>
+  );
+}
+
+function ScriptMenu({ script, shared }: { script: Script; shared: SharedProps }) {
+  return (
+    <Menu>
+      <MenuTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label="Thêm" />}>
+        <Ellipsis />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <CardMenuItems script={script} shared={shared} Separator={MenuSeparator} />
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -1232,7 +1242,7 @@ function CardBadge({
   return job === undefined ? null : <SentBadge sessionId={sessionId} job={job} />;
 }
 
-function ShortenBadge({ failed }: { failed: boolean }) {
+function WorkBadge({ text, failed }: { text: string; failed?: boolean }) {
   return (
     <span
       className={cn(
@@ -1241,9 +1251,13 @@ function ShortenBadge({ failed }: { failed: boolean }) {
       )}
     >
       {!failed && <LoaderCircle className="size-3 animate-spin" />}
-      {failed ? "Chưa rút gọn được" : "Đang rút gọn"}
+      {text}
     </span>
   );
+}
+
+function ShortenBadge({ failed }: { failed: boolean }) {
+  return <WorkBadge text={failed ? "Chưa rút gọn được" : "Đang rút gọn"} failed={failed} />;
 }
 
 function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null }) {
@@ -1277,35 +1291,6 @@ function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null
 function OverBudgetPrice({ usd }: { usd: number | null }) {
   if (usd === null) return null;
   return <span className="whitespace-nowrap text-destructive-foreground">{formatCost(usd)}</span>;
-}
-
-function CardMeta({
-  script,
-  number,
-  isRef,
-  leading,
-  versions,
-  children,
-}: {
-  script: Script;
-  number: number;
-  isRef: boolean;
-  leading?: ReactNode;
-  versions?: ReactNode;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-      {leading}
-      <span className="whitespace-nowrap">#{number}</span>
-      {versions}
-      <ChangeMark mark={script.mark} />
-      {isRef && <RefMark />}
-      {script.pinned && <Pin className="size-3 shrink-0" aria-label="Đã ghim" />}
-      <span className="flex-1" />
-      {children}
-    </div>
-  );
 }
 
 function ChangeMark({ mark }: { mark: Script["mark"] }) {

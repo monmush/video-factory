@@ -283,7 +283,6 @@ export function StagingToolbar({ sessionId }: { sessionId: string }) {
   const { error, run } = useAction();
   if (!batch) return null;
   const { unstarted, toStage, toCommit } = onStagingStep(batch);
-  const staging = unstarted.filter((s) => batch.stagingOfScript(s).status === "staging").length;
   const allOutdated = toStage.every((s) => batch.stagingOfScript(s).status === "outdated");
   const stageAll = () =>
     run(() => api.invoke("video:stage", { sessionId, scriptIds: toStage.map((s) => s.id) }));
@@ -300,9 +299,6 @@ export function StagingToolbar({ sessionId }: { sessionId: string }) {
     <div className="flex flex-wrap items-center justify-end gap-2.5">
       {canStack && !focused && <StackToggle on={stacked} />}
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
-      {staging > 0 && (
-        <span className="text-xs text-muted-foreground tabular-nums">{staging} đang dàn dựng</span>
-      )}
       <StagingBudget
         sessionId={sessionId}
         scriptIds={unstarted.map((s) => s.id)}

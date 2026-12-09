@@ -1,11 +1,13 @@
 import type { Script } from "@shared/ipc";
 import { stackOf } from "@shared/versions";
-import { ArrowLeft, Check, ChevronDown, ChevronUp } from "lucide-react";
-import type { ComponentProps, MouseEvent, ReactNode } from "react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { type ComponentProps, type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { pickVersion, useStacks } from "@/lib/board";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
+import { Kbd } from "./ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 export const WIDE_CELL = "hidden @3xl:block";
 export const NUMBER_CELL = "text-right tabular-nums";
@@ -123,7 +125,81 @@ export interface ListPlace {
   next?: () => void;
 }
 
-export function ListNav({
+export function BackToList({ place }: { place: ListPlace }) {
+  return (
+    <Button
+      variant="ghost-muted"
+      size="icon-sm"
+      className="shrink-0"
+      aria-label="Về danh sách"
+      onClick={place.onBack}
+    >
+      <ArrowLeft />
+    </Button>
+  );
+}
+
+const typingOrChoosing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  Boolean(
+    target.closest(
+      "input, textarea, select, [contenteditable=''], [contenteditable='true'], [role=menu], [role=dialog]",
+    ),
+  );
+
+function useArrowSteps(place: ListPlace) {
+  const latest = useRef(place);
+  latest.current = place;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (typingOrChoosing(e.target) || document.querySelector("[role=dialog]")) return;
+      const step = e.key === "ArrowLeft" ? latest.current.previous : latest.current.next;
+      if (!step) return;
+      e.preventDefault();
+      step();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+function StepButton({
+  label,
+  keyName,
+  onStep,
+  children,
+}: {
+  label: string;
+  keyName: string;
+  onStep?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-label={label}
+            disabled={!onStep}
+            onClick={onStep}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup side="bottom" align="center" className="flex items-center gap-2 text-xs">
+        {label}
+        <Kbd>{keyName}</Kbd>
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
+export function StepThrough({
   place,
   previousLabel,
   nextLabel,
@@ -132,31 +208,15 @@ export function ListNav({
   previousLabel: string;
   nextLabel: string;
 }) {
+  useArrowSteps(place);
   return (
     <span className="flex shrink-0 items-center">
-      <Button variant="ghost-muted" size="icon-sm" aria-label="Về danh sách" onClick={place.onBack}>
-        <ArrowLeft />
-      </Button>
-      <Button
-        variant="ghost-muted"
-        size="icon-sm"
-        aria-label={previousLabel}
-        title={previousLabel}
-        disabled={!place.previous}
-        onClick={place.previous}
-      >
-        <ChevronUp />
-      </Button>
-      <Button
-        variant="ghost-muted"
-        size="icon-sm"
-        aria-label={nextLabel}
-        title={nextLabel}
-        disabled={!place.next}
-        onClick={place.next}
-      >
-        <ChevronDown />
-      </Button>
+      <StepButton label={previousLabel} keyName="←" onStep={place.previous}>
+        <ChevronLeft />
+      </StepButton>
+      <StepButton label={nextLabel} keyName="→" onStep={place.next}>
+        <ChevronRight />
+      </StepButton>
     </span>
   );
 }

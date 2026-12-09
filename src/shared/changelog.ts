@@ -6,7 +6,7 @@ export interface Release {
 
 export const nextBuildChanges: string[] = [
   "Kịch bản và Dàn dựng hiện cùng một danh sách, cùng thứ tự; video đã tạo vẫn nằm đúng chỗ của nó.",
-  "Bấm một kịch bản để mở riêng, rồi chuyển sang kịch bản trước hoặc sau; các bản của một kịch bản chọn ở ô 2/4.",
+  "Bấm một kịch bản để mở riêng, rồi dùng phím ← → để sang kịch bản hoặc video trước, sau; các bản của một kịch bản chọn ở ô 2/4.",
   "Khi một câu thoại bị từ chối, video báo đúng câu đó, không gửi lại lời cũ và gợi ý lời khác để tạo tiếp.",
   'Trong bảng chi phí, "Ảnh trượt" nay gọi là "Ảnh tĩnh".',
   "Đặt ngân sách cho mỗi video trong cài đặt series: ứng dụng chọn mô hình vừa tiền, và video không tự chi quá mức đó.",
