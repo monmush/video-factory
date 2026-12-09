@@ -264,16 +264,34 @@ describe("the price before staging under a budget", () => {
   const busy = finished({ ...OMNI_PAID, motion: 0.2, picture: 0.1 }, OMNI_NOW, "this");
   const pricing = pricingOf(OMNI_NOW, { seriesJobs: [busy], allJobs: [] });
 
-  it("assumes the pictures and moving seconds the director is limited to", () => {
+  const fixedUsd = (seconds: number) =>
+    seconds * (pricing.perSec.speech + pricing.perSec.sound + pricing.perSec.reading);
+
+  it("assumes fewer pictures and moving seconds so a budget it can hold is kept", () => {
     const seconds = 20;
-    const budgetUsd = 2.5;
-    const limits = limitsFromBudget(OMNI_NOW, seconds, budgetUsd);
-    const limited =
-      seconds * (pricing.perSec.speech + pricing.perSec.sound) +
-      limits.pictures * unitUsdOf("image", OMNI_NOW) +
-      limits.movingSec * unitUsdOf("motion", OMNI_NOW);
-    expect(priceBeforeStagingUsd(pricing, seconds, budgetUsd)).toBeCloseTo(limited);
-    expect(priceBeforeStagingUsd(pricing, seconds)).toBeGreaterThan(limited);
+    const typical = pricingOf(OMNI_NOW, { seriesJobs: [], allJobs: [] });
+    const full = priceBeforeStagingUsd(typical, seconds);
+    for (const budgetUsd of [0.8 * full, 0.9 * full]) {
+      const limited = priceBeforeStagingUsd(typical, seconds, budgetUsd);
+      expect(limited).toBeLessThanOrEqual(budgetUsd);
+      expect(limited).toBeLessThan(full);
+    }
+  });
+
+  it("never assumes fewer than half the pictures and moving seconds of the video without a budget", () => {
+    for (const seconds of [30, 90, 210]) {
+      const full = priceBeforeStagingUsd(pricing, seconds) - fixedUsd(seconds);
+      const tight = priceBeforeStagingUsd(pricing, seconds, 0.01) - fixedUsd(seconds);
+      expect(tight).toBeCloseTo(full / 2);
+    }
+  });
+
+  it("gives the director at least half the pictures and moving seconds of a video without a budget", () => {
+    const seconds = 210;
+    const free = limitsFromBudget(OMNI_NOW, seconds, 1000);
+    const tight = limitsFromBudget(OMNI_NOW, seconds, 1.5, false);
+    expect(tight.pictures * 2).toBeGreaterThanOrEqual(free.pictures);
+    expect(tight.movingSec).toBeGreaterThan(0);
   });
 });
 
@@ -325,7 +343,7 @@ describe("the price before staging under a budget, without talking clips", () =>
   it("leaves room for the voice-over so a cheaper moving-clip model never lands over the budget", () => {
     for (const motion of ["happy-wan", "minimax-h3-max-turbo", "gemini-omni-flash"] as const) {
       const pricing = pricingOf({ ...AUTO_MODELS, motion }, { seriesJobs: [], allJobs: [] }, false);
-      expect(priceBeforeStagingUsd(pricing, 30, 1.5)).toBeLessThanOrEqual(1.5);
+      expect(priceBeforeStagingUsd(pricing, 30, 2)).toBeLessThanOrEqual(2);
     }
   });
 });
