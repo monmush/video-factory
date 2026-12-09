@@ -20,7 +20,7 @@ import {
 import { type BatchBudget, type BatchLine, batchLines } from "../shared/cost/budget-batch";
 import { spentUsd } from "../shared/cost/charges";
 import { formatCost } from "../shared/credits";
-import type { FitReport, Series } from "../shared/ipc";
+import type { FitReport, Script, Series, ShortenReport } from "../shared/ipc";
 import { modelName, resolvedModels } from "../shared/models";
 import { lengthFit, scriptSeconds } from "../shared/pace";
 import { finishedScripts } from "../shared/ready-check";
@@ -31,6 +31,7 @@ import { followSeriesModels, type VideoJob } from "../shared/video-job";
 import { record } from "./activity";
 import * as board from "./board";
 import { changeSeries, getWorkspace } from "./store";
+import { textAiIsOwn } from "./text-ai";
 import * as video from "./video/runner";
 
 export const budgetTooSmallText = (table: PerSecByModel) =>
@@ -216,17 +217,41 @@ export async function pricesText(sessionId: string, amountUsd?: number): Promise
 const shortenInstruction = (targetSec: number) =>
   `Rút gọn kịch bản cho vừa ${targetSec} giây, giữ ý chính và câu chốt.`;
 
-export async function shortenScripts(sessionId: string, scriptIds: readonly string[]) {
+const SHORTEN_NEEDS_OWN_CLAUDE =
+  "Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản";
+
+async function shortened(
+  sessionId: string,
+  scripts: Script[],
+  targetSec: number,
+  openToEdit: ReadonlySet<string> = new Set(),
+): Promise<ShortenReport> {
+  if (!scripts.length) return { shortened: [], notShortened: [] };
+  if (!textAiIsOwn()) throw new Error(SHORTEN_NEEDS_OWN_CLAUDE);
+  const rewrite = await board.agentRewrite(
+    sessionId,
+    scripts,
+    shortenInstruction(targetSec),
+    targetSec,
+    { messageId: randomUUID(), touched: new Set() },
+    openToEdit,
+  );
+  const changed = new Set(rewrite.changed.map((s) => s.id));
+  return {
+    shortened: scripts.filter((s) => changed.has(s.id)).map((s) => s.id),
+    notShortened: scripts.filter((s) => !changed.has(s.id)).map((s) => s.id),
+  };
+}
+
+export async function shortenScripts(
+  sessionId: string,
+  scriptIds: readonly string[],
+): Promise<ShortenReport> {
   const { ws, session } = await board.findSession(sessionId);
   const series = ws.series.find((s) => s.id === session.seriesId);
   const targetSec = seriesTargetSec(series ?? {});
   const scripts = (await board.orderedScripts(sessionId)).filter((s) => scriptIds.includes(s.id));
-  if (!scripts.length) return null;
-  await board.agentRewrite(sessionId, scripts, shortenInstruction(targetSec), targetSec, {
-    messageId: randomUUID(),
-    touched: new Set(),
-  });
-  return null;
+  return shortened(sessionId, scripts, targetSec);
 }
 
 export async function fitToBudget(
@@ -241,24 +266,11 @@ export async function fitToBudget(
   const tooLong = (await board.orderedScripts(sessionId)).filter(
     (s) => untouched.includes(s.id) && lengthFit(scriptSeconds(s, targetSec), targetSec) === "long",
   );
-  const rewrite = tooLong.length
-    ? await board.agentRewrite(
-        sessionId,
-        tooLong,
-        shortenInstruction(targetSec),
-        targetSec,
-        { messageId: randomUUID(), touched: new Set() },
-        new Set(tooLong.map((s) => s.id)),
-      )
-    : { changed: [] };
-  const shortened = new Set(
-    rewrite.changed.map((s) => s.id).filter((id) => tooLong.some((t) => t.id === id)),
-  );
-  const notShortened = tooLong.filter((s) => !shortened.has(s.id)).map((s) => s.id);
+  const report = await shortened(sessionId, tooLong, targetSec, new Set(tooLong.map((s) => s.id)));
   const restaged = await video.fitBudget(
     sessionId,
-    untouched.filter((id) => !notShortened.includes(id)),
-    shortened,
+    untouched.filter((id) => !report.notShortened.includes(id)),
+    new Set(report.shortened),
   );
-  return { restaged, shortened: [...shortened], notShortened };
+  return { restaged, ...report };
 }

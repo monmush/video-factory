@@ -64,10 +64,13 @@ export interface Session {
   updatedAt: string;
 }
 
-export interface FitReport {
-  restaged: string[];
+export interface ShortenReport {
   shortened: string[];
   notShortened: string[];
+}
+
+export interface FitReport extends ShortenReport {
+  restaged: string[];
 }
 
 export interface OrderQuote {
@@ -794,7 +797,10 @@ export interface IpcContract {
   };
   "video:stop": { args: [input: { sessionId: string; scriptId: string }]; result: null };
   "budget:batch": { args: [sessionId: string]; result: BatchBudget | null };
-  "budget:shorten": { args: [input: { sessionId: string; scriptIds: string[] }]; result: null };
+  "budget:shorten": {
+    args: [input: { sessionId: string; scriptIds: string[] }];
+    result: ShortenReport;
+  };
   "video:fit-budget": {
     args: [input: { sessionId: string; scriptIds: string[] }];
     result: FitReport;

@@ -5,7 +5,7 @@ import {
   madeAgainstBudget,
 } from "@shared/cost/budget-batch";
 import { formatCost } from "@shared/credits";
-import type { FitReport } from "@shared/ipc";
+import type { ShortenReport } from "@shared/ipc";
 import type { VideoJob } from "@shared/video-job";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -74,22 +74,24 @@ export function ScriptsBudget({
   disabled?: boolean;
 }) {
   const budget = useBatchBudget(sessionId);
-  const { error, run } = useAction();
+  const { error, run, fail } = useAction();
   if (!budget || scriptIds.length === 0) return null;
   const total = batchTotal(budget, scriptIds);
   const over = total.over.filter((id) => !lineOf(budget, id)?.exact);
+  const shorten = () =>
+    run(async () => {
+      const text = shortenReportText(
+        await api.invoke("budget:shorten", { sessionId, scriptIds: over }),
+      );
+      if (text) fail(text);
+    });
   return (
     <>
       {error && <span className="text-xs text-destructive-foreground">{error}</span>}
       {over.length > 0 && (
         <span className="flex items-center gap-2 text-xs">
           {over.length} kịch bản vượt ngân sách
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={disabled}
-            onClick={() => run(() => api.invoke("budget:shorten", { sessionId, scriptIds: over }))}
-          >
+          <Button variant="outline" size="xs" disabled={disabled} onClick={shorten}>
             Rút gọn
           </Button>
         </span>
@@ -112,7 +114,7 @@ export function StagingBudget({
   return <TotalAgainstBudget label="Tổng" usd={total.usd} capUsd={total.capUsd} />;
 }
 
-const fitReportText = (report: FitReport) =>
+const shortenReportText = (report: ShortenReport) =>
   report.notShortened.length ? `${report.notShortened.length} kịch bản chưa rút gọn được` : null;
 
 function useFit(sessionId: string) {
@@ -123,7 +125,7 @@ function useFit(sessionId: string) {
       setBusy(true);
       try {
         const report = await api.invoke("video:fit-budget", { sessionId, scriptIds });
-        const text = fitReportText(report);
+        const text = shortenReportText(report);
         if (text) fail(text);
       } finally {
         setBusy(false);
