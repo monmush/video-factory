@@ -287,7 +287,7 @@ function RewordedNote({ changed }: { changed: Reworded }) {
         ? `Đã cập nhật ${changed.scenes.length} cảnh theo lời thoại mới`
         : "";
   const dropped = changed.droppedWishes ? `Đã bỏ ${changed.droppedWishes} ý của bạn` : "";
-  const text = [scenes, dropped].filter(Boolean).join(" · ");
+  const text = [scenes, dropped].filter(Boolean).join(". ");
   if (!text) return null;
   return <p className="text-xs text-muted-foreground">{text}</p>;
 }

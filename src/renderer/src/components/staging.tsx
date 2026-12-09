@@ -34,6 +34,7 @@ import { agentWork } from "@/lib/wow-mode";
 import { AssetPicker } from "./asset-picker";
 import { BoardToast } from "./board-notice";
 import { lineOf, OverBudgetActions, StagingBudget, scriptsOf, useBatchBudget } from "./budget-bar";
+import { type Fact, Facts } from "./facts";
 import { LayoutToggle } from "./layout-toggle";
 import { LivePlanFold } from "./live-plan";
 import { type Batch, useBatch } from "./make-all";
@@ -250,19 +251,19 @@ function StartedRow({
   );
 }
 
-function statusLine(seconds: number, job: VideoJob | undefined, staging: ScriptStaging): string {
+function statusLine(seconds: number, job: VideoJob | undefined, staging: ScriptStaging): Fact[] {
   const length = formatSeconds(seconds);
   switch (staging.status) {
     case "ready":
-      return `${job?.shots.length ?? 0} cảnh · ${length}`;
+      return [`${job?.shots.length ?? 0} cảnh`, length];
     case "staging":
-      return "Đang dàn dựng · ~1–2 phút";
+      return ["Đang dàn dựng", "~1–2 phút"];
     case "outdated":
-      return staging.reasons[0] ? OUTDATED_TEXT[staging.reasons[0]] : length;
+      return [staging.reasons[0] ? OUTDATED_TEXT[staging.reasons[0]] : length];
     case "failed":
-      return job?.error ? `Lỗi dàn dựng · ${job.error}` : "Lỗi dàn dựng";
+      return [job?.error ? `Lỗi dàn dựng: ${job.error}` : "Lỗi dàn dựng"];
     default:
-      return `Chưa dàn dựng · ${length}`;
+      return ["Chưa dàn dựng", length];
   }
 }
 
@@ -391,14 +392,13 @@ function StagingCard({
         </Menu>
       </div>
       <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1 pl-6 text-xs">
-        <span
+        <Facts
+          parts={statusLine(scriptSeconds(script, seriesTargetSec), job, staging)}
           className={cn(
             "text-muted-foreground tabular-nums",
             staging.status === "failed" && "text-destructive-foreground",
           )}
-        >
-          {statusLine(scriptSeconds(script, seriesTargetSec), job, staging)}
-        </span>
+        />
         {error && <span className="text-destructive-foreground">{error}</span>}
         {ready && (
           <OverBudgetActions

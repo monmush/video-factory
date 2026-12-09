@@ -118,6 +118,7 @@ import {
 import { agentWork } from "@/lib/wow-mode";
 import { AtCeilingActions, OverBudgetChoices, scriptsOf, VideosBudget } from "./budget-bar";
 import { BudgetPopover } from "./budget-chip";
+import { type Fact, Facts } from "./facts";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
@@ -512,47 +513,49 @@ function statusLine(
   staging: ScriptStaging,
   averages: StepAverages,
   now: number,
-): string | null {
+): Fact[] {
   const stagingNow = stagingLine(staging);
-  if (stagingNow) return stagingNow;
+  if (stagingNow) return [stagingNow];
   const length = formatSeconds(seconds);
   if (staging.canStage && staging.status === "none") {
-    return `Chưa dàn dựng · ${length}`;
+    return ["Chưa dàn dựng", length];
   }
-  if (!job || job.status === "idle") return length;
-  if (job.offline && (job.status === "running" || job.status === "waiting")) return OFFLINE_MESSAGE;
+  if (!job || job.status === "idle") return [length];
+  if (job.offline && (job.status === "running" || job.status === "waiting"))
+    return [OFFLINE_MESSAGE];
   const done = doneShots(job);
   const total = job.shots.length;
   switch (job.status) {
     case "waiting":
-      return "Chờ đến lượt";
+      return ["Chờ đến lượt"];
     case "done":
-      return job.recutError ?? null;
+      return [job.recutError];
     case "review":
-      return "Xem cảnh chính";
+      return ["Xem cảnh chính"];
     case "stopped":
-      if (job.atCeiling) return `Cần thêm ${formatCost(job.atCeiling.neededUsd)} để xong`;
-      return `Đã dừng · ${done}/${total} cảnh`;
+      if (job.atCeiling) return [`Cần thêm ${formatCost(job.atCeiling.neededUsd)} để xong`];
+      return ["Đã dừng", `${done}/${total} cảnh`];
     case "failed": {
       const failed =
         job.shots.filter((s) => s.state === "failed").length +
         (job.segments ?? []).filter((s) => s.state === "failed").length;
-      if (failed) return `Lỗi ${failed} cảnh · ${done}/${total} cảnh`;
-      return isNetworkMessage(job.error) ? "Mất kết nối" : `Lỗi · ${job.error ?? ""}`;
+      if (failed) return [`Lỗi ${failed} cảnh`, `${done}/${total} cảnh`];
+      return [isNetworkMessage(job.error) ? "Mất kết nối" : `Lỗi: ${job.error ?? ""}`];
     }
   }
   const elapsed = timed(job) ? formatClock(totalSec(phaseSecNow(job, now))) : null;
   const left = minutes(remainingSec(job, averages, now));
   const phase = jobPhase(job);
-  if (phase === "plan") return [PLAN_LABEL, elapsed, left].filter(Boolean).join(" · ");
-  if (phase === "assemble" || phase === "done") return elapsed;
-  return elapsed ? `${elapsed} · ${left}` : left;
+  if (phase === "plan") return [PLAN_LABEL, elapsed, left];
+  if (phase === "assemble" || phase === "done") return [elapsed];
+  return [elapsed, left];
 }
 
 type Stage = {
   label: string;
   state: "done" | "now" | "next";
   count?: string;
+  busy?: string;
   phases: readonly TimedPhase[];
 };
 
@@ -583,7 +586,8 @@ function stages(job: VideoJob, subtitles: boolean): Stage[] {
     label: "Tạo lời nói",
     state: state("speech"),
     phases: ["speech", "voice"],
-    count: `${spoken}/${segments.length}${speaking && state("speech") === "now" ? ` · ${speaking} đang tạo` : ""}`,
+    count: `${spoken}/${segments.length}`,
+    ...(speaking && state("speech") === "now" ? { busy: `${speaking} đang tạo` } : {}),
   };
   const swapped = voiceSwapStage(job, voice.state);
   const frames: Stage = {
@@ -602,7 +606,8 @@ function stages(job: VideoJob, subtitles: boolean): Stage[] {
       label: "Quay cảnh",
       state: state("shots"),
       phases: ["shots"],
-      count: `${shots}/${job.shots.length}${rendering && state("shots") === "now" ? ` · ${rendering} đang quay` : ""}`,
+      count: `${shots}/${job.shots.length}`,
+      ...(rendering && state("shots") === "now" ? { busy: `${rendering} đang quay` } : {}),
     },
     {
       label: assembleLabel(subtitlesBeingMade(job, subtitles)),
@@ -626,7 +631,8 @@ function voiceSwapStage(job: VideoJob, speech: Stage["state"]): Stage[] {
       label: SWAP_LABEL,
       state: done === swaps.length ? "done" : speech,
       phases: [],
-      count: `${done}/${swaps.length}${making ? ` · ${making} đang tạo` : ""}`,
+      count: `${done}/${swaps.length}`,
+      ...(making ? { busy: `${making} đang tạo` } : {}),
     },
   ];
 }
@@ -682,6 +688,7 @@ function MakingSteps({ job, now, subtitles }: { job: VideoJob; now: number; subt
             <span>{stage.label}</span>
           )}
           {stage.count && <span className="text-muted-foreground">{stage.count}</span>}
+          {stage.busy && <span className="text-muted-foreground">{stage.busy}</span>}
           {stage.state !== "next" && stageSec(spent, stage) !== null && (
             <span className="text-muted-foreground">
               {formatClock(stageSec(spent, stage) ?? 0)}
@@ -771,6 +778,7 @@ function VideoCard({
   const shownCost = job ? moneyText(paidSoFar(job)) : null;
 
   let cost: string | null = null;
+  let costLeft: string | null = null;
   let action: ReactNode = null;
   if (staging.status === "staging") {
     action = (
@@ -801,12 +809,8 @@ function VideoCard({
     ) : null;
   } else if (active) {
     const left = stillToPayUsd(job);
-    cost =
-      shownCost === null
-        ? null
-        : left === null
-          ? shownCost
-          : `${shownCost} · còn ${estimateText(left)}`;
+    cost = shownCost;
+    costLeft = shownCost !== null && left !== null ? `còn ${estimateText(left)}` : null;
     action = (
       <HoldButton
         tone="stop"
@@ -981,19 +985,19 @@ function VideoCard({
             onChange={(tempo) => run(() => api.invoke("video:tempo", { ...ids, tempo }))}
           />
         )}
-        {status && (
-          <span
-            className={cn(
-              "text-muted-foreground tabular-nums",
-              (job?.status === "failed" || (job?.status === "done" && job.recutError)) &&
-                "text-destructive-foreground",
-            )}
-          >
-            {status}
-          </span>
-        )}
+        <Facts
+          parts={status}
+          className={cn(
+            "text-muted-foreground tabular-nums",
+            (job?.status === "failed" || (job?.status === "done" && job.recutError)) &&
+              "text-destructive-foreground",
+          )}
+        />
         {cost && !hasPlanTable(job as VideoJob) && (
-          <span className="text-muted-foreground tabular-nums">Đã chi {cost}</span>
+          <Facts
+            parts={[`Đã chi ${cost}`, costLeft]}
+            className="text-muted-foreground tabular-nums"
+          />
         )}
         {job?.offline && active && (
           <Button
@@ -1469,7 +1473,7 @@ function RedoBar({
   const choices = MODEL_KINDS.find((k) => k.kind === kind)?.models ?? [];
   return (
     <fieldset
-      aria-label={`Video #${number} · Cảnh ${shot.index + 1}`}
+      aria-label={`Video #${number}, cảnh ${shot.index + 1}`}
       className="sticky bottom-2 z-10 mt-2.5 flex w-fit max-w-full min-w-0 flex-col gap-1.5 rounded-lg border bg-popover p-1.5 shadow-sm"
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
@@ -1551,8 +1555,12 @@ function RedoBar({
       )}
       <div className="flex flex-wrap items-center gap-2 pl-1">
         <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-          Video #{number} ·{" "}
-          {preview ? capitalized(scenesText(preview.scenes)) : `Cảnh ${shot.index + 1}`}
+          <Facts
+            parts={[
+              `Video #${number}`,
+              preview ? capitalized(scenesText(preview.scenes)) : `Cảnh ${shot.index + 1}`,
+            ]}
+          />
         </span>
         {problem ? (
           <span className="text-xs text-destructive-foreground">{problem}</span>
