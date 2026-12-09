@@ -4,7 +4,9 @@ export interface Release {
   changes: string[];
 }
 
-export const nextBuildChanges: string[] = [];
+export const nextBuildChanges: string[] = [
+  "Khi một câu thoại bị từ chối, video báo đúng câu đó, không gửi lại lời cũ và gợi ý lời khác để tạo tiếp.",
+];
 
 const RELEASES: Release[] = [
   {

@@ -16,7 +16,7 @@ import {
 import { scenesText } from "@shared/line-words";
 import { findHash, matchScripts } from "@shared/mentions";
 import { undoCount } from "@shared/turn-changes";
-import { canFix } from "@shared/video-fix";
+import { canFix, rewordsRefusedLines } from "@shared/video-fix";
 import { useMatches } from "@tanstack/react-router";
 import {
   Check,
@@ -826,6 +826,7 @@ function FixPart({
       }),
     );
   const stale = !job || (job.rev ?? 0) !== part.rev;
+  const applicable = Boolean(job && (canFix(job) || rewordsRefusedLines(job, part.changes)));
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-card p-2.5">
       <p data-selectable>
@@ -838,12 +839,12 @@ function FixPart({
         ) : stale ? (
           <span className="text-chat-meta text-muted-foreground">Video đã thay đổi</span>
         ) : part.priceUsd > 0 ? (
-          <HoldButton size="sm" disabled={!canFix(job)} onHold={apply}>
+          <HoldButton size="sm" disabled={!applicable} onHold={apply}>
             Giữ để sửa
             <ButtonPrice>~{formatCost(part.priceUsd)}</ButtonPrice>
           </HoldButton>
         ) : (
-          <Button size="sm" disabled={!canFix(job)} onClick={apply}>
+          <Button size="sm" disabled={!applicable} onClick={apply}>
             Sửa
           </Button>
         )}

@@ -36,6 +36,7 @@ import {
 } from "../../shared/voice-models";
 import {
   clipHeldForTheSwap,
+  clipSwapsVoice,
   SWAP_MODEL,
   SWAP_PURPOSE,
   type SwappingSegment,
@@ -62,7 +63,12 @@ import {
   silenceLog,
   withNewSound,
 } from "./ffmpeg";
-import { fixtureNetwork, fixtureTimesForShot } from "./fixture-net";
+import {
+  FIXTURE_REFUSAL,
+  fixtureNetwork,
+  fixtureRefuses,
+  fixtureTimesForShot,
+} from "./fixture-net";
 import type { StepPoll } from "./steps";
 
 const isFixture = () => providerMode() === "fixture";
@@ -184,6 +190,9 @@ async function pollReading(job: VideoJob, segment: JobSegment): Promise<StepPoll
     if (fixtureFailed(segment, elapsed, FIXTURE_READING_MS)) {
       return { state: "failed", message: "Lỗi giả lập" };
     }
+    if (fixtureRefuses(segment.text) && elapsed > FIXTURE_READING_MS * 0.6) {
+      return { state: "failed", message: FIXTURE_REFUSAL };
+    }
     if (elapsed < FIXTURE_READING_MS) return { state: "pending" };
     return { state: "done", url: FIXTURE_READING, cost: calculated(usd) };
   }
@@ -216,6 +225,13 @@ export async function pollSegment(job: VideoJob, segment: JobSegment): Promise<S
     const elapsed = elapsedSince(segment);
     if (fixtureFailed(segment, elapsed, FIXTURE_SPEECH_MS)) {
       return { state: "failed", message: "Lỗi giả lập" };
+    }
+    if (
+      !clipSwapsVoice(segment) &&
+      fixtureRefuses(segment.text) &&
+      elapsed > FIXTURE_SPEECH_MS * 0.6
+    ) {
+      return { state: "failed", message: FIXTURE_REFUSAL };
     }
     if (elapsed < FIXTURE_SPEECH_MS) return { state: "pending" };
     return { state: "done", url: "fixture:speech", cost: calculated(usd) };
@@ -403,6 +419,9 @@ export async function pollSwap(job: VideoJob, segment: SwappingSegment): Promise
     const failures = fixtureTimesForShot("HYAN_FIXTURE_SWAP_FAIL", segmentAnchor(segment) + 1);
     if (segment.swap.failures < failures && elapsed > FIXTURE_SWAP_MS * 0.6) {
       return { state: "failed", message: "Lỗi giả lập" };
+    }
+    if (fixtureRefuses(segment.text) && elapsed > FIXTURE_SWAP_MS * 0.6) {
+      return { state: "failed", message: FIXTURE_REFUSAL };
     }
     if (elapsed < FIXTURE_SWAP_MS) return { state: "pending" };
     return { state: "done", url: FIXTURE_SWAP, cost: calculated(usd) };
