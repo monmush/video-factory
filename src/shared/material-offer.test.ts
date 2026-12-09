@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { costToFinishUsd, holdPriceUsd } from "./cost/estimate";
+import { plannedJob } from "./job.fixture";
 import type { LiveDirection, PlannedKeyframe } from "./live-plan";
 import type { MaterialItem } from "./material";
 import {
@@ -9,9 +11,10 @@ import {
   withMaterialAvailability,
   withMaterialKeys,
 } from "./material-offer";
+import { withPlaceOfOldVideo } from "./series-place";
 import type { ShotList } from "./shot-list";
 import type { ShotPlan } from "./shot-plan";
-import type { JobFrame, JobShot, VideoJob } from "./video-job";
+import { frameFor, type JobFrame, type JobShot, type VideoJob } from "./video-job";
 
 const SEATING = [
   { characterId: "a", side: "left", looks: "frame_right" },
@@ -122,6 +125,24 @@ describe("the scene a staging is given", () => {
     expect(materialOffer(input({ others: [other] }))?.scene?.key).toBe("scene");
   });
 
+  it("is never a filed scene with no place recorded", () => {
+    const castOnly = { ...SCENE, madeFrom: [{ assetId: "a", imageIds: ["a1"] }] };
+    expect(materialOffer(input({ items: [castOnly] }))).toBeNull();
+  });
+
+  it("is never a planned master whose key is already filed in another place", () => {
+    const inGarden = staged("first", "2026-11-20", [keyframe("m", "master", "planned-scene")]);
+    const filedInRoom = { ...SCENE, id: "planned-scene" };
+    const offer = materialOffer(
+      input({
+        placeId: "garden",
+        items: [filedInRoom],
+        others: [{ ...inGarden, placeId: "garden" }],
+      }),
+    );
+    expect(offer).toBeNull();
+  });
+
   it("is never the planned master of a staging made in another place", () => {
     const other = staged("first", "2026-11-20", [keyframe("m", "master", "planned-scene")]);
     const elsewhere = { ...other, placeId: "garden" };
@@ -167,6 +188,21 @@ describe("the pictures a staging is offered", () => {
       ["k2", "planned-ba", undefined],
     ]);
     expect(offer?.pictures[1]).toMatchObject({ characterId: "b", people: ["b"] });
+  });
+
+  it("never include planned pictures of a staging made in another place", () => {
+    const sharing = (placeId: string) => ({
+      ...staged("third", "2026-11-01", [
+        keyframe("m", "master", "scene"),
+        keyframe("k", "character", "planned-ba"),
+      ]),
+      placeId,
+    });
+    const newer = [staged("v5", "2026-11-05", [])];
+    const keys = (placeId: string) =>
+      materialOffer(input({ others: [sharing(placeId), ...newer] }))?.pictures.map((p) => p.key);
+    expect(keys("room")).toEqual(["planned-ba"]);
+    expect(keys("garden")).toEqual([]);
   });
 
   it("rest while the latest staging uses or made them; the master never rests", () => {
@@ -298,6 +334,39 @@ describe("what the store holds for a staged video right now", () => {
     expect(moved.shots[0]?.materialClip).toBeUndefined();
     const made = job([frame({ material: "p1", file: "still.png", source: "material" })], []);
     expect(withMaterialAvailability(made, garden)).toBe(made);
+  });
+
+  it("drops the free links of an old staged video pinned to another place on load, so they are priced again", () => {
+    const { placeId: _, ...made } = plannedJob();
+    const wide = made.frames.find((f) => f.kind === "wide") as JobFrame;
+    const moving = made.shots.find(
+      (s) => s.route === "motion" && frameFor(made, s)?.id === wide.id,
+    ) as JobShot;
+    const saved: VideoJob = {
+      ...made,
+      frames: made.frames.map((f) =>
+        f.id === wide.id ? { ...f, material: "m", materialFile: "m.png" } : f,
+      ),
+      shots: made.shots.map((s) =>
+        s.index === moving.index
+          ? { ...s, materialClip: { id: "c", file: "c.mp4", seconds: 9 } }
+          : s,
+      ),
+    };
+    const pinned = withPlaceOfOldVideo(saved, "garden");
+    const filedInRoom = {
+      items: [
+        item("m", { role: "scene" }),
+        item("c", { kind: "clip", pictureId: "m", seconds: 9, motion: "m" }),
+      ],
+      assets: ASSETS,
+    };
+    const loaded = withMaterialAvailability(pinned, filedInRoom);
+    expect(loaded.frames.find((f) => f.id === wide.id)?.materialFile).toBeUndefined();
+    expect(loaded.shots[moving.index]?.materialClip).toBeUndefined();
+    const plain = withPlaceOfOldVideo(made, "garden");
+    expect(costToFinishUsd(loaded)).toBeCloseTo(costToFinishUsd(plain) ?? Number.NaN);
+    expect(holdPriceUsd(loaded)).toBeGreaterThan(holdPriceUsd(pinned));
   });
 
   it("links a keyed picture to its usable file and a motion shot to the shortest clip long enough", () => {

@@ -121,35 +121,39 @@ function filedScene(input: OfferInput): OfferedScene | null {
     item.role === "scene" &&
     item.scene !== undefined &&
     canBeReused(item, input.assets) &&
-    sameSeating(item.scene.seats, input.seating) &&
-    (input.placeId === null || item.madeFrom.some((m) => m.assetId === input.placeId));
+    sameSeating(item.scene.seats, input.seating);
   const best = input.items
     .filter(fits)
     .sort((a, b) => Number(b.kept) - Number(a.kept) || newestFirst(a.source.at, b.source.at))[0];
   return best ? filedSceneOf(input, best) : null;
 }
 
-const inStore = (items: readonly MaterialItem[], key: string) => items.some((i) => i.id === key);
+type PlacedInput = OfferInput & { filed: readonly MaterialItem[] };
 
-function plannedScene(input: OfferInput): OfferedScene | null {
+const filedAnywhere = (input: PlacedInput, key: string) => input.filed.some((i) => i.id === key);
+
+const stagedInSamePlace = (input: OfferInput, j: OfferJob) =>
+  input.placeId !== null && j.placeId === input.placeId;
+
+function plannedScene(input: PlacedInput): OfferedScene | null {
   const found = input.others
     .filter(
       (j) =>
         !sameVideo(input.job)(j) &&
         j.plan &&
         sameSeating(j.plan.seats, input.seating) &&
-        (input.placeId === null || j.placeId === input.placeId),
+        stagedInSamePlace(input, j),
     )
     .map((j) => ({ job: j, master: masterKeyframe(j) }))
     .filter(
       (c): c is { job: OfferJob; master: PlannedKeyframe } =>
-        Boolean(c.master?.material) && !inStore(input.items, c.master?.material as string),
+        Boolean(c.master?.material) && !filedAnywhere(input, c.master?.material as string),
     )
     .sort((a, b) => a.job.createdAt.localeCompare(b.job.createdAt))[0];
   return found ? plannedSceneOf(found.job, found.master) : null;
 }
 
-export const sceneFor = (input: OfferInput) => filedScene(input) ?? plannedScene(input);
+const sceneFor = (input: PlacedInput) => filedScene(input) ?? plannedScene(input);
 
 interface Candidate {
   picture: Omit<OfferedPicture, "alias">;
@@ -213,13 +217,18 @@ const OFFERED_KINDS: Record<string, OfferedPicture["kind"]> = {
   action: "action",
 };
 
-function plannedPictures(input: OfferInput, scene: OfferedScene): Candidate[] {
+function plannedPictures(input: PlacedInput, scene: OfferedScene): Candidate[] {
   return input.others
-    .filter((j) => !sameVideo(input.job)(j) && masterKeyframe(j)?.material === scene.key)
+    .filter(
+      (j) =>
+        !sameVideo(input.job)(j) &&
+        stagedInSamePlace(input, j) &&
+        masterKeyframe(j)?.material === scene.key,
+    )
     .flatMap((j) =>
       (j.live?.plan.keyframes ?? []).flatMap((k): Candidate[] => {
         const kind = OFFERED_KINDS[k.kind];
-        if (!kind || !k.material || inStore(input.items, k.material)) return [];
+        if (!kind || !k.material || filedAnywhere(input, k.material)) return [];
         return [
           {
             picture: {
@@ -272,10 +281,11 @@ function restingKeys(input: OfferInput) {
 const offerOrder = (a: Candidate, b: Candidate) =>
   Number(b.kept) - Number(a.kept) || a.uses - b.uses || newestFirst(a.at, b.at);
 
-const inPlace = (input: OfferInput): OfferInput =>
-  input.placeId === null
-    ? input
-    : { ...input, items: input.items.filter((i) => madeInPlace(i, input.placeId ?? undefined)) };
+const inPlace = (input: OfferInput): PlacedInput => ({
+  ...input,
+  items: input.items.filter((i) => madeInPlace(i, input.placeId ?? undefined)),
+  filed: input.items,
+});
 
 export function materialOffer(given: OfferInput): MaterialOffer | null {
   const input = inPlace(given);

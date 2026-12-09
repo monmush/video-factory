@@ -17,7 +17,6 @@ import {
   unkeptItemsOf,
   usedBy,
 } from "../shared/material";
-import { placeOfVideo } from "../shared/series-place";
 import type { Picture, ShotList } from "../shared/shot-list";
 import type { VideoJob } from "../shared/video-job";
 import { updateAsset } from "./assets";
@@ -198,12 +197,7 @@ export function syncVideoMaterial(job: VideoJob, folder: string): Promise<void> 
   if (job.packedAt || (!finishedVideo(job) && !filedSignature(job))) return Promise.resolve();
   return editMaterial(job.seriesId, async (edit) => {
     const ws = await getWorkspace();
-    const drafts = materialOfVideo(
-      job,
-      await picturesOf(folder),
-      placeOfVideo(job, ws.assets),
-      ws.assets,
-    );
+    const drafts = materialOfVideo(job, await picturesOf(folder), ws.assets);
     removeItems(
       edit,
       supersededItems(edit.material.items.filter(fromVideo(job)), drafts, finishedVideo(job)),
