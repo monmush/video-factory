@@ -369,6 +369,27 @@ describe("what the store holds for a staged video right now", () => {
     expect(holdPriceUsd(loaded)).toBeGreaterThan(holdPriceUsd(pinned));
   });
 
+  it("clears an unused link of a stopped video pinned elsewhere, but not a made still or one in flight", () => {
+    const made = frame({ id: "kf:made", material: "p1", file: "made.png", source: "generated" });
+    const flying = frame({
+      id: "kf:flying",
+      material: "p2",
+      requestId: "r",
+      materialFile: "p2.png",
+    });
+    const unused = frame({ id: "kf:unused", material: "p3", materialFile: "p3.png" });
+    const stopped: VideoJob = {
+      ...job([made, flying, unused], []),
+      status: "stopped",
+      placeId: "garden",
+    };
+    const filedInRoom = { items: [item("p1"), item("p2"), item("p3")], assets: ASSETS };
+    const loaded = withMaterialAvailability(stopped, filedInRoom);
+    expect(loaded.frames[0]).toBe(made);
+    expect(loaded.frames[1]).toBe(flying);
+    expect(loaded.frames[2]?.materialFile).toBeUndefined();
+  });
+
   it("links a keyed picture to its usable file and a motion shot to the shortest clip long enough", () => {
     const next = withMaterialAvailability(job([frame({ material: "p1" })], [motionShot()]), store);
     expect(next.frames[0]?.materialFile).toBe("p1.png");

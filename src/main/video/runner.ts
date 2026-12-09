@@ -700,14 +700,18 @@ async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
   return read;
 }
 
+const plannedAndUnfinished = (job: VideoJob) => Boolean(job.plan) && !finishedVideo(job);
+
 async function withStoreAsItIs(read: LoadedJob[]): Promise<LoadedJob[]> {
-  const staged = read.filter(({ job }) => stagedNotStarted(job));
+  const following = read.filter(({ job }) => plannedAndUnfinished(job));
   const available = new Map<string, (job: VideoJob) => VideoJob>();
-  for (const seriesId of new Set(staged.map(({ job }) => job.seriesId))) {
+  for (const seriesId of new Set(following.map(({ job }) => job.seriesId))) {
     available.set(seriesId, await availabilityIn(seriesId));
   }
   return read.map((loaded) => {
-    const follow = stagedNotStarted(loaded.job) ? available.get(loaded.job.seriesId) : undefined;
+    const follow = plannedAndUnfinished(loaded.job)
+      ? available.get(loaded.job.seriesId)
+      : undefined;
     const job = follow ? follow(loaded.job) : loaded.job;
     return job === loaded.job ? loaded : { ...loaded, job, changed: true };
   });
