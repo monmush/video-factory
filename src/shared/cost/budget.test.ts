@@ -53,7 +53,9 @@ describe("what a budget allows", () => {
 
   it("keeps the series length when it fits, else the longest length that does", () => {
     expect(lengthForBudget(2, 25, TABLE)).toBe(25);
-    expect(lengthForBudget(2, 45, TABLE)).toBe(25);
+    expect(lengthForBudget(2, 45, TABLE)).toBe(15);
+    expect(lengthForBudget(10, 210, TABLE)).toBe(120);
+    expect(lengthForBudget(15, 30, TABLE)).toBe(30);
   });
 
   it("starts a video kept over budget from its own price", () => {

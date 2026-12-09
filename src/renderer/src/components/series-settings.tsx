@@ -3,7 +3,6 @@ import { seriesPickedModels } from "@shared/cost/budget";
 import type { Series, SeriesUpdate } from "@shared/ipc";
 import { resolvedModels } from "@shared/models";
 import {
-  GUIDE_LENGTH_CHOICES,
   GUIDE_SLOT_LABEL,
   GUIDE_SLOTS,
   type GuideEdit,
@@ -11,6 +10,7 @@ import {
   type GuideQuestion,
   type GuideSlot,
   guideFromText,
+  lengthChoices,
   missingCast,
   PRODUCT_MENTION_LABEL,
   PRODUCT_MENTIONS,
@@ -487,11 +487,6 @@ function Question({
       </Button>
     </div>
   );
-}
-
-function lengthChoices(current: number): number[] {
-  const offered: number[] = [...GUIDE_LENGTH_CHOICES];
-  return offered.includes(current) ? offered : [...offered, current].sort((a, b) => a - b);
 }
 
 function ChoiceChip<T extends string | number>({

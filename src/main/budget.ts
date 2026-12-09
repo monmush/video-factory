@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { formatSeconds } from "../shared/board";
 import { usdPerSec } from "../shared/cost/before-staging";
 import {
   autoModel,
-  BUDGET_LENGTH_CHOICES,
   BUDGET_MODEL_ORDER,
   type BudgetModelId,
   type BudgetSaved,
@@ -23,7 +23,7 @@ import { formatCost } from "../shared/credits";
 import type { Series } from "../shared/ipc";
 import { modelName, resolvedModels } from "../shared/models";
 import { finishedScripts } from "../shared/ready-check";
-import { guideFromText, seriesTargetSec } from "../shared/series-guide";
+import { GUIDE_LENGTH_CHOICES, guideFromText, seriesTargetSec } from "../shared/series-guide";
 import { seriesPlaceId } from "../shared/series-place";
 import { stageable } from "../shared/staging-status";
 import { followSeriesModels, type VideoJob } from "../shared/video-job";
@@ -148,13 +148,13 @@ export async function batchBudget(sessionId: string): Promise<BatchBudget | null
 }
 
 const lengthPrices = (model: BudgetModelId, table: PerSecByModel) =>
-  BUDGET_LENGTH_CHOICES.map(
-    (sec) => `${sec} giây ${formatCost(priceAtUsd(sec, model, table))}`,
+  GUIDE_LENGTH_CHOICES.map(
+    (sec) => `${formatSeconds(sec)} ${formatCost(priceAtUsd(sec, model, table))}`,
   ).join(", ");
 
 const longestFor = (usd: number, model: BudgetModelId, table: PerSecByModel) => {
   const sec = longestSecWithin(usd, model, table);
-  return sec >= SHORTEST_BUDGET_SEC ? `dài nhất ${sec} giây` : "không đủ";
+  return sec >= SHORTEST_BUDGET_SEC ? `dài nhất ${formatSeconds(sec)}` : "không đủ";
 };
 
 const startedJob = (job: VideoJob | undefined): job is VideoJob =>

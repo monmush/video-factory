@@ -1,4 +1,6 @@
+import { MAX_TARGET_SEC } from "../board";
 import { type JobModels, resolvedModels, type SeriesModels } from "../models";
+import { GUIDE_LENGTH_CHOICES } from "../series-guide";
 import type { VideoModelId } from "../video-models";
 import { ROOM_ABOVE_ESTIMATE } from "./before-staging";
 
@@ -11,9 +13,7 @@ export const BUDGET_MODEL_ORDER = [
 
 export type BudgetModelId = (typeof BUDGET_MODEL_ORDER)[number];
 
-export const BUDGET_LENGTH_CHOICES = [15, 20, 25, 30, 45, 60] as const;
-
-export const SHORTEST_BUDGET_SEC = BUDGET_LENGTH_CHOICES[0];
+export const SHORTEST_BUDGET_SEC = GUIDE_LENGTH_CHOICES[0];
 
 export interface SeriesBudget {
   usd: number;
@@ -70,7 +70,7 @@ export const priceAtUsd = (seconds: number, model: BudgetModelId, table: PerSecB
   seconds * table[model];
 
 export const longestSecWithin = (usd: number, model: BudgetModelId, table: PerSecByModel) =>
-  Math.floor(usd / table[model] + 1e-9);
+  Math.min(MAX_TARGET_SEC, Math.floor(usd / table[model] + 1e-9));
 
 export const fitsBudget = (priceUsd: number, budgetUsd: number) =>
   priceUsd <= budgetUsd + CENT_ROUNDING_USD;
@@ -95,7 +95,7 @@ export const budgetTooSmall = (usd: number, table: PerSecByModel) =>
   !lengthFitsBudget(usd, SHORTEST_BUDGET_SEC, table);
 
 export function longestLengthWithin(usd: number, table: PerSecByModel): number | null {
-  const fitting = BUDGET_LENGTH_CHOICES.filter((sec) => lengthFitsBudget(usd, sec, table));
+  const fitting = GUIDE_LENGTH_CHOICES.filter((sec) => lengthFitsBudget(usd, sec, table));
   return fitting.at(-1) ?? null;
 }
 

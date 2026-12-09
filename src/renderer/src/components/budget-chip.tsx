@@ -1,5 +1,5 @@
+import { formatSeconds } from "@shared/board";
 import {
-  BUDGET_LENGTH_CHOICES,
   budgetRows,
   budgetTooSmall,
   lengthFitsBudget,
@@ -12,7 +12,7 @@ import {
 import { formatCost } from "@shared/credits";
 import type { Series } from "@shared/ipc";
 import { modelName } from "@shared/models";
-import { seriesTargetSec } from "@shared/series-guide";
+import { lengthChoices, seriesTargetSec } from "@shared/series-guide";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +44,7 @@ export function BudgetChip({ series }: { series: Series }) {
           />
         }
       />
-      <PopoverPopup side="bottom" className="w-80">
+      <PopoverPopup side="bottom" className="w-96">
         {open && <BudgetPanel series={series} onDone={() => setOpen(false)} />}
       </PopoverPopup>
     </Popover>
@@ -127,7 +127,7 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
       {table && seconds !== null && (
         <>
           <div className="flex flex-wrap gap-1.5">
-            {BUDGET_LENGTH_CHOICES.map((sec) => (
+            {lengthChoices(seriesTargetSec(series)).map((sec) => (
               <Button
                 key={sec}
                 variant={sec === seconds ? "secondary" : "outline"}
@@ -136,7 +136,7 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
                 aria-pressed={sec === seconds}
                 onClick={() => setPickedSec(sec)}
               >
-                {sec} giây
+                {formatSeconds(sec)}
               </Button>
             ))}
           </div>
@@ -151,19 +151,19 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
                 )}
               >
                 <span className="min-w-0">
-                  <span className="font-medium">{modelName("speech", row.model)}</span>
-                  {row.auto && (
-                    <span className="ml-1.5 text-xs text-muted-foreground">Tự động chọn</span>
-                  )}
-                  <span className="block text-xs text-muted-foreground">
-                    {row.longestSec >= SHORTEST_BUDGET_SEC
-                      ? `dài nhất ${row.longestSec} giây`
-                      : "không đủ"}
+                  <span className="flex items-baseline gap-1.5 whitespace-nowrap">
+                    <span className="font-medium">{modelName("speech", row.model)}</span>
+                    {row.auto && (
+                      <span className="text-xs text-muted-foreground">Tự động chọn</span>
+                    )}
                   </span>
+                  {row.longestSec >= SHORTEST_BUDGET_SEC && (
+                    <span className="block text-xs text-muted-foreground">
+                      dài nhất {formatSeconds(row.longestSec)}
+                    </span>
+                  )}
                 </span>
-                <span className="shrink-0 tabular-nums">
-                  {row.fits ? formatCost(row.priceUsd) : ""}
-                </span>
+                <span className="shrink-0 tabular-nums">{formatCost(row.priceUsd)}</span>
               </li>
             ))}
           </ul>
@@ -177,7 +177,6 @@ function BudgetPanel({ series, onDone }: { series: Series; onDone: () => void })
           </Button>
         )}
         <Button
-          variant="outline"
           size="sm"
           disabled={busy || seconds === null}
           onClick={() => seconds !== null && void save(amount, seconds)}
