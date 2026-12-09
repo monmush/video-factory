@@ -148,7 +148,7 @@ describe("quit confirmation", () => {
   it("says what keeps being billed, what continues later and what is lost", () => {
     expect(quitConfirmation({ videos: 2, requests: 3, usd: 1.5 }, 1)).toEqual({
       message: "Đang tạo 2 video",
-      detail: `3 yêu cầu đã gửi vẫn chạy và vẫn tính tiền (~$1.50). ${REOPEN} 1 bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.`,
+      detail: `3 yêu cầu đã gửi vẫn chạy và vẫn tính tiền (~$1.50). ${REOPEN} 1 bước đang tạo sẽ dừng khi bạn tắt app. Mở lại rồi bấm tạo lại như cũ để nhận kết quả, không mất thêm chi phí.`,
     });
   });
 
@@ -170,7 +170,7 @@ describe("quit confirmation", () => {
     expect(quitConfirmation(nothing, 2)).toEqual({
       message: "Đang tạo dở",
       detail:
-        "2 bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.",
+        "2 bước đang tạo sẽ dừng khi bạn tắt app. Mở lại rồi bấm tạo lại như cũ để nhận kết quả, không mất thêm chi phí.",
     });
   });
 });
@@ -181,7 +181,7 @@ describe("closing the window", () => {
     expect(windowCloseConfirmation(1)).toEqual({
       message: "Đang tạo dở",
       detail:
-        "1 bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.",
+        "1 bước đang tạo sẽ dừng khi bạn tắt app. Mở lại rồi bấm tạo lại như cũ để nhận kết quả, không mất thêm chi phí.",
     });
   });
 });

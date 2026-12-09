@@ -161,7 +161,7 @@ export interface Confirmation {
 const owed = (usd: number) => `~${formatCost(usd)}`;
 
 const stopsAndResumesFree = (steps: number) =>
-  `${steps} bước đang tạo sẽ dừng khi bạn tắt app. Khi mở lại app sẽ tiếp tục chạy mà không mất thêm chi phí.`;
+  `${steps} bước đang tạo sẽ dừng khi bạn tắt app. Mở lại rồi bấm tạo lại như cũ để nhận kết quả, không mất thêm chi phí.`;
 
 export function quitConfirmation(work: PaidWork, blockingCalls: number): Confirmation | null {
   if (!work.videos && !work.requests && !blockingCalls) return null;
