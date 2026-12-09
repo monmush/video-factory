@@ -8,7 +8,13 @@ import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { builtinRecipe } from "./recipe";
 import { readShotList } from "./shot-list";
 import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
-import { freeSettle, outdatedReasons, readyToMake, stagingStatus } from "./staging-status";
+import {
+  freeSettle,
+  makeableNow,
+  outdatedReasons,
+  readyToMake,
+  stagingStatus,
+} from "./staging-status";
 import { applyLivePlan, followSeriesModels, newJob, type VideoJob } from "./video-job";
 
 const ROOM = "room";
@@ -185,6 +191,21 @@ describe("a staging and the series' place", () => {
       expect(outdatedReasons(started, script(), "garden")).toEqual([]);
       expect(readyToMake(started, script(), "garden")).toBe(true);
     }
+  });
+});
+
+describe("a started video that can be made now", () => {
+  const withRoom = [{ id: ROOM, images: [{ id: "r1" }] as never }];
+
+  it("needs its own place only while a still is left to draw", () => {
+    const stopped = staged({ status: "stopped" });
+    expect(makeableNow(stopped, script(), "garden", [])).toBe(false);
+    expect(makeableNow(stopped, script(), "garden", withRoom)).toBe(true);
+    const allStills = {
+      ...stopped,
+      frames: stopped.frames.map((f) => ({ ...f, file: `${f.id}.png` })),
+    };
+    expect(makeableNow(allStills, script(), "garden", [])).toBe(true);
   });
 });
 

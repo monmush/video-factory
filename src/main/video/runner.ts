@@ -171,6 +171,7 @@ import {
 import { readerModel, readerOf } from "../../shared/speech-reading";
 import {
   freeSettle,
+  makeableNow,
   type OutdatedReason,
   outdatedReasons,
   readyToMake,
@@ -1511,13 +1512,21 @@ export async function runAll(sessionId: string): Promise<null> {
   const all = await assets();
   const toMake = (scriptId: string, job: VideoJob | undefined, placeNow: string | null) => {
     const script = find(scriptId);
-    return Boolean(job && script && readyToMake(job, script, placeNow));
+    return Boolean(job && script && makeableNow(job, script, placeNow, all));
   };
-  const starting = committedIds(session, board.scripts).filter((scriptId) =>
+  const committed = committedIds(session, board.scripts);
+  const placeLost = committed.some((scriptId) => {
+    const job = jobs.get(keyOf(sessionId, scriptId));
+    const script = find(scriptId);
+    return Boolean(
+      job && script && readyToMake(job, script, placeId) && placeNeededButGone(job, all),
+    );
+  });
+  const starting = committed.filter((scriptId) =>
     toMake(scriptId, jobs.get(keyOf(sessionId, scriptId)), placeId),
   );
   if (starting.length) await assertRoomFor(starting.length);
-  const unread = new Set<string>();
+  const refusals = new Set<string>(placeLost ? [PLACE_GONE] : []);
   for (const scriptId of starting) {
     const key = keyOf(sessionId, scriptId);
     const current = jobs.get(key);
@@ -1525,7 +1534,7 @@ export async function runAll(sessionId: string): Promise<null> {
     const voiced = await voiceChoicesOf(current, all);
     const refused = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
     if (refused) {
-      unread.add(refused);
+      refusals.add(refused);
       continue;
     }
     await inCurrentPlace(sessionId, (placeNow) =>
@@ -1539,7 +1548,7 @@ export async function runAll(sessionId: string): Promise<null> {
       ),
     );
   }
-  if (unread.size) throw new Error([...unread].join(". "));
+  if (refusals.size) throw new Error([...refusals].join(". "));
   return null;
 }
 

@@ -1,8 +1,8 @@
 import { stagedToMake } from "./cost/estimate";
 import { productChanged, sameDirection, sameSpokenLines } from "./direction";
 import { failedUnpaid, videoUntouched } from "./edit-in-place";
-import type { Script } from "./ipc";
-import { stagedInAnotherPlace, stagedWithoutPlace } from "./series-place";
+import type { Asset, Script } from "./ipc";
+import { placeNeededButGone, stagedInAnotherPlace, stagedWithoutPlace } from "./series-place";
 import { spokenLines, type VideoJob } from "./video-job";
 
 export type OutdatedReason = "place" | "words" | "product" | "wishes";
@@ -63,6 +63,13 @@ export const readyToMake = (
   script: StagedScript,
   seriesPlaceId: string | null,
 ): job is VideoJob => stagedToMake(job) && outdatedReasons(job, script, seriesPlaceId).length === 0;
+
+export const makeableNow = (
+  job: VideoJob | null | undefined,
+  script: StagedScript,
+  seriesPlaceId: string | null,
+  assets: readonly Pick<Asset, "id" | "images">[],
+): job is VideoJob => readyToMake(job, script, seriesPlaceId) && !placeNeededButGone(job, assets);
 
 export const stagingOutdated = (
   staged: Pick<VideoJob, "lines">,

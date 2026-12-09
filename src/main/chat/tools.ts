@@ -31,7 +31,12 @@ import {
   PRODUCT_MENTIONS,
   seriesTargetSec,
 } from "../../shared/series-guide";
-import { seriesPlaceId, stagedWithoutPlace } from "../../shared/series-place";
+import {
+  PLACE_GONE,
+  placeNeededButGone,
+  seriesPlaceId,
+  stagedWithoutPlace,
+} from "../../shared/series-place";
 import type { PlannedShot } from "../../shared/shot-plan";
 import {
   OUTDATED_TEXT,
@@ -582,6 +587,7 @@ function startRefusal(
   staging: Staging,
   blockers: string[],
   placeId: string | null,
+  assets: readonly Asset[],
 ): string | null {
   if (job?.dubbed) return "video làm theo cách cũ; người dùng tạo lại trong M5 Studio";
   if (blockers.length) return blockers.join("; ");
@@ -593,6 +599,7 @@ function startRefusal(
   if (makingVideo(job)) return "đang tạo";
   if (job.status === "done") return "đã xong";
   if (failedUnpaid(job)) return "dàn dựng bị lỗi trước khi tốn tiền (stage_scripts)";
+  if (placeNeededButGone(job, assets)) return PLACE_GONE;
   return null;
 }
 
@@ -657,6 +664,7 @@ async function videoStarts(sessionId: string, numbers: number[]) {
       await video.stagingOf(sessionId, script.id),
       blockers,
       placeId,
+      ws.assets,
     );
     if (why || !job) {
       skipped.push(`#${number}: ${why ?? "chưa dàn dựng"}`);
