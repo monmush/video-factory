@@ -21,7 +21,7 @@ import { moneyText, paidSoFar } from "../../shared/cost/table";
 import { formatCost } from "../../shared/credits";
 import { directionAt } from "../../shared/direction";
 import { failedUnpaid } from "../../shared/edit-in-place";
-import type { Asset, ChatPart, Script } from "../../shared/ipc";
+import type { Asset, ChatPart, Script, Series } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
 import { scenesText, waitingDrafts } from "../../shared/line-words";
 import { type LeftOutWhy, orderOpen, unsettledIds, type VideoOrder } from "../../shared/make-order";
@@ -77,6 +77,7 @@ import {
   stopsForPreview,
   type VideoJob,
 } from "../../shared/video-job";
+import { findOne, SERIES_WORDS } from "../agent/lookup";
 import {
   inChat,
   outsideError,
@@ -87,7 +88,14 @@ import {
 import { quotedReservation } from "../agent/outside-work";
 import { assertPlanHolds, type Priced } from "../agent/quotes";
 import * as board from "../board";
-import { batchBudget, fitToBudget, pricesText, setBudget, shortenScripts } from "../budget";
+import {
+  batchBudget,
+  fitToBudget,
+  pricesText,
+  seriesPricesText,
+  setBudget,
+  shortenScripts,
+} from "../budget";
 import { commitToVideos } from "../commit-videos";
 import {
   assertNoOpenOrder,
@@ -135,6 +143,7 @@ interface ToolDef<S extends z.ZodRawShape> {
   destructive?: true;
   price?(args: z.infer<z.ZodObject<S>>, host: ToolHost): Promise<Priced>;
   run(args: z.infer<z.ZodObject<S>>, host: ToolHost): Promise<string>;
+  withoutSession?(args: z.infer<z.ZodObject<S>>): Promise<string>;
 }
 
 export interface Tool extends ToolTerms {
@@ -146,6 +155,7 @@ export interface Tool extends ToolTerms {
   destructive?: true;
   price?(args: unknown, host: ToolHost): Promise<Priced>;
   execute(args: unknown, host: ToolHost): Promise<string>;
+  withoutSession?(args: unknown): Promise<string>;
 }
 
 const sessionChanges = oneAtATime();
@@ -172,6 +182,14 @@ const define = <S extends z.ZodRawShape>(def: ToolDef<S>): Tool => ({
   ...(def.readOnly ? { readOnly: def.readOnly } : {}),
   ...(def.destructive ? { destructive: def.destructive } : {}),
   ...(def.price ? { price: pricedBy(def.shape, def.price) } : {}),
+  ...(def.withoutSession
+    ? {
+        withoutSession: (args: unknown) =>
+          (def.withoutSession as NonNullable<typeof def.withoutSession>)(
+            parsedArgs(def.shape, args).data,
+          ),
+      }
+    : {}),
   async execute(args, host) {
     const parsed = parsedArgs(def.shape, args);
     if (def.readOnly) return def.run(parsed.data, host);
@@ -475,6 +493,29 @@ const lineShape = z.object({
   speaker: z.string().describe("@handle của nhân vật"),
   text: z.string().min(1),
 });
+
+const SERIES_REF_ARG = z.string().min(1).describe("id hoặc tên series (list_series)");
+
+const NEEDS_SERIES_OR_SESSION = "Cần series (id từ list_series) hoặc session.";
+
+function needSeries(series: string | undefined): string {
+  if (!series) throw new Error(NEEDS_SERIES_OR_SESSION);
+  return series;
+}
+
+async function seriesRef(ref: string): Promise<Series> {
+  return findOne((await getWorkspace()).series, ref, SERIES_WORDS);
+}
+
+async function budgetSetText(
+  seriesId: string,
+  usd: number | null,
+  seconds: number | undefined,
+): Promise<string> {
+  const saved = await setBudget(seriesId, usd, seconds);
+  if (!saved.budget) return "Đã bỏ ngân sách. Video không còn trần theo ngân sách.";
+  return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Tự động dùng ${saved.modelName}, khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+}
 
 async function seriesOf(sessionId: string) {
   const { ws, session } = await board.findSession(sessionId);
@@ -1227,35 +1268,47 @@ export const TOOLS = [
   define({
     name: "read_prices",
     description:
-      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, và giá một video theo mô hình và độ dài. amount: số tiền một video để biết mỗi mô hình làm được dài nhất bao nhiêu giây. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
-    shape: { amount: z.number().positive().max(100).optional() },
+      "Đọc giá: giá từng kịch bản (giá sau dàn dựng nếu đã dàn dựng, còn lại ước tính theo độ dài), ngân sách mỗi video và trần khi tạo, tổng cả lô, video nào vượt ngân sách hay đang chờ ở trần, và giá một video theo mô hình và độ dài. amount: số tiền một video để biết mỗi mô hình làm được dài nhất bao nhiêu giây. series: id hoặc tên series khác (list_series); khi đó chỉ có ngân sách và giá theo mô hình và độ dài của series đó, không cần phiên. Đọc giá này trước khi nói về tiền hay đề xuất độ dài và mô hình.",
+    shape: {
+      amount: z.number().positive().max(100).optional(),
+      series: SERIES_REF_ARG.optional(),
+    },
     pending: "Xem giá",
     cost: "free",
     reach: "chat-and-outside",
     readOnly: true,
-    async run({ amount }, host) {
+    async run({ amount, series }, host) {
       host.label("Xem giá");
-      return pricesText(host.sessionId, amount);
+      const own = (await seriesOf(host.sessionId)).series;
+      const asked = series ? await seriesRef(series) : own;
+      return asked.id === own.id
+        ? pricesText(host.sessionId, amount)
+        : seriesPricesText(asked.id, amount);
+    },
+    async withoutSession({ amount, series }) {
+      return seriesPricesText((await seriesRef(needSeries(series))).id, amount);
     },
   }),
 
   define({
     name: "set_budget",
-    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series. Miễn phí. usd null là bỏ ngân sách. seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. Tự động chọn mô hình tốt nhất vừa ngân sách; mô hình người dùng chọn tay được giữ. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình Tự động chọn và giá một video.`,
+    description: `Đặt hay bỏ ngân sách mỗi video của series, như ô Ngân sách trong cài đặt series. Miễn phí. usd null là bỏ ngân sách. seconds (tùy chọn) là độ dài video mới của series; bỏ trống thì giữ độ dài hiện tại nếu vừa, không thì lấy độ dài dài nhất vừa ngân sách. series: id hoặc tên series (list_series), bỏ trống là series của phiên này; ngân sách thuộc series nên không cần phiên. Tự động chọn mô hình tốt nhất vừa ngân sách; mô hình người dùng chọn tay được giữ. Mỗi video không bao giờ tự chi quá trần (ngân sách cộng phần dự phòng); hết trần thì video chờ người dùng giữ Tiếp tục. Trả về mô hình Tự động chọn và giá một video.`,
     shape: {
       usd: z.number().positive().max(100).nullable(),
       seconds: z.number().int().min(MIN_TARGET_SEC).max(MAX_TARGET_SEC).optional(),
+      series: SERIES_REF_ARG.optional(),
     },
     pending: "Đặt ngân sách",
     cost: "free",
     destructive: true,
     reach: "chat-and-outside",
-    async run({ usd, seconds }, host) {
-      const { series } = await seriesOf(host.sessionId);
+    async run({ usd, seconds, series }, host) {
+      const target = series ? await seriesRef(series) : (await seriesOf(host.sessionId)).series;
       host.label(usd === null ? "Bỏ ngân sách" : `Ngân sách ${formatCost(usd)}`);
-      const saved = await setBudget(series.id, usd, seconds);
-      if (!saved.budget) return "Đã bỏ ngân sách. Video không còn trần theo ngân sách.";
-      return `Đã đặt ngân sách ${formatCost(saved.budget.usd)} mỗi video, độ dài ${saved.targetSec} giây. Tự động dùng ${saved.modelName}, khoảng ${formatCost(saved.videoUsd ?? 0)} một video; trần khi tạo ${formatCost(ceilingOfBudget(saved.budget.usd))}. Video đang tạo giữ trần cũ.`;
+      return budgetSetText(target.id, usd, seconds);
+    },
+    async withoutSession({ usd, seconds, series }) {
+      return budgetSetText((await seriesRef(needSeries(series))).id, usd, seconds);
     },
   }),
 

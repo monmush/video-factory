@@ -37,3 +37,9 @@ export function findOne<T extends Findable>(
   if (!found.length) throw new Error(words.notFound(ref));
   throw new Error(words.several(ref, found.map(words.line).join("; ")));
 }
+
+export const SERIES_WORDS: LookupWords = {
+  notFound: (ref) => `Không có series "${ref}". Dùng list_series để xem các series.`,
+  several: (ref, list) => `Có nhiều series khớp "${ref}": ${list}. Dùng id của series cần dùng.`,
+  line: (s) => `${s.name} (id ${s.id})`,
+};

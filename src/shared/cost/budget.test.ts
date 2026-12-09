@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { finished, NOW, plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
-import { nextActions, type VideoJob } from "../video-job";
-import { sendsRequest } from "../video-queue";
+import { plannedJob, running, WAN_3_MODELS, withVoices } from "../job.fixture";
+import { followSeriesModels } from "../video-job";
 import {
   autoModel,
   budgetTooSmall,
@@ -11,8 +10,7 @@ import {
   shortestVideoUsd,
   startingCeilingUsd,
 } from "./budget";
-import { batchTotal, madeAgainstBudget, waitsForBudgetChoice } from "./budget-batch";
-import { heldAtCeiling } from "./ceiling";
+import { batchTotal, waitsForBudgetChoice } from "./budget-batch";
 import { tighterLimits } from "./director-limits";
 import { costToFinishUsd, takenFromMaterial } from "./estimate";
 
@@ -53,7 +51,7 @@ describe("what a budget allows", () => {
 
   it("keeps the series length when it fits, else the longest length that does", () => {
     expect(lengthForBudget(2, 25, TABLE)).toBe(25);
-    expect(lengthForBudget(2, 45, TABLE)).toBe(15);
+    expect(lengthForBudget(2, 45, TABLE)).toBe(20);
     expect(lengthForBudget(10, 210, TABLE)).toBe(120);
     expect(lengthForBudget(15, 30, TABLE)).toBe(30);
   });
@@ -92,6 +90,12 @@ describe("a staged video over budget before it starts", () => {
     expect(waitsForBudgetChoice(job, undefined)).toBe(false);
   });
 
+  it("forgets it was brought to the budget once its models change", () => {
+    const fitted = { ...job, fitToBudget: true as const };
+    expect(followSeriesModels(fitted, job.models).fitToBudget).toBe(true);
+    expect(followSeriesModels(fitted, { speech: "happy-wan" }).fitToBudget).toBeUndefined();
+  });
+
   it("starts once kept, and a video already started is never held back by it", () => {
     expect(waitsForBudgetChoice({ ...job, keptOverBudget: true }, exact - 0.5)).toBe(false);
     expect(waitsForBudgetChoice(running(withVoices(job)), exact - 0.5)).toBe(false);
@@ -118,36 +122,5 @@ describe("the batch against its budget", () => {
     expect(total.capUsd).toBe(6);
     expect(total.over).toEqual(["b"]);
     expect(batchTotal(budget, ["a"]).over).toEqual([]);
-  });
-});
-
-describe("the videos made against the budget", () => {
-  const paid = (usd: number): VideoJob => ({
-    ...finished(),
-    ceilingUsd: 2.6,
-    charges: [{ kind: "speech" as const, step: "speech", usd, billed: true, at: NOW }],
-  });
-
-  it("counts the finished videos inside the budget once none waits at its ceiling", () => {
-    const made = madeAgainstBudget([paid(1.9), paid(2.4)], 2);
-    expect(made).toMatchObject({ settled: true, done: 2, inside: 1, capUsd: 4 });
-    expect(made.spentUsd).toBeCloseTo(4.3);
-    const going = { ...running(withVoices(plannedJob())), ceilingUsd: 0.1 };
-    const sends = nextActions(going, new Set()).filter((a) => sendsRequest(going, a));
-    const waiting = heldAtCeiling(going, sends, NOW);
-    expect(madeAgainstBudget([paid(1.9), waiting], 2).settled).toBe(false);
-  });
-
-  it("waits for the videos not started yet before saying how many stayed inside", () => {
-    const made = madeAgainstBudget([paid(1.9), plannedJob()], 2);
-    expect(made.settled).toBe(false);
-    expect(made.capUsd).toBe(4);
-  });
-
-  it("leaves out videos made before the series had a budget", () => {
-    const { ceilingUsd: _, ...before } = paid(7);
-    const made = madeAgainstBudget([paid(1.9), before], 2);
-    expect(made.spentUsd).toBeCloseTo(1.9);
-    expect(made).toMatchObject({ capUsd: 2, done: 1, inside: 1 });
   });
 });

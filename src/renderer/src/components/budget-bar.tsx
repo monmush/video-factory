@@ -1,9 +1,5 @@
-import {
-  type BatchBudget,
-  type BatchLine,
-  batchTotal,
-  madeAgainstBudget,
-} from "@shared/cost/budget-batch";
+import { batchSpending } from "@shared/cost/batch-spending";
+import { type BatchBudget, type BatchLine, batchTotal } from "@shared/cost/budget-batch";
 import { formatCost } from "@shared/credits";
 import type { ShortenReport } from "@shared/ipc";
 import type { VideoJob } from "@shared/video-job";
@@ -227,14 +223,19 @@ export function OverBudgetActions({
 
 export function VideosBudget({
   sessionId,
-  jobs,
+  scriptIds,
+  jobOf,
 }: {
   sessionId: string;
-  jobs: readonly VideoJob[];
+  scriptIds: readonly string[];
+  jobOf: (scriptId: string) => VideoJob | undefined;
 }) {
   const budget = useBatchBudget(sessionId);
-  if (!budget || jobs.length === 0) return null;
-  const made = madeAgainstBudget(jobs, budget.budgetUsd);
+  if (!budget || scriptIds.length === 0) return null;
+  const made = batchSpending(
+    scriptIds.map((id) => ({ priceUsd: lineOf(budget, id)?.usd ?? 0, job: jobOf(id) })),
+    budget.budgetUsd,
+  );
   return (
     <>
       {made.settled && (
@@ -242,7 +243,7 @@ export function VideosBudget({
           {made.done} video xong, {made.inside} video trong ngân sách
         </span>
       )}
-      <TotalAgainstBudget label="Đã chi" usd={made.spentUsd} capUsd={made.capUsd} />
+      <TotalAgainstBudget label="Tổng" usd={made.totalUsd} capUsd={made.capUsd} />
     </>
   );
 }

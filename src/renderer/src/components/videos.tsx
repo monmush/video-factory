@@ -408,7 +408,8 @@ export function VideosToolbar({ sessionId }: { sessionId: string }) {
       )}
       <VideosBudget
         sessionId={sessionId}
-        jobs={batch.sent.flatMap((s) => batch.jobOf(s.id) ?? [])}
+        scriptIds={batch.sent.map((s) => s.id)}
+        jobOf={batch.jobOf}
       />
       <MakeAll sessionId={sessionId} batch={batch} />
     </div>

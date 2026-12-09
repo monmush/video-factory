@@ -63,7 +63,7 @@ export const PRODUCT_MENTION_LABEL: Record<ProductMention, string> = {
   closing: "Giới thiệu cuối video",
 };
 
-export const GUIDE_LENGTH_CHOICES = [15, 30, 45, 60, 90, 120, 150, 180, 210] as const;
+export const GUIDE_LENGTH_CHOICES = [15, 20, 30, 45, 60, 90, 120, 150, 180, 210] as const;
 
 export function lengthChoices(current: number): number[] {
   const offered: number[] = [...GUIDE_LENGTH_CHOICES];

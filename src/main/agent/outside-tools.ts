@@ -67,7 +67,7 @@ import { childPathOrNull } from "../safe-path";
 import { saveNewSeries, saveSeriesChange, startSession } from "../series-actions";
 import { getWorkspace, recordSessionWork, updateSession } from "../store";
 import * as video from "../video/runner";
-import { findOne, matches } from "./lookup";
+import { findOne, matches, SERIES_WORDS } from "./lookup";
 import type { ToolTerms } from "./outside-policy";
 import type { Priced } from "./quotes";
 import { withItems } from "./series-items";
@@ -132,13 +132,6 @@ const KIND_ARG = { character: "character", product: "product", place: "environme
 const PICTURE_LONG_SIDE = 1024;
 const PICTURE_QUALITY = 80;
 
-const seriesWords = {
-  notFound: (ref: string) => `Không có series "${ref}". Dùng list_series để xem các series.`,
-  several: (ref: string, list: string) =>
-    `Có nhiều series khớp "${ref}": ${list}. Dùng id của series cần dùng.`,
-  line: (s: { id: string; name: string }) => `${s.name} (id ${s.id})`,
-};
-
 const assetWords = {
   notFound: (ref: string) => `Thư viện không có "${ref}". Dùng list_library để xem.`,
   several: (ref: string, list: string) =>
@@ -148,7 +141,7 @@ const assetWords = {
 };
 
 function seriesArg(ws: Readonly<Workspace>, ref: string): Series {
-  return findOne(ws.series, ref, seriesWords);
+  return findOne(ws.series, ref, SERIES_WORDS);
 }
 
 export function assetArg(ws: Readonly<Workspace>, ref: string, kind?: AssetKind): Asset {

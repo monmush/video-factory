@@ -4,9 +4,8 @@ import type { Script } from "../ipc";
 import { scriptSeconds } from "../pace";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
-import { fitsBudget, overBudget } from "./budget";
+import { overBudget } from "./budget";
 import { committedUsd } from "./ceiling";
-import { spentUsd } from "./charges";
 import { costToFinishUsd, stagedToMake } from "./estimate";
 
 export interface BatchLine {
@@ -98,31 +97,5 @@ export function batchTotal(budget: BatchBudget, scriptIds: readonly string[]): B
     usd: lines.reduce((n, l) => n + l.usd, 0),
     capUsd: lines.length * budget.budgetUsd,
     over: lines.filter((l) => l.over && !l.kept).map((l) => l.scriptId),
-  };
-}
-
-export interface MadeAgainstBudget {
-  spentUsd: number;
-  capUsd: number;
-  settled: boolean;
-  done: number;
-  inside: number;
-}
-
-const settledStatus = (job: VideoJob) =>
-  !job.atCeiling && (job.status === "done" || job.status === "stopped" || job.status === "failed");
-
-const madeUnderBudget = (job: VideoJob) => job.ceilingUsd !== undefined;
-
-export function madeAgainstBudget(jobs: readonly VideoJob[], budgetUsd: number): MadeAgainstBudget {
-  const counted = jobs.filter((j) => madeUnderBudget(j) || j.status === "idle");
-  const made = counted.filter(madeUnderBudget);
-  const done = made.filter((j) => j.status === "done");
-  return {
-    spentUsd: made.reduce((n, j) => n + spentUsd(j), 0),
-    capUsd: counted.length * budgetUsd,
-    settled: made.length > 0 && jobs.every(settledStatus),
-    done: done.length,
-    inside: done.filter((j) => fitsBudget(spentUsd(j), budgetUsd)).length,
   };
 }

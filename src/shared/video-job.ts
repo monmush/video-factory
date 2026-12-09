@@ -540,7 +540,9 @@ export const soundModelOf = (job: ModelsOfJob, sound?: Pick<JobSound, "model">):
 export function followSeriesModels(job: VideoJob, picked: SeriesModels | undefined): VideoJob {
   if (job.modelsKept || job.dubbed) return job;
   const models = ownOrSeriesModels(picked, job.ownModels);
-  return sameModels(job.models, models) ? job : { ...job, models };
+  if (sameModels(job.models, models)) return job;
+  const { fitToBudget: _fittedOnOtherModels, ...rest } = job;
+  return { ...rest, models };
 }
 
 export function withOwnModel(
