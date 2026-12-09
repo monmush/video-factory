@@ -339,7 +339,7 @@ describe("a paid reading whose result could not be used on this machine", () => 
 
   it("keeps its result through two failures, and Thử lại redoes only the work on it, at no cost", () => {
     const fail = (job: VideoJob) =>
-      localWorkFailed(job, { segment: OFF_SCREEN_SEGMENT }, READ_URL, "disk full");
+      localWorkFailed(job, { segment: OFF_SCREEN_SEGMENT }, "req-read", "disk full");
     expect(segmentOf(fail(answered()))).toMatchObject({ state: "rendering", resultUrl: READ_URL });
     const failed = { ...fail(fail(answered())), status: "failed" as const };
     expect(segmentOf(failed)).toMatchObject({

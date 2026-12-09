@@ -599,7 +599,7 @@ function characterVoicesStage(job: VideoJob): Stage[] {
   const made = (job.voices ?? []).filter((v) => v.toMake);
   if (!made.length) return [];
   const ready = made.filter((v) => v.ready).length;
-  const making = job.status === "running" || made.some((v) => v.requestId && !v.ready);
+  const making = job.status === "running" || made.some((v) => v.requestId && !v.ready && !v.error);
   return [
     {
       label: "Tạo giọng nhân vật",

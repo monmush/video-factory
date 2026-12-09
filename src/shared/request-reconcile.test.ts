@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { ScriptLine } from "./ipc";
 import { AUTO_MODELS } from "./models";
 import {
+  attachRecord,
   openRequests,
   parseLines,
   type RequestRecord,
   reconcileJob,
+  sendingMarks,
   withSending,
 } from "./request-reconcile";
 import { rulesPlan } from "./shot-plan";
+import type { JobSegment } from "./speech";
 import { clearShot } from "./video-fix";
 import { applyPlan, newJob, shotFailed, type VideoJob } from "./video-job";
 
@@ -203,5 +206,98 @@ describe("reconcile on start", () => {
     const shot = marked.shots[0] as VideoJob["shots"][number];
     expect(shotFailed(shot, "x").sending).toBeUndefined();
     expect(clearShot(shot).sending).toBeUndefined();
+  });
+});
+
+describe("a mark whose submit may have reached fal", () => {
+  it("is kept while the app finds out, so the step is not sent again", () => {
+    const marked = withSending(job(), { shot: 0 }, "m");
+    const { job: next } = reconcileJob(marked, [], new Set(["m"]));
+    expect(next.shots[0]?.sending).toBe("m");
+  });
+
+  it("is found on every kind of step, so its attempt file is kept", () => {
+    const swap = {
+      state: "queued" as const,
+      own: { clip: "c.mp4", clipSec: 4, speech: { start: 0, end: 3 } },
+      retried: false,
+      failures: 0,
+    };
+    const withSwap = { ...job(), segments: [segment({ swap })] };
+    const marked = withSending(
+      withSending(
+        withSending(withSwap, { shot: 0 }, "m-shot"),
+        { frame: frameId(withSwap) },
+        "m-frame",
+      ),
+      { swap: "g1" },
+      "m-swap",
+    );
+    expect(sendingMarks(marked).sort()).toEqual(["m-frame", "m-shot", "m-swap"]);
+  });
+
+  it("is dropped when nothing was left uncertain", () => {
+    const marked = withSending(job(), { shot: 0 }, "m");
+    const { job: next } = reconcileJob(marked, [], new Set(["other"]));
+    expect(next.shots[0]?.sending).toBeUndefined();
+  });
+});
+
+const segment = (over: Partial<JobSegment> = {}): JobSegment => ({
+  id: "g1",
+  line: 0,
+  shots: [0],
+  speakerShot: 0,
+  characterId: "a",
+  text: "Con chào ông ạ",
+  frame: "f",
+  hold: 0,
+  state: "queued",
+  retried: false,
+  failures: 0,
+  ...over,
+});
+
+describe("attaching a found request", () => {
+  it("gives a speaking clip its model and length", () => {
+    const base = { ...job(), segments: [segment({ sending: "m" })] };
+    const next = attachRecord(
+      base,
+      { segment: "g1" },
+      rec({ purpose: "video-speech", segment: "g1", attempt: "m", model: "k", seconds: 6 }),
+    );
+    expect(next.segments?.[0]).toMatchObject({
+      state: "rendering",
+      requestId: "r1",
+      model: "k",
+      seconds: 6,
+    });
+    expect(next.segments?.[0]?.sending).toBeUndefined();
+  });
+
+  it("gives a voice swap the sample length it was sent with", () => {
+    const own = { clip: "c.mp4", clipSec: 4, speech: { start: 0, end: 3 } };
+    const swap = { state: "queued" as const, own, sending: "m", retried: false, failures: 0 };
+    const base = { ...job(), segments: [segment({ state: "rendering", swap })] };
+    const next = attachRecord(
+      base,
+      { swap: "g1" },
+      rec({ purpose: "voice-swap", segment: "g1", attempt: "m", sampleSec: 9 }),
+    );
+    expect(next.segments?.[0]?.swap).toMatchObject({
+      state: "rendering",
+      requestId: "r1",
+      sampleSec: 9,
+    });
+  });
+
+  it("never attaches to a step that carries another mark", () => {
+    const marked = withSending(job(), { shot: 0 }, "newer");
+    const next = attachRecord(
+      marked,
+      { shot: 0 },
+      rec({ purpose: "video-shot", shot: 0, attempt: "m", model: "k" }),
+    );
+    expect(next.shots[0]?.requestId).toBeUndefined();
   });
 });

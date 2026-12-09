@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   billedUnitsTrusted,
   listUnitPriceUsd,
@@ -5,20 +6,27 @@ import {
   resultCost,
 } from "../shared/cost/rates";
 import { isNetworkError } from "../shared/net-error";
+import {
+  downloadFailedMessage,
+  type RequestKind,
+  resultLinkGone,
+} from "../shared/request-deadline";
+import { SUBMIT_TIMEOUT_MS, type SubmitAttempt, submitOutcome } from "../shared/submit-attempt";
 import { refreshMediaBalanceSoon } from "./balances";
 import {
   billableUnits,
   type CancelOutcome,
   cancelOutcome,
+  failureInStatus,
   outcomeOnceStarted,
   rejectsTheRequest,
   requestUrl,
   unitPriceFrom,
 } from "./fal-queue";
-import { duringBlockingPaidCall } from "./paid-calls";
-import { submitPaid } from "./paid-submit";
+import { type PaidQueue, submitPaid } from "./paid-submit";
 import { type falClient, getKey } from "./providers";
-import { logUsage, recordFailed, recordSubmitted } from "./usage";
+import { closeSettledAttempt, openAttempt } from "./submit-attempts";
+import { logRequestUsageOnce, recordFailed, recordSubmitted } from "./usage";
 
 export type Fal = Awaited<ReturnType<typeof falClient>>;
 
@@ -68,12 +76,26 @@ function errorMessage(body: unknown, status: number): string {
   return `Lỗi ${status}`;
 }
 
+const FAILED_IN_STATUS = 200;
+
 export class ResultRejected extends Error {
   constructor(
     message: string,
     readonly status: number,
   ) {
     super(message);
+  }
+}
+
+export async function downloadPaid<T>(download: () => Promise<T>): Promise<T> {
+  try {
+    return await download();
+  } catch (error) {
+    const status = (error as { status?: unknown }).status;
+    if (typeof status === "number" && resultLinkGone(status)) {
+      throw new ResultRejected(downloadFailedMessage(status), status);
+    }
+    throw error;
   }
 }
 
@@ -111,53 +133,31 @@ const usageCost = (cost: ResultCost, calculatedIsEstimate: boolean) => ({
   ...(!cost.billed && calculatedIsEstimate ? { costIsEstimate: true } : {}),
 });
 
-type FalCallLog<T> = {
+export type FalCallLog<T> = {
   purpose: string;
   cost: (data: T) => number | null;
   costIsEstimate?: boolean;
 } & Record<string, unknown>;
 
-type FalCallResult<T> = { data: T; requestId: string; cost: ResultCost };
+export type FalCallResult<T> = { data: T; requestId: string; cost: ResultCost };
 
-export function falCall<T>(
-  fal: Fal,
-  endpoint: string,
-  input: Record<string, unknown>,
-  log: FalCallLog<T>,
-  onSubmitted?: (requestId: string) => void,
-): Promise<FalCallResult<T>> {
-  return duringBlockingPaidCall(async () => {
-    const { cost: _, costIsEstimate: __, purpose, ...extra } = log;
-    const requestId = await submitPaid(fal, endpoint, { input });
-    onSubmitted?.(requestId);
-    void recordSubmitted({ provider: "fal", endpoint, purpose, requestId, ...extra }).catch(
-      (error) => console.error("[fal] could not record request", error),
-    );
-    return waitAndCollect(fal, endpoint, requestId, log);
-  });
-}
-
-export function falCollect<T>(
-  fal: Fal,
-  endpoint: string,
-  requestId: string,
-  log: FalCallLog<T>,
-): Promise<FalCallResult<T>> {
-  return duringBlockingPaidCall(() => waitAndCollect(fal, endpoint, requestId, log));
-}
-
-async function waitAndCollect<T>(
+export async function collectResult<T>(
   fal: Fal,
   endpoint: string,
   requestId: string,
   log: FalCallLog<T>,
 ): Promise<FalCallResult<T>> {
   const { cost, purpose, costIsEstimate, ...extra } = log;
-  await fal.queue.subscribeToStatus(endpoint, { requestId });
+  const final = await fal.queue.subscribeToStatus(endpoint, { requestId });
+  const failure = failureInStatus(final);
+  if (failure) {
+    await recordFailed({ provider: "fal", requestId });
+    throw new ResultRejected(failure, FAILED_IN_STATUS);
+  }
   const result = await fetchResult(endpoint, requestId);
   const data = result.data as T;
   const charged = await costOf(endpoint, cost(data), result.billedUnits);
-  await logUsage({
+  await logRequestUsageOnce({
     provider: "fal",
     endpoint,
     purpose,
@@ -171,18 +171,90 @@ async function waitAndCollect<T>(
 
 const RESUBMITTING_IS_OUR_DECISION_NOT_FALS = { "X-Fal-No-Retry": "1" };
 
-export async function falSubmit(
-  fal: Fal,
+export class UncertainSubmission extends Error {
+  constructor(
+    readonly attempt: string,
+    options: { cause: unknown },
+  ) {
+    super((options.cause as Error | undefined)?.message ?? String(options.cause), options);
+  }
+}
+
+async function postOnce(
   endpoint: string,
   input: Record<string, unknown>,
-  log: { purpose: string } & Record<string, unknown>,
+  key: string,
 ): Promise<string> {
-  const requestId = await submitPaid(fal, endpoint, {
-    input,
-    headers: RESUBMITTING_IS_OUR_DECISION_NOT_FALS,
+  const res = await fetch(`https://queue.fal.run/${endpoint}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Key ${key}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...RESUBMITTING_IS_OUR_DECISION_NOT_FALS,
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
   });
-  await recordSubmitted({ provider: "fal", endpoint, requestId, ...log });
+  const body = (await res.json().catch(() => null)) as { request_id?: unknown } | null;
+  if (!res.ok)
+    throw Object.assign(new Error(errorMessage(body, res.status)), { status: res.status });
+  if (typeof body?.request_id !== "string") {
+    throw Object.assign(new Error("Không nhận được mã yêu cầu"), { status: res.status });
+  }
+  return body.request_id;
+}
+
+export async function submitRecorded(unsent: Omit<SubmitAttempt, "at">): Promise<string> {
+  const key = await falKey();
+  const sender: PaidQueue<Record<string, unknown>> = {
+    queue: {
+      async submit(endpoint, input) {
+        await openAttempt({ ...unsent, at: new Date().toISOString() });
+        try {
+          return { request_id: await postOnce(endpoint, input, key) };
+        } catch (error) {
+          if (submitOutcome(error) === "not-sent") {
+            await closeSettledAttempt(unsent.attempt);
+            throw error;
+          }
+          throw new UncertainSubmission(unsent.attempt, { cause: error });
+        }
+      },
+    },
+  };
+  const requestId = await submitPaid(sender, unsent.endpoint, unsent.input);
+  try {
+    await recordSubmitted({
+      provider: "fal",
+      ...unsent.record,
+      requestId,
+      attempt: unsent.attempt,
+    });
+  } catch (error) {
+    throw new UncertainSubmission(unsent.attempt, { cause: error });
+  }
+  await closeSettledAttempt(unsent.attempt);
   return requestId;
+}
+
+export type SubmitLog = { purpose: string; attempt?: string } & Record<string, unknown>;
+
+export async function falSubmit(
+  _client: Fal,
+  endpoint: string,
+  input: Record<string, unknown>,
+  log: SubmitLog,
+  kind: RequestKind,
+): Promise<string> {
+  const { attempt, ...record } = log;
+  return submitRecorded({
+    attempt: attempt ?? randomUUID(),
+    kind,
+    endpoint,
+    input,
+    record: { endpoint, ...record },
+  });
 }
 
 export type FalPoll<T> =
@@ -204,6 +276,11 @@ export async function falPoll<T>(
   if (status.status !== "COMPLETED") {
     return { state: "pending", started: status.status === "IN_PROGRESS" };
   }
+  const failure = failureInStatus(status);
+  if (failure) {
+    await recordFailed({ provider: "fal", requestId });
+    return { state: "failed", message: failure };
+  }
   let result: Awaited<ReturnType<typeof fetchResult>>;
   try {
     result = await fetchResult(endpoint, requestId);
@@ -218,7 +295,7 @@ export async function falPoll<T>(
   const { cost, purpose, keep, ...extra } = log;
   const charged = await costOf(endpoint, cost(data), result.billedUnits);
   const logCharge = async () => {
-    await logUsage({
+    await logRequestUsageOnce({
       provider: "fal",
       endpoint,
       purpose,
@@ -274,6 +351,6 @@ export async function falCancel(endpoint: string, requestId: string): Promise<Ca
   } catch (error) {
     console.warn("[fal] cancel:", (error as Error).message);
   }
-  await recordFailed({ provider: "fal", requestId });
+  if (outcome === "removed") await recordFailed({ provider: "fal", requestId });
   return outcome;
 }

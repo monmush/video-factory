@@ -102,15 +102,21 @@ export async function submitSegment(input: {
   ]);
   const request = { prompt: input.prompt, imageUrl: imageUrl as string, seconds };
   const body = side.swapsVoice ? side.input(request) : side.input({ ...request, voiceUrl });
-  return falSubmit(client, side.endpoint, body, {
-    purpose: "video-speech",
-    model: model.id,
-    seconds,
-    sessionId: job.sessionId,
-    scriptId: job.scriptId,
-    segment: segment.id,
-    attempt: segment.sending,
-  });
+  return falSubmit(
+    client,
+    side.endpoint,
+    body,
+    {
+      purpose: "video-speech",
+      model: model.id,
+      seconds,
+      sessionId: job.sessionId,
+      scriptId: job.scriptId,
+      segment: segment.id,
+      attempt: segment.sending,
+    },
+    "clip",
+  );
 }
 
 export async function submitReading(input: {
@@ -133,14 +139,20 @@ export async function submitReading(input: {
           words,
           await uploadFile(client, samplePath(reader.sample), "audio/mpeg"),
         );
-  return falSubmit(client, voiceModel(model).endpoint, body, {
-    purpose: READ_PURPOSE,
-    model,
-    sessionId: job.sessionId,
-    scriptId: job.scriptId,
-    segment: segment.id,
-    attempt: segment.sending,
-  });
+  return falSubmit(
+    client,
+    voiceModel(model).endpoint,
+    body,
+    {
+      purpose: READ_PURPOSE,
+      model,
+      sessionId: job.sessionId,
+      scriptId: job.scriptId,
+      segment: segment.id,
+      attempt: segment.sending,
+    },
+    "clip",
+  );
 }
 
 const readingModel = (segment: JobSegment): VoiceModelId | null =>
@@ -356,15 +368,21 @@ export async function submitSwap(input: {
     uploadClipForTheSwap(client, input.clipPath, segment.swap.own.clipSec),
     uploadFile(client, input.samplePath, "audio/mpeg"),
   ]);
-  return falSubmit(client, VOICE_SWAP_ENDPOINT, swapInput(videoUrl, sampleUrl, input.prompt), {
-    purpose: SWAP_PURPOSE,
-    model: SWAP_MODEL.id,
-    sampleSec: input.sampleSec,
-    sessionId: job.sessionId,
-    scriptId: job.scriptId,
-    segment: segment.id,
-    attempt: segment.swap.sending,
-  });
+  return falSubmit(
+    client,
+    VOICE_SWAP_ENDPOINT,
+    swapInput(videoUrl, sampleUrl, input.prompt),
+    {
+      purpose: SWAP_PURPOSE,
+      model: SWAP_MODEL.id,
+      sampleSec: input.sampleSec,
+      sessionId: job.sessionId,
+      scriptId: job.scriptId,
+      segment: segment.id,
+      attempt: segment.swap.sending,
+    },
+    "clip",
+  );
 }
 
 const FIXTURE_SWAP_MS = 3000;

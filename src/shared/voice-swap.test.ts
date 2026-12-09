@@ -285,17 +285,18 @@ describe("the new voice and the lips", () => {
 });
 
 describe("a paid replacement whose result could not be used on this machine", () => {
+  const SWAP_REQUEST = `req-swap-${FIRST}`;
   const answered = () => swapAnswered(swapSent(clipHeard(clipSent(onLite()))));
   const failedTwice = () =>
     localWorkFailed(
-      localWorkFailed(answered(), { swap: FIRST }, SWAP_URL, "disk full"),
+      localWorkFailed(answered(), { swap: FIRST }, SWAP_REQUEST, "disk full"),
       { swap: FIRST },
-      SWAP_URL,
+      SWAP_REQUEST,
       "disk full",
     );
 
   it("keeps the request and its result, tries the work once more, then fails", () => {
-    const once = localWorkFailed(answered(), { swap: FIRST }, SWAP_URL, "disk full");
+    const once = localWorkFailed(answered(), { swap: FIRST }, SWAP_REQUEST, "disk full");
     expect(segmentOf(once).swap).toMatchObject({
       state: "rendering",
       requestId: "req-swap-line-1-1",
@@ -324,6 +325,16 @@ describe("a paid replacement whose result could not be used on this machine", ()
     expect(swapCost.toMakeUsd(failed)).toBeCloseTo(swapCost.toMakeUsd(answered()));
     const resumed = resumeJob(failed, LATER);
     expect(segmentOf(resumed).swap).toMatchObject({ state: "rendering", resultUrl: SWAP_URL });
+  });
+
+  it("is given up when the free retry fails again, so the next press is priced", () => {
+    const failed = { ...failedTwice(), status: "failed" as const };
+    const again = retryShot(failed, segmentOf(failed).speakerShot as number, LATER);
+    const lost = localWorkFailed(again, { swap: FIRST }, SWAP_REQUEST, "disk full");
+    expect(segmentOf(lost).swap).toMatchObject({ state: "failed", requestId: undefined });
+    const refused = stepReportedFailure(again, { swap: FIRST }, "refused");
+    expect(segmentOf(refused).swap).toMatchObject({ state: "failed", requestId: undefined });
+    expect(swapCost.toMakeUsd(refused)).toBeGreaterThan(swapCost.toMakeUsd(failed));
   });
 });
 

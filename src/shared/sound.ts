@@ -1,3 +1,4 @@
+import type { CancelAsked } from "./request-deadline";
 export type SoundRole = "ambience" | "spot";
 
 export interface SoundCue {
@@ -24,6 +25,7 @@ export interface JobSound extends SoundAsk {
   requestId?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;
@@ -185,6 +187,27 @@ export function soundAttemptFailed(sound: JobSound, message: string): JobSound {
     submittedAt: undefined,
     sending: undefined,
     resultUrl: undefined,
+    attempts,
+    error: message,
+    ...(attempts >= MAX_SOUND_ATTEMPTS ? { dropped: true } : {}),
+  };
+}
+
+export const soundGaveUp = (sound: JobSound, message: string): JobSound => ({
+  ...sound,
+  requestId: undefined,
+  submittedAt: undefined,
+  sending: undefined,
+  resultUrl: undefined,
+  attempts: sound.attempts + 1,
+  error: message,
+  dropped: true,
+});
+
+export function soundLocalWorkFailed(sound: JobSound, message: string): JobSound {
+  const attempts = sound.attempts + 1;
+  return {
+    ...sound,
     attempts,
     error: message,
     ...(attempts >= MAX_SOUND_ATTEMPTS ? { dropped: true } : {}),

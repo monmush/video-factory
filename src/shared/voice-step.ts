@@ -1,3 +1,5 @@
+import type { CancelAsked } from "./request-deadline";
+import { requestKept, triedOnceMore } from "./speech";
 import type { VoiceTraits } from "./voices";
 
 export interface JobVoice {
@@ -11,8 +13,10 @@ export interface JobVoice {
   preset?: string;
   toMake?: true;
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;
@@ -86,9 +90,9 @@ export function keptVoices<J extends VoicedJob>(job: J, choices: readonly VoiceC
 
 export const voiceToSend = (v: JobVoice) => !v.ready && !v.requestId && !v.error;
 
-export const voiceInFlight = (v: JobVoice) => !v.ready && Boolean(v.requestId);
+export const voiceInFlight = (v: JobVoice) => !v.ready && Boolean(v.requestId) && !v.error;
 
-export const voiceFailed = (v: JobVoice) => !v.ready && !v.requestId && Boolean(v.error);
+export const voiceFailed = (v: JobVoice) => !v.ready && Boolean(v.error);
 
 const notSent = {
   requestId: undefined,
@@ -105,8 +109,21 @@ export function voiceAttemptFailed(v: JobVoice, message: string): JobVoice {
   return v.retried ? { ...reset, error: message } : { ...reset, retried: true, error: undefined };
 }
 
-export const voiceRetried = (v: JobVoice): JobVoice =>
-  voiceFailed(v) ? { ...v, retried: false, error: undefined } : v;
+export const voiceGaveUp = (v: JobVoice, message: string): JobVoice => ({
+  ...v,
+  ...notSent,
+  retried: true,
+  error: message,
+});
+
+export function voiceLocalWorkFailed(v: JobVoice, message: string): JobVoice {
+  return v.retried ? { ...v, error: message } : { ...v, retried: true };
+}
+
+export const voiceRetried = (v: JobVoice): JobVoice => {
+  if (!voiceFailed(v)) return v;
+  return requestKept(v) ? triedOnceMore(v) : { ...v, retried: false, error: undefined };
+};
 
 export const voiceMade = (v: JobVoice): JobVoice => ({
   ...v,

@@ -19,6 +19,7 @@ export const nextBuildChanges: string[] = [
   "Video tạo riêng chỉ dừng để nghe và xem cảnh chính khi series chưa có video nào đã tải về.",
   "Ở bước Kịch bản, giữ một nút để tạo hết video: ứng dụng tự dàn dựng rồi tạo video.",
   "Thiết lập của series hiện ngay trên trang series: đổi độ dài, thêm sản phẩm hay sửa định hướng là lưu luôn.",
+  "Mất mạng hoặc tắt app giữa chừng không còn làm một bước bị tính tiền hai lần.",
 ];
 
 const RELEASES: Release[] = [

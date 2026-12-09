@@ -1,5 +1,5 @@
 import { segmentAskedSec, segmentModelOf } from "../model-requests";
-import { isRead, type JobSegment, resultKept } from "../speech";
+import { isRead, type JobSegment, requestKept } from "../speech";
 import type { JobCut, VideoJob } from "../video-job";
 import { swapsVoice } from "../video-models";
 import { SWAP_LABEL, swapping, swapSentSec } from "../voice-swap";
@@ -36,7 +36,7 @@ const madeWithoutCharge = (s: JobSegment) =>
 const sentOrMade = (s: JobSegment) =>
   s.swap?.state === "rendering" ||
   s.swap?.state === "done" ||
-  Boolean(s.swap && resultKept(s.swap));
+  Boolean(s.swap && requestKept(s.swap));
 
 function inUse(cut: JobCut): PaidItem[] {
   return (cut.segments ?? []).flatMap((s): PaidItem[] =>

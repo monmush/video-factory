@@ -4,6 +4,7 @@ import { shotAskedSec, shotModelOf } from "../model-requests";
 import { stagedWithoutPlace } from "../series-place";
 import { type JobSound, type SoundAsk, soundInFlight, soundToSend } from "../sound";
 import { soundUsd } from "../sound-models";
+import { requestKept } from "../speech";
 import {
   frameFor,
   frameModelId,
@@ -98,7 +99,7 @@ export function inFlightUsd(job: VideoJob): number {
 export function costToFinishUsd(job: VideoJob): number | null {
   if (!job.plan) return null;
   const shots = job.shots
-    .filter((s) => s.state !== "done" && s.state !== "rendering")
+    .filter((s) => s.state !== "done" && s.state !== "rendering" && !requestKept(s))
     .reduce((n, s) => n + shotToMakeUsd(job, s), 0);
   return (
     stillsToMakeUsd(job) +

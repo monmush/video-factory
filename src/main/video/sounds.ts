@@ -79,6 +79,7 @@ const generatedEffects: SoundMaker = {
         sound: sound.id,
         attempt: sound.sending,
       },
+      "sound",
     );
     return { requestId, model: model.id };
   },

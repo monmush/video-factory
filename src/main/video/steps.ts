@@ -257,6 +257,7 @@ export async function submitFrame(
       frame: frame.id,
       attempt: frame.sending,
     },
+    "still",
   );
 }
 
@@ -444,14 +445,20 @@ export async function submitLiveFrame(
   }
   const client = await fal();
   const input = await resolveInput(client, withCorrections(body, frame), paths);
-  const requestId = await falSubmit(client, endpoint, input, {
-    purpose: "video-frame",
-    model: frameModelId(job, frame),
-    sessionId: job.sessionId,
-    scriptId: job.scriptId,
-    frame: frame.id,
-    attempt: frame.sending,
-  });
+  const requestId = await falSubmit(
+    client,
+    endpoint,
+    input,
+    {
+      purpose: "video-frame",
+      model: frameModelId(job, frame),
+      sessionId: job.sessionId,
+      scriptId: job.scriptId,
+      frame: frame.id,
+      attempt: frame.sending,
+    },
+    "still",
+  );
   return { requestId, endpoint };
 }
 
@@ -497,15 +504,21 @@ export async function submitMotion(
   }
   const client = await fal();
   const input = await resolveInput(client, body, new Map([["keyframe", { path: framePath }]]));
-  const requestId = await falSubmit(client, endpoint, input, {
-    purpose: "video-shot",
-    model: model.id,
-    seconds: motionSec(model, liveSeconds(job, shot)),
-    sessionId: job.sessionId,
-    scriptId: job.scriptId,
-    shot: shot.index,
-    attempt: shot.sending,
-  });
+  const requestId = await falSubmit(
+    client,
+    endpoint,
+    input,
+    {
+      purpose: "video-shot",
+      model: model.id,
+      seconds: motionSec(model, liveSeconds(job, shot)),
+      sessionId: job.sessionId,
+      scriptId: job.scriptId,
+      shot: shot.index,
+      attempt: shot.sending,
+    },
+    "clip",
+  );
   return { requestId, endpoint, model: model.id };
 }
 

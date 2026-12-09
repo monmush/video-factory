@@ -1,5 +1,5 @@
 import { segmentAskedSec, segmentEstimateUsd } from "../model-requests";
-import { isRead, type JobSegment, resultKept } from "../speech";
+import { isRead, type JobSegment, requestKept } from "../speech";
 import { READ_LABEL } from "../speech-reading";
 import type { JobCut, VideoJob } from "../video-job";
 import type { ChargeKind, PaidItem } from "./charges";
@@ -51,7 +51,7 @@ function steps(job: VideoJob): StepEstimate[] {
 
 const toMakeUsd = (job: VideoJob) =>
   (job.segments ?? [])
-    .filter((s) => s.state !== "done" && s.state !== "rendering" && !s.swap && !resultKept(s))
+    .filter((s) => s.state !== "done" && s.state !== "rendering" && !s.swap && !requestKept(s))
     .reduce((n, s) => n + segmentUsd(job, s), 0);
 
 const inFlightUsd = (job: VideoJob) =>

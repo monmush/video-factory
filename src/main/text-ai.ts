@@ -1,5 +1,5 @@
 import { askClaudeCode } from "./claude-code";
-import { falCall } from "./fal";
+import { orderIdentity, orderPaid } from "./paid-order";
 import { falClient, providerMode } from "./providers";
 import { readSettings } from "./settings";
 import { type TextAiMode, type TextAsk, textAsker } from "./text-route";
@@ -84,24 +84,29 @@ function askOwnClaude(input: TextAsk): Promise<string> {
 function askPaidText(input: TextAsk): Promise<string> {
   return queues.fal(async () => {
     const fal = await falClient();
-    const { data } = await falCall<{ output: string; usage?: { cost?: number } }>(
+    const body = {
+      model: FAL_MODEL,
+      prompt: input.prompt,
+      system_prompt: input.system,
+      temperature: input.temperature ?? 0.8,
+    };
+    const output = await orderPaid<{ output: string; usage?: { cost?: number } }, string>(
       fal,
-      FAL_ENDPOINT,
       {
-        model: FAL_MODEL,
-        prompt: input.prompt,
-        system_prompt: input.system,
-        temperature: input.temperature ?? 0.8,
+        identity: orderIdentity(FAL_ENDPOINT, JSON.stringify(body)),
+        kind: "text",
+        request: async () => ({ endpoint: FAL_ENDPOINT, input: body }),
+        log: {
+          purpose: input.purpose,
+          model: FAL_MODEL,
+          sessionId: input.sessionId,
+          cost: (d) => d.usage?.cost ?? null,
+        },
       },
-      {
-        purpose: input.purpose,
-        model: FAL_MODEL,
-        sessionId: input.sessionId,
-        cost: (d) => d.usage?.cost ?? null,
-      },
+      async ({ data }) => data.output,
     );
     if (input.signal?.aborted) throw stopped();
-    return data.output;
+    return output;
   }, input.signal);
 }
 

@@ -31,7 +31,7 @@ const otherRunningInSeries = (job: VideoJob, all: readonly VideoJob[]) =>
 const madeHere = (frame: JobFrame) =>
   Boolean(frame.file) && frame.source === "generated" && !frame.check;
 
-const beingSent = (frame: JobFrame) => Boolean(frame.requestId || frame.sending);
+const beingSent = (frame: JobFrame) => !frame.error && Boolean(frame.requestId || frame.sending);
 
 const stillToMake = (other: VideoJob, frame: JobFrame, job: VideoJob) =>
   !frame.file && (beingSent(frame) || (!frame.error && queuedBefore(other, job) < 0));
@@ -109,7 +109,8 @@ export function sharedClip(
 
 const voiceStillToMake = (other: VideoJob, voice: JobVoice, job: VideoJob) =>
   !voice.ready &&
-  (Boolean(voice.requestId || voice.sending) || (!voice.error && queuedBefore(other, job) < 0));
+  !voice.error &&
+  (Boolean(voice.requestId || voice.sending) || queuedBefore(other, job) < 0);
 
 export const sharedVoice = (
   job: VideoJob,

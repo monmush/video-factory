@@ -19,6 +19,7 @@ export const COPY_ROOM_MARGIN_BYTES = 256 * 1024 * 1024;
 const NEVER_COPIED_AT_TOP: ReadonlySet<string> = new Set([
   "secrets.json",
   "storage.json",
+  "orders.json",
   DATA_COPY_FILE,
 ]);
 const RECORD_FILE = /\.jsonl?$/;

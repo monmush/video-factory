@@ -22,6 +22,14 @@ export function billableUnits(headers: Pick<Headers, "get">): number | null {
 export const rejectsTheRequest = (status: number) =>
   status >= 400 && status < 500 && status !== 429;
 
+const said = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
+
+export function failureInStatus(status: unknown): string | null {
+  const s = status as { status?: unknown; error?: unknown; error_type?: unknown } | null;
+  if (s?.status !== "COMPLETED") return null;
+  return said(s.error) ?? said(s.error_type);
+}
+
 export type CancelOutcome = "removed" | "may-complete" | "completed" | "unknown";
 
 const CANCEL_OUTCOME: Record<number, CancelOutcome> = {

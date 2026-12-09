@@ -20,12 +20,14 @@ import { cleanVoiceText, type VoiceTraits } from "../shared/voices";
 import {
   type Canceller,
   type CancelOutcome,
+  downloadPaid,
   type Fal,
-  falCall,
   falCancel,
   falPoll,
   falSubmit,
+  ResultRejected,
 } from "./fal";
+import { orderIdentity, orderPaid } from "./paid-order";
 import { voicesDir } from "./paths";
 import { falClient, providerMode } from "./providers";
 import { childPath } from "./safe-path";
@@ -100,7 +102,9 @@ async function keep(source: string, file: string): Promise<void> {
   const tmp = samplePath(`${file}.${randomUUID()}.tmp.mp3`);
   try {
     await voiceSample(source, tmp);
-    if ((await probeSeconds(tmp)) < SHORTEST_SAMPLE_SEC) throw new Error("Giọng tạo ra quá ngắn");
+    if ((await probeSeconds(tmp)) < SHORTEST_SAMPLE_SEC) {
+      throw new ResultRejected("Giọng tạo ra quá ngắn", 200);
+    }
     await rename(tmp, samplePath(file));
   } finally {
     await rm(tmp, { force: true });
@@ -114,7 +118,7 @@ async function keepDownload(url: string, file: string): Promise<void> {
     return;
   }
   const parsed = new URL(url);
-  if (parsed.protocol !== "https:") throw new Error("Đường dẫn tải không hợp lệ");
+  if (parsed.protocol !== "https:") throw new ResultRejected("Đường dẫn tải không hợp lệ", 200);
   const res = await fetch(parsed, { signal: AbortSignal.timeout(120_000) });
   if (!res.ok) {
     throw Object.assign(new Error(`Không tải được (${res.status})`), { status: res.status });
@@ -138,16 +142,26 @@ async function makeNow(plan: VoicePlan, file: string): Promise<ResultCost> {
     await keepDownload("fixture:voice", file);
     return calculated(usd);
   }
-  const { data, cost } = await falCall<Result>(await fal(), plan.model.endpoint, plan.input, {
-    purpose: PURPOSE,
-    cost: () => usd,
-    costIsEstimate: true,
-    voiceModel: plan.model.id,
-  });
-  const url = data.audio?.url;
-  if (!url) throw new Error("Không nhận được giọng nói");
-  await keepDownload(url, file);
-  return cost;
+  return orderPaid<Result, ResultCost>(
+    await fal(),
+    {
+      identity: orderIdentity(PURPOSE, plan.identity),
+      kind: "voice",
+      request: async () => ({ endpoint: plan.model.endpoint, input: plan.input }),
+      log: {
+        purpose: PURPOSE,
+        cost: () => usd,
+        costIsEstimate: true,
+        voiceModel: plan.model.id,
+      },
+    },
+    async ({ data, cost }) => {
+      const url = data.audio?.url;
+      if (!url) throw new ResultRejected("Không nhận được giọng nói", 200);
+      await downloadPaid(() => keepDownload(url, file));
+      return cost;
+    },
+  );
 }
 
 function makeOnce(plan: VoicePlan, file: string): Promise<ResultCost> {
@@ -224,6 +238,7 @@ export async function submitVoice(job: VideoJob, voice: JobVoice): Promise<strin
       voice: voice.characterId,
       attempt: voice.sending,
     },
+    "voice",
   );
 }
 

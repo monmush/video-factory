@@ -1,7 +1,7 @@
 import type { AssetKind, DescribeResult } from "../shared/ipc";
 import { askClaudeCode } from "./claude-code";
-import { falCall } from "./fal";
 import { uploadImages } from "./fal-upload";
+import { fileHash, orderIdentity, orderPaid } from "./paid-order";
 import { falClient, providerMode } from "./providers";
 import { readSettings } from "./settings";
 import { askText } from "./text-ai";
@@ -124,18 +124,31 @@ export async function describeAsset(
   }
 
   const fal = await falClient();
-  const image_urls = await uploadImages(fal, images, 1280);
-  const { data } = await falCall<{ output: string; usage?: { cost?: number } }>(
+  type Answer = { output: string; usage?: { cost?: number } };
+  const data = await orderPaid<Answer, Answer>(
     fal,
-    FAL_ENDPOINT,
     {
-      model: FAL_MODEL,
-      prompt: user,
-      system_prompt: system,
-      image_urls,
-      temperature: 0.4,
+      identity: orderIdentity(
+        FAL_ENDPOINT,
+        FAL_MODEL,
+        system,
+        user,
+        ...(await Promise.all(images.map(fileHash))),
+      ),
+      kind: "text",
+      request: async () => ({
+        endpoint: FAL_ENDPOINT,
+        input: {
+          model: FAL_MODEL,
+          prompt: user,
+          system_prompt: system,
+          image_urls: await uploadImages(fal, images, 1280),
+          temperature: 0.4,
+        },
+      }),
+      log: { purpose, model: FAL_MODEL, images: images.length, cost: (d) => d.usage?.cost ?? null },
     },
-    { purpose, model: FAL_MODEL, images: image_urls.length, cost: (d) => d.usage?.cost ?? null },
+    async ({ data }) => data,
   );
   return { description: data.output.trim(), source: "fal", cost: data.usage?.cost ?? null };
 }

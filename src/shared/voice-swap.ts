@@ -1,11 +1,13 @@
 import { type MishapKind, withMishaps } from "./mishaps";
+import type { CancelAsked } from "./request-deadline";
 import {
   isRead,
   type JobSegment,
-  resultKept,
+  requestKept,
   type SegmentState,
   type SpeechBounds,
   speechCutOff,
+  triedOnceMore,
 } from "./speech";
 import { SWAP_CLIP_MIN_SEC, swapsVoice, videoModel } from "./video-models";
 
@@ -31,8 +33,10 @@ export interface VoiceSwap {
   state: SegmentState;
   own: SpokenTake;
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   sampleSec?: number;
   costUsd?: number | null;
@@ -122,8 +126,8 @@ export const swapFailed = (seg: JobSegment): seg is SwappingSegment =>
   seg.state === "failed" && seg.swap?.state === "failed";
 
 const swapAgain = (swap: VoiceSwap): VoiceSwap =>
-  resultKept(swap)
-    ? { ...swap, state: "rendering", retried: false, error: undefined }
+  requestKept(swap)
+    ? { ...triedOnceMore(swap), state: "rendering" }
     : { ...clearedSwapRequest(swap), state: "queued", retried: false, error: undefined };
 
 export const swapRetried = (seg: SwappingSegment): JobSegment => ({

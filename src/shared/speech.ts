@@ -1,6 +1,7 @@
 import { splitTrailingCue } from "./cues";
 import { type Mishap, SPEECH_CUT_OFF, withMishaps } from "./mishaps";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
+import type { CancelAsked } from "./request-deadline";
 import { type Alignment, estimatePartSec, type LineChars } from "./shot-plan";
 import type { JobShot } from "./video-job";
 import { longerSpeechSec, SPEECH_MARGIN_SEC, videoModel } from "./video-models";
@@ -35,8 +36,10 @@ export interface JobSegment extends SpeechSegment {
   seconds?: number;
   atLeastSec?: number;
   requestId?: string;
+  lastTryOf?: string;
   submittedAt?: string;
   sending?: string;
+  cancelAsked?: CancelAsked;
   resultUrl?: string;
   costUsd?: number | null;
   costBilled?: boolean;
@@ -187,8 +190,23 @@ export const segmentGaveUp = (seg: JobSegment, message: string): JobSegment => (
   error: message,
 });
 
-export const resultKept = (item: { requestId?: string; resultUrl?: string }) =>
-  Boolean(item.requestId && item.resultUrl);
+export const requestKept = (item: { requestId?: string }) => Boolean(item.requestId);
+
+export const triedOnceMore = <T extends { requestId?: string }>(item: T) => ({
+  ...item,
+  retried: true,
+  error: undefined,
+  lastTryOf: item.requestId,
+});
+
+export const onLastTry = (item: { requestId?: string; lastTryOf?: string }) =>
+  Boolean(item.requestId) && item.lastTryOf === item.requestId;
+
+export const asksForANewResult = (
+  kept: { requestId?: string; model?: string },
+  note: string | undefined,
+  model: string | undefined,
+) => !requestKept(kept) || Boolean(note?.trim()) || (model !== undefined && model !== kept.model);
 
 export function segmentLocalWorkFailed(seg: JobSegment, message: string): JobSegment {
   const failures = seg.failures + 1;
@@ -198,9 +216,7 @@ export function segmentLocalWorkFailed(seg: JobSegment, message: string): JobSeg
 }
 
 export const segmentRetried = (seg: JobSegment): JobSegment =>
-  resultKept(seg)
-    ? { ...seg, state: "rendering", retried: false, error: undefined }
-    : segmentTriedAfresh(seg);
+  requestKept(seg) ? { ...triedOnceMore(seg), state: "rendering" } : segmentTriedAfresh(seg);
 
 export const segmentWithdrawn = (seg: JobSegment, state: "queued" | "stopped"): JobSegment => ({
   ...clearedRequest(seg),
