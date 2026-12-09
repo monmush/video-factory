@@ -63,6 +63,7 @@ import { isSpeakerUnseen } from "../../shared/formats";
 import type { Asset, Script, Series, Session, TurnChange, Workspace } from "../../shared/ipc";
 import { withWordDraft } from "../../shared/line-words";
 import { finishedVideo, plannedMotion } from "../../shared/material";
+import { withMaterialAvailability } from "../../shared/material-offer";
 import {
   type MishapKind,
   mishapOfError,
@@ -702,11 +703,23 @@ async function readJobs(ws: Workspace): Promise<LoadedJob[]> {
 
 const plannedAndUnfinished = (job: VideoJob) => Boolean(job.plan) && !finishedVideo(job);
 
-async function withStoreAsItIs(read: LoadedJob[]): Promise<LoadedJob[]> {
+async function availabilityOnLoad(
+  seriesId: string,
+  assets: readonly Asset[],
+): Promise<(job: VideoJob) => VideoJob> {
+  try {
+    return await availabilityIn(seriesId);
+  } catch (error) {
+    console.error(`[material] could not read Tư liệu of ${seriesId}; no links kept`, error);
+    return (job) => withMaterialAvailability(job, { items: [], assets });
+  }
+}
+
+async function withStoreAsItIs(read: LoadedJob[], assets: readonly Asset[]): Promise<LoadedJob[]> {
   const following = read.filter(({ job }) => plannedAndUnfinished(job));
   const available = new Map<string, (job: VideoJob) => VideoJob>();
   for (const seriesId of new Set(following.map(({ job }) => job.seriesId))) {
-    available.set(seriesId, await availabilityIn(seriesId));
+    available.set(seriesId, await availabilityOnLoad(seriesId, assets));
   }
   return read.map((loaded) => {
     const follow = plannedAndUnfinished(loaded.job)
@@ -719,16 +732,17 @@ async function withStoreAsItIs(read: LoadedJob[]): Promise<LoadedJob[]> {
 
 async function loadAll(): Promise<void> {
   await loadAverages();
-  const loadedJobs = await withStoreAsItIs(await readJobs(await getWorkspace()));
+  const ws = await getWorkspace();
+  const read = await readJobs(ws);
+  await fileVideosMade(read.filter(({ job }) => !finishedVideo(job)));
+  const loadedJobs = await withStoreAsItIs(read, ws.assets);
   for (const { job } of loadedJobs) jobs.set(jobKey(job), job);
   for (const { job } of loadedJobs.filter(({ changed }) => changed)) {
     save(jobKey(job), job).catch((error) =>
       console.error(`[video] ${jobKey(job)}: could not save after loading`, error),
     );
   }
-  const made = [...jobs.values()].map((job) => ({ job, folder: jobDir(job) }));
-  await fileVideosMade(made.filter(({ job }) => !finishedVideo(job)));
-  void fileVideosMade(made.filter(({ job }) => finishedVideo(job)));
+  void fileVideosMade(loadedJobs.filter(({ job }) => finishedVideo(job)));
 }
 
 function ensureLoaded() {
@@ -737,6 +751,11 @@ function ensureLoaded() {
 }
 
 export async function startRunner(): Promise<void> {
+  unwatchMaterial ??= onMaterialChanged((seriesId) => {
+    void followMaterial(seriesId).catch((error) =>
+      console.error("[material] could not follow the store", error),
+    );
+  });
   await ensureLoaded();
   void followVoices().catch((error) => console.error("[video] could not follow voices", error));
   void scriptsFollowTheirVideos();
@@ -748,11 +767,6 @@ export async function startRunner(): Promise<void> {
   });
   watchSleep(() => {
     void wokeUp().catch((error) => console.error("[video] could not resume after sleep", error));
-  });
-  unwatchMaterial ??= onMaterialChanged((seriesId) => {
-    void followMaterial(seriesId).catch((error) =>
-      console.error("[material] could not follow the store", error),
-    );
   });
   schedule();
   noticeMaking();
