@@ -75,7 +75,10 @@ export async function planOrder(
     jobOf: (id) => jobs.get(id),
     models: resolvedModels(series?.models),
     seriesTargetSec: targetSec,
-    seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
+    made: {
+      seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
+      allJobs: await video.allJobs(),
+    },
     seriesPlaceId: seriesPlaceId(series, ws.assets),
   });
   return {

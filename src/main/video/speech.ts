@@ -404,12 +404,7 @@ export async function submitSwap(input: {
 const FIXTURE_SWAP_MS = 3000;
 const FIXTURE_SWAP = "fixture:swap";
 
-const swapUsdOf = (segment: SwappingSegment) =>
-  voiceSwapUsd({
-    clip: swapSentSec(segment.swap.own.clipSec),
-    sample: segment.swap.sampleSec ?? 0,
-    result: swapSentSec(segment.swap.own.clipSec),
-  });
+const swapUsdOf = (segment: SwappingSegment) => voiceSwapUsd(swapSentSec(segment.swap.own.clipSec));
 
 export async function pollSwap(job: VideoJob, segment: SwappingSegment): Promise<StepPoll> {
   const usd = swapUsdOf(segment);

@@ -6,15 +6,16 @@ import { promisedSec, scriptSeconds } from "../pace";
 import { soundModel, soundUsd } from "../sound-models";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
-import { motionSide, speechSide, videoModel } from "../video-models";
+import { motionSide, unitUsdPerSec, videoModel } from "../video-models";
+import type { Charge } from "./charges";
 import { costToFinishUsd, stagedToMake, unknownPriceSteps } from "./estimate";
 
 export const ROOM_ABOVE_ESTIMATE = 0.3;
 
 const TYPICAL_SHAPE_PER_PLANNED_SEC = {
-  pictures: 0.38,
-  speakingClipSec: 2.7,
-  movingClipSec: 1.0,
+  pictures: 0.42,
+  speakingClipSec: 1.3,
+  movingClipSec: 0.55,
   sounds: 0.16,
 };
 
@@ -24,27 +25,52 @@ export function typicalUsdPerSec(models: JobModels): number {
   const shape = TYPICAL_SHAPE_PER_PLANNED_SEC;
   return (
     shape.pictures * imageModel(models.image).fallbackUsd +
-    shape.speakingClipSec * speechSide(videoModel(models.speech)).usdPerSec +
+    shape.speakingClipSec * unitUsdPerSec(videoModel(models.speech), "speech") +
     shape.movingClipSec * motionSide(videoModel(models.motion)).usdPerSec +
     shape.sounds * soundUsd(soundModel(models.sound), SOUND_SEC_PRICED_PER_SOUND)
   );
 }
 
-const firstEstimateUsd = (job: VideoJob): number | null =>
-  job.firstPass?.usd ?? (stagedToMake(job) && videoUntouched(job) ? costToFinishUsd(job) : null);
+function firstChargesUsd(charges: readonly Charge[]): number {
+  const seen = new Set<string>();
+  let usd = 0;
+  for (const charge of charges) {
+    if (seen.has(charge.step)) continue;
+    seen.add(charge.step);
+    usd += charge.usd;
+  }
+  return usd;
+}
+
+export const firstPassPaidUsd = (job: VideoJob): number | null =>
+  job.status === "done" && job.charges?.length
+    ? firstChargesUsd(job.charges)
+    : (job.firstPass?.usd ??
+      (stagedToMake(job) && videoUntouched(job) ? costToFinishUsd(job) : null));
 
 export function seriesUsdPerSec(models: JobModels, seriesJobs: readonly VideoJob[]): number | null {
   let usd = 0;
   let seconds = 0;
   for (const job of seriesJobs) {
     const planned = promisedSec(job);
-    const estimate = firstEstimateUsd(job);
-    if (!planned || estimate === null || !sameModels(job.models, models)) continue;
-    usd += estimate;
+    if (!planned || !sameModels(job.models, models)) continue;
+    const paid = firstPassPaidUsd(job);
+    if (paid === null) continue;
+    usd += paid;
     seconds += planned;
   }
   return seconds > 0 ? usd / seconds : null;
 }
+
+export interface MadeBefore {
+  seriesJobs: readonly VideoJob[];
+  allJobs: readonly VideoJob[];
+}
+
+export const usdPerSec = (models: JobModels, made: MadeBefore): number =>
+  seriesUsdPerSec(models, made.seriesJobs) ??
+  seriesUsdPerSec(models, made.allJobs) ??
+  typicalUsdPerSec(models);
 
 export interface OrderLine {
   scriptId: string;
@@ -65,7 +91,7 @@ export interface OrderPriceInput {
   jobOf: (scriptId: string) => VideoJob | null | undefined;
   models: JobModels;
   seriesTargetSec: number;
-  seriesJobs: readonly VideoJob[];
+  made: MadeBefore;
   seriesPlaceId: string | null;
 }
 
@@ -74,10 +100,10 @@ export function orderPrice({
   jobOf,
   models,
   seriesTargetSec,
-  seriesJobs,
+  made,
   seriesPlaceId,
 }: OrderPriceInput): OrderPrice {
-  const perSec = seriesUsdPerSec(models, seriesJobs) ?? typicalUsdPerSec(models);
+  const perSec = usdPerSec(models, made);
   const unpricedNow = (script: Script) => {
     const job = jobOf(script.id);
     return readyToMake(job, script, seriesPlaceId) && unknownPriceSteps(job) > 0;

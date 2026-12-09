@@ -947,6 +947,11 @@ export async function jobsInSeries(seriesId: string): Promise<VideoJob[]> {
   return [...jobs.values()].filter((j) => j.seriesId === seriesId);
 }
 
+export async function allJobs(): Promise<VideoJob[]> {
+  await ensureLoaded();
+  return [...jobs.values()];
+}
+
 export async function jobsFor(sessionId: string): Promise<VideoJob[]> {
   await ensureLoaded();
   return [...jobs.values()].filter((j) => j.sessionId === sessionId);

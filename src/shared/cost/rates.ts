@@ -200,14 +200,12 @@ export const VOICE_SAMPLE_USD = spokenTextUsd(SPEECH_FROM_TEXT, VOICE_PREVIEW_TE
 
 export const SOUND_EFFECT_USD_PER_SEC = unitPrice(SOUND_EFFECTS);
 
-const VOICE_SWAP_BILLED_UNITS_PER_CLIP_SAMPLE_AND_RESULT_SEC_UNMEASURED = 1;
+const VOICE_SWAP_BILLED_UNITS_PER_SENT_CLIP_SEC = 1;
 
-export const VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED = 0.03;
+export const VOICE_SWAP_USD_PER_CLIP_SEC =
+  VOICE_SWAP_BILLED_UNITS_PER_SENT_CLIP_SEC * unitPrice(VOICE_SWAP_ENDPOINT);
 
-export const voiceSwapUsd = (seconds: { clip: number; sample: number; result: number }) =>
-  (seconds.clip + seconds.sample + seconds.result) *
-  VOICE_SWAP_BILLED_UNITS_PER_CLIP_SAMPLE_AND_RESULT_SEC_UNMEASURED *
-  unitPrice(VOICE_SWAP_ENDPOINT);
+export const voiceSwapUsd = (sentClipSec: number) => sentClipSec * VOICE_SWAP_USD_PER_CLIP_SEC;
 
 export interface ResultCost {
   usd: number | null;
