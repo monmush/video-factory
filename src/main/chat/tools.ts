@@ -8,9 +8,15 @@ import {
   priceWithSpentUsd,
   waitsForBudgetChoice,
 } from "../../shared/cost/budget-batch";
+import { withCeilingFromBudget } from "../../shared/cost/budget-start";
 import { ceilingWait, committedUsd } from "../../shared/cost/ceiling";
 import { spentUsd } from "../../shared/cost/charges";
-import { holdPriceUsd, inFlightUsd, unknownPriceSteps } from "../../shared/cost/estimate";
+import {
+  costToFinishUsd,
+  holdPriceUsd,
+  inFlightUsd,
+  unknownPriceSteps,
+} from "../../shared/cost/estimate";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
 import { formatCost } from "../../shared/credits";
 import { directionAt } from "../../shared/direction";
@@ -592,6 +598,7 @@ interface VideoStart {
   pauses: boolean;
   step: string;
   state: string;
+  ceilingUsd?: number;
 }
 
 function blockerText(blocker: Blocker, assets: Asset[]): string {
@@ -732,6 +739,7 @@ async function videoStarts(sessionId: string, numbers: number[]) {
     }
     const commit = !committed.includes(script.id);
     const usd = holdPriceUsd(job);
+    const ceilingUsd = withCeilingFromBudget(job, series?.budget?.usd).ceilingUsd;
     const step = stepOf(job);
     starts.push({
       number,
@@ -742,6 +750,7 @@ async function videoStarts(sessionId: string, numbers: number[]) {
       pauses: stopsForPreview(job),
       step,
       state: [script.id, job.status, job.rev ?? 0, job.updatedAt, commit, step, usd].join(":"),
+      ...(ceilingUsd === undefined ? {} : { ceilingUsd }),
     });
   }
   const warnings = readyWarnings(check, (id) => numberOf(ordered, id)).filter(
@@ -756,7 +765,7 @@ const planOf = (starts: VideoStart[]) => ({
 });
 
 const startLine = (s: VideoStart) =>
-  `- #${s.number} "${s.script.title}": ${s.step}, khoảng ${formatCost(s.usd)}${s.unknownPrice ? " (có bước chưa biết giá)" : ""}`;
+  `- #${s.number} "${s.script.title}": ${s.step}, khoảng ${formatCost(s.usd)}${s.unknownPrice ? " (có bước chưa biết giá)" : ""}${s.ceilingUsd === undefined ? "" : `; trần ngân sách ${formatCost(s.ceilingUsd)}`}`;
 
 const PAUSE_HINT =
   "dừng sau các cảnh chính và giọng để người dùng duyệt: xem khung hình bằng view_scene_picture, rồi gọi make_videos lần nữa để quay tiếp.";
@@ -771,12 +780,16 @@ function videoStateLine(
   const waiting = job.status === "done" ? null : atCeilingText(job);
   if (waiting) return waiting;
   if (budgetUsd !== undefined && waitsForBudgetChoice(job, budgetUsd)) {
-    return `đã dàn dựng, ${overBudgetText(job, budgetUsd)}`;
+    return fitsByStagingAgain(job)
+      ? `đã dàn dựng, ${overBudgetText(job, budgetUsd)}`
+      : overBudgetText(job, budgetUsd);
   }
   switch (job.status) {
     case "idle":
       return readyToMake(job, script, placeId)
-        ? `đã dàn dựng, chưa tạo; tạo khoảng ${formatCost(holdPriceUsd(job))}`
+        ? stopsForPreview(job)
+          ? `đã dàn dựng, chưa tạo; tạo các cảnh chính khoảng ${formatCost(holdPriceUsd(job))}, cả video khoảng ${formatCost(costToFinishUsd(job) ?? 0)}`
+          : `đã dàn dựng, chưa tạo; tạo khoảng ${formatCost(holdPriceUsd(job))}`
         : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
     case "waiting":
       return "đang chờ tới lượt";
@@ -1828,7 +1841,12 @@ export const TOOLS = [
           const spent = job ? spentUsd(job) : 0;
           return {
             spent,
-            review: job?.status === "review" ? number : null,
+            review:
+              job?.status === "review" &&
+              !ceilingWait(job) &&
+              !waitsForBudgetChoice(job, series.budget?.usd)
+                ? number
+                : null,
             line: `#${number} "${script.title}": ${state}${spent > 0 ? `; đã dùng ${moneyText(paidSoFar(job as VideoJob))}` : ""}`,
           };
         }),
@@ -1974,6 +1992,9 @@ export const TOOLS = [
       if (job?.atCeiling) {
         await video.stopAtCeiling(host.sessionId, script.id);
         return `Đã dừng #${number}; video không chi thêm.`;
+      }
+      if (job && ceilingWait(job)) {
+        return `Video #${number} đã dừng ở trần ngân sách và không chi thêm; chỉ tạo tiếp khi người dùng đồng ý (continue_video).`;
       }
       if (!job || !makingVideo(job)) return `Video #${number} không đang tạo.`;
       const owed = inFlightUsd(job);
