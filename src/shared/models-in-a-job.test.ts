@@ -10,11 +10,18 @@ import {
   speechAttempt,
   withModelsPassedOver,
 } from "./model-requests";
-import { AUTO_MODELS } from "./models";
+import { AUTO_MODELS, seriesModels } from "./models";
 import { sharedPicture } from "./shared-material";
 import { usedModels } from "./used-models";
 import { applyFix, FixError, fixPriceUsd, retryPriceUsd } from "./video-fix";
-import { frameModelId, migrateJob, retryShot, speechChoice, type VideoJob } from "./video-job";
+import {
+  frameModelId,
+  migrateJob,
+  retryShot,
+  speechChoice,
+  stillModelId,
+  type VideoJob,
+} from "./video-job";
 import { motionSide, motionUsd, videoModel } from "./video-models";
 
 const MOVING = 1;
@@ -123,6 +130,36 @@ describe("jobs saved with one video model", () => {
   });
 });
 
+describe("pictures chosen on FLUX 3 before FLUX 3.1 replaced it", () => {
+  const savedOnFlux3 = (job: VideoJob) =>
+    migrateJob({
+      ...JSON.parse(JSON.stringify(job)),
+      models: { ...AUTO_MODELS, image: "flux-3" },
+      ownModels: { image: "flux-3" },
+      frames: job.frames.map((f, i) => (i === 0 ? { ...f, pick: "flux-3" } : f)),
+    });
+
+  it("are made with FLUX 3.1 from a saved series, video or scene choice", () => {
+    expect(seriesModels({ image: "flux-3" })).toEqual({ image: "flux-3-1" });
+    const job = savedOnFlux3(done());
+    expect(job.models?.image).toBe("flux-3-1");
+    expect(job.ownModels).toEqual({ image: "flux-3-1" });
+    expect(job.frames.map((f) => stillModelId(job, f))).toEqual(job.frames.map(() => "flux-3-1"));
+    const frame = job.frames.find((f) => f.source === "generated") ?? job.frames[0];
+    const id = frame?.id as string;
+    const redone = applyFix(job, [{ op: "redo_still", frame: id, model: "flux-3" }], NOW);
+    expect(redone.frames.find((f) => f.id === id)?.pick).toBe("flux-3-1");
+  });
+
+  it("still name FLUX 3 for a picture it already made, and a redraw uses FLUX 3.1", () => {
+    const made = done();
+    const drawn = { source: "generated" as const, file: "still.png", model: "flux-3" };
+    const job = { ...made, frames: made.frames.map((f, i) => (i === 0 ? { ...f, ...drawn } : f)) };
+    expect(usedModels(job).find((u) => u.kind === "image")?.names).toEqual(["FLUX 3"]);
+    expect(stillModelId(job, job.frames[0] as VideoJob["frames"][number])).toBe("flux-3-1");
+  });
+});
+
 const done = (): VideoJob =>
   withInUsePaid({
     ...finished(),
@@ -148,11 +185,11 @@ describe("redoing one scene on another model", () => {
     const frame = job.frames.find((f) => f.source === "generated") ?? job.frames[0];
     const fixed = applyFix(
       job,
-      [{ op: "redo_still", frame: frame?.id as string, model: "flux-3" }],
+      [{ op: "redo_still", frame: frame?.id as string, model: "seedream-5-5" }],
       NOW,
     );
     const redone = fixed.frames.find((f) => f.id === frame?.id);
-    expect(redone && frameModelId(fixed, redone)).toBe("flux-3");
+    expect(redone && frameModelId(fixed, redone)).toBe("seedream-5-5");
   });
 
   it("refuses a model that cannot make that kind of scene", () => {
@@ -230,7 +267,7 @@ describe("work shared between videos of a series", () => {
     const b = material(running(plannedJob()), "b");
     const frame = a.frames[0] as VideoJob["frames"][number];
     expect(sharedPicture(a, frame, [a, b])).not.toBe("no");
-    const other = { ...b, models: { ...AUTO_MODELS, image: "flux-3" as const } };
+    const other = { ...b, models: { ...AUTO_MODELS, image: "flux-3-1" as const } };
     expect(sharedPicture(a, frame, [a, other])).toBe("no");
   });
 });

@@ -2,6 +2,7 @@ import type { Charge } from "./cost/charges";
 import type { FirstPass } from "./cost/estimate";
 import type { DirectionEntry } from "./direction";
 import { cutMarksOf } from "./download";
+import { DEFAULT_IMAGE_MODEL, type ImageModelId, imageModelIdOf } from "./image-models";
 import type { ScriptLine } from "./ipc";
 import type { WordDraft } from "./line-words";
 import {
@@ -25,6 +26,7 @@ import {
 } from "./mishaps";
 import {
   AUTO_MODELS,
+  currentModelId,
   type JobModels,
   type ModelKind,
   ownOrSeriesModels,
@@ -495,6 +497,11 @@ export const imageChoice = (job: ModelsOfJob, frame: Pick<JobFrame, "pick">) =>
 export const frameModelId = (job: ModelsOfJob, frame: Pick<JobFrame, "pick" | "model">) =>
   frame.model ?? imageChoice(job, frame);
 
+export const stillModelId = (
+  job: ModelsOfJob,
+  frame: Pick<JobFrame, "pick" | "model">,
+): ImageModelId => imageModelIdOf(frameModelId(job, frame)) ?? DEFAULT_IMAGE_MODEL;
+
 export const motionChoice = (job: ModelsOfJob, shot: Pick<JobShot, "pick">) =>
   shot.pick ?? modelsOf(job).motion;
 
@@ -853,20 +860,25 @@ function freshVideo(job: SavedJob): VideoJob {
   };
 }
 
-function toVersion4(job: VideoJob): VideoJob {
+const currentPick = (frame: JobFrame): JobFrame =>
+  frame.pick === undefined
+    ? frame
+    : { ...frame, pick: currentModelId("image", frame.pick) ?? frame.pick };
+
+function withCurrentModels(job: VideoJob): VideoJob {
   const { ownModels, ...rest } = job;
   const own = seriesModels(ownModels);
   return {
     ...rest,
-    version: JOB_VERSION,
     ...(job.models ? { models: resolvedModels(seriesModels(job.models)) } : {}),
     ...(own ? { ownModels: own } : {}),
+    frames: job.frames.map(currentPick),
   };
 }
 
 function migratedVersion(saved: SavedJob): VideoJob {
   if (saved.version === JOB_VERSION) return saved as VideoJob;
-  if (saved.version === 3) return toVersion4(saved as VideoJob);
+  if (saved.version === 3) return { ...(saved as VideoJob), version: JOB_VERSION };
   const job = saved.version === 2 ? saved : fromVersion1(saved);
   if (job.voiceMode === "native") return nativeJob(job);
   return job.final ? dubbedVideo(job) : freshVideo(job);
@@ -896,7 +908,7 @@ function withMishapsOfOldJobs(job: VideoJob): VideoJob {
 }
 
 export const migrateJob = (raw: unknown): VideoJob =>
-  withMishapsOfOldJobs(migratedVersion(raw as SavedJob));
+  withMishapsOfOldJobs(withCurrentModels(migratedVersion(raw as SavedJob)));
 
 export function stopJob(job: VideoJob, now: string): VideoJob {
   if (job.status !== "running" && job.status !== "waiting") return job;

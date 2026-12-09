@@ -169,6 +169,7 @@ const omniInput = (r: VideoRequest) => ({
 });
 
 const WAN_VOICE = { min: 0, max: 15 };
+const HAPPY_WAN_VOICE = { min: 2, max: 45 };
 const MINIMAX_VOICE = { min: 2, max: 15 };
 const SEEDANCE_VOICE = { min: 1.8, max: 30.2 };
 const VIDU_VOICE = { min: 3, max: 12 };
@@ -182,6 +183,8 @@ const VEO_WITH_SOUND_USD_PER_SEC = 0.4;
 const VEO_FAST_WITH_SOUND_USD_PER_SEC = 0.15;
 const VEO_LITE_WITH_SOUND_USD_PER_SEC = 0.05;
 const OMNI_FLASH_WITH_SOUND_USD_PER_SEC = 0.0273;
+const HAPPY_WAN_USD_PER_SEC = 0.1;
+const HAPPY_WAN_PRIME_USD_PER_SEC = 0.14;
 
 const swappedSpeech = (
   endpoint: string,
@@ -230,6 +233,42 @@ export const VIDEO_MODELS = [
     motion: {
       endpoint: "alibaba/wan-3.0-prime/image-to-video",
       usdPerSec: 0.14,
+      input: wanMotion,
+    },
+  },
+  {
+    id: "happy-wan",
+    name: "Happy Wan",
+    lengths: { min: 2, max: 45 },
+    encodeSec: whole,
+    speech: {
+      endpoint: "alibaba/happy-wan/reference-to-video",
+      usdPerSec: HAPPY_WAN_USD_PER_SEC,
+      voiceSec: HAPPY_WAN_VOICE,
+      names: NUMBERED,
+      input: wanSpeech,
+    },
+    motion: {
+      endpoint: "alibaba/happy-wan/image-to-video",
+      usdPerSec: HAPPY_WAN_USD_PER_SEC,
+      input: wanMotion,
+    },
+  },
+  {
+    id: "happy-wan-prime",
+    name: "Happy Wan Prime",
+    lengths: { min: 2, max: 45 },
+    encodeSec: whole,
+    speech: {
+      endpoint: "alibaba/happy-wan/prime/reference-to-video",
+      usdPerSec: HAPPY_WAN_PRIME_USD_PER_SEC,
+      voiceSec: HAPPY_WAN_VOICE,
+      names: NUMBERED,
+      input: wanSpeech,
+    },
+    motion: {
+      endpoint: "alibaba/happy-wan/prime/image-to-video",
+      usdPerSec: HAPPY_WAN_PRIME_USD_PER_SEC,
       input: wanMotion,
     },
   },

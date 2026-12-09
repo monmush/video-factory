@@ -4,7 +4,7 @@ import { extname, join } from "node:path";
 import { app } from "electron";
 import { frameUsd, shotEstimateUsd } from "../../shared/cost/estimate";
 import { calculated, type ResultCost } from "../../shared/cost/rates";
-import { imageModel } from "../../shared/image-models";
+import { imageModel, madeByStillEndpoint } from "../../shared/image-models";
 import type { Asset } from "../../shared/ipc";
 import { placeholderOf, placeholdersIn, readMediaUrl } from "../../shared/live-plan";
 import { motionBody, shotModelId } from "../../shared/model-requests";
@@ -24,6 +24,7 @@ import {
   type JobFrame,
   type JobShot,
   liveSeconds,
+  stillModelId,
   type VideoJob,
 } from "../../shared/video-job";
 import { motionSec, motionSide, type VideoModel, videoModel } from "../../shared/video-models";
@@ -251,7 +252,7 @@ export async function submitFrame(
     model.input(prompt.filter(Boolean).join(" "), urls, "9:16"),
     {
       purpose: "video-frame",
-      model: frameModelId(job, frame),
+      model: stillModelId(job, frame),
       sessionId: job.sessionId,
       scriptId: job.scriptId,
       frame: frame.id,
@@ -261,7 +262,10 @@ export async function submitFrame(
   );
 }
 
-const stillModel = (job: VideoJob, frame: JobFrame) => imageModel(frameModelId(job, frame));
+const stillModel = (job: VideoJob, frame: JobFrame) => imageModel(stillModelId(job, frame));
+
+const madeByEndpoint = (job: VideoJob, frame: JobFrame) =>
+  frame.endpoint ?? madeByStillEndpoint(frameModelId(job, frame));
 
 export type StepPoll =
   | { state: "pending" }
@@ -281,7 +285,7 @@ export async function pollFrame(job: VideoJob, frame: JobFrame): Promise<StepPol
   const client = await fal();
   const result = await falPoll<{ images?: { url: string }[] }>(
     client,
-    frame.endpoint ?? stillModel(job, frame).endpoint,
+    madeByEndpoint(job, frame),
     frame.requestId as string,
     {
       purpose: "video-frame",
@@ -310,7 +314,7 @@ export async function cancelFrame(
   cancel: Canceller = falCancel,
 ): Promise<CancelOutcome> {
   if (isFixture() || !frame.requestId) return NOTHING_BILLABLE_WAS_SENT;
-  return cancel(frame.endpoint ?? stillModel(job, frame).endpoint, frame.requestId);
+  return cancel(madeByEndpoint(job, frame), frame.requestId);
 }
 
 export async function cancelShot(
@@ -451,7 +455,7 @@ export async function submitLiveFrame(
     input,
     {
       purpose: "video-frame",
-      model: frameModelId(job, frame),
+      model: stillModelId(job, frame),
       sessionId: job.sessionId,
       scriptId: job.scriptId,
       frame: frame.id,

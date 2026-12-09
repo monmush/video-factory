@@ -13,7 +13,7 @@ import {
   type VoiceMakeAsk,
   type VoiceSampleAsk,
 } from "../shared/ipc";
-import { isPictureModelId, isPictureShape } from "../shared/picture-models";
+import { isPictureShape, pictureModelIdOf } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
 import { isStarterKind } from "../shared/starters";
 import { usageData } from "../shared/usage-stats";
@@ -458,8 +458,8 @@ export function registerIpc() {
 
   const pictureOrderOf = async (ask: PictureAsk) => {
     if (!isPictureKind(ask.kind)) throw new Error("Invalid picture kind");
-    if (ask.model !== null && !isPictureModelId(ask.model))
-      throw new Error("Invalid picture model");
+    const model = ask.model === null ? null : pictureModelIdOf(ask.model);
+    if (model === undefined) throw new Error("Invalid picture model");
     if (!isPictureShape(ask.shape)) throw new Error("Invalid picture shape");
     if (ask.change !== null && !isChangeFor(ask.kind, ask.change)) {
       throw new Error("Invalid picture change");
@@ -468,7 +468,7 @@ export function registerIpc() {
       kind: ask.kind,
       text: askedText(ask.text),
       name: askedText(ask.name),
-      model: ask.model,
+      model,
       shape: ask.shape,
       change: ask.change,
       referencePath: ask.reference ? await pictureRefPath(ask.reference) : null,

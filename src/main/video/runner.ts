@@ -81,7 +81,7 @@ import {
   withModelsPassedOver,
 } from "../../shared/model-requests";
 import {
-  isModel,
+  currentModelId,
   isModelKind,
   type JobModels,
   type ModelKind,
@@ -260,6 +260,7 @@ import {
   stepGaveUp,
   stepReportedFailure,
   stepThrew,
+  stillModelId,
   stillRefused,
   stillToDrawAgain,
   stopJob,
@@ -1199,14 +1200,15 @@ export async function pickModel(
   id: string | null,
 ): Promise<null> {
   if (!isModelKind(kind)) throw new Error("Unknown model kind");
-  if (id !== null && !isModel(kind, id)) throw new Error("Không tìm thấy mô hình này");
+  const chosen = id === null ? null : currentModelId(kind, id);
+  if (chosen === undefined) throw new Error("Không tìm thấy mô hình này");
   await ensureLoaded();
   const key = keyOf(sessionId, scriptId);
   const current = jobs.get(key);
   if (current && !modelsOpen(current)) throw new Error(MODELS_KEPT);
   if (!current) await createJob(sessionId, scriptId, true, "idle");
   const picked = await seriesModelsOf(key);
-  await update(key, (job) => (modelsOpen(job) ? withOwnModel(job, kind, id, picked) : job));
+  await update(key, (job) => (modelsOpen(job) ? withOwnModel(job, kind, chosen, picked) : job));
   return null;
 }
 
@@ -2508,7 +2510,7 @@ async function sendMarked(key: string, frameId: string, inputs: FrameInputs): Pr
   const job = await markSending(key, { frame: frameId });
   const marked = job?.frames.find((f) => f.id === frameId);
   if (!job || !marked) return false;
-  const model = frameModelId(job, marked);
+  const model = stillModelId(job, marked);
   const sent = await sendFrame(job, marked, inputs);
   return keepSentId({ frame: frameId }, () =>
     patchFrameOf(key, frameId)({ ...sent, model, submittedAt: nowIso(), sending: undefined }),

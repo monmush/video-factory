@@ -11,6 +11,7 @@ import {
   MAX_CHARACTER_IMAGES,
 } from "../../shared/ipc";
 import {
+  currentPictureModelId,
   DEFAULT_PICTURE_MODEL,
   DEFAULT_PICTURE_SHAPE,
   PICTURE_MODEL_IDS,
@@ -385,7 +386,7 @@ export const LIBRARY_TOOLS: readonly OutsideTool[] = [
     shape: {
       item: ITEM_ARG,
       model: z
-        .enum(PICTURE_MODEL_IDS)
+        .preprocess(currentPictureModelId, z.enum(PICTURE_MODEL_IDS))
         .optional()
         .describe(
           `Mô hình ảnh; bỏ trống là Tự động (${pictureModel(DEFAULT_PICTURE_MODEL).name}). Có: ${pictureModelsText}`,

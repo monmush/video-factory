@@ -31,6 +31,8 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 | --- | --- | --- |
 | Wan 3.0 (Tự động) | 2–30 s | $0.10 |
 | Wan 3.0 Prime | 2–30 s | $0.14 |
+| Happy Wan | 2–45 s | $0.10 |
+| Happy Wan Prime | 2–45 s | $0.14 |
 | MiniMax H3 Max | 1–15 s | $0.08 |
 | MiniMax H3 Max Turbo | 1–15 s | $0.08 |
 | Seedance 2.5 | 4–30 s | $0.47 |
@@ -43,7 +45,7 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 
 Since 7 December 2026 the last four speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and $0.0273 a second) plus $0.03 a second for the replacement, an estimate (`VOICE_SWAP_USD_PER_CLIP_SEC_UNMEASURED`). They are never asked for less than 4 seconds, the shortest video the replacement takes. "Tự động" and the fallback models do not change.
 
-**Video cảnh quay.** The seven above (MiniMax H3 Max Turbo costs $0.04 here), and:
+**Video cảnh quay.** The nine above (MiniMax H3 Max Turbo costs $0.04 here), and:
 
 | Model | Clip length | About, per second |
 | --- | --- | --- |
@@ -59,7 +61,15 @@ Since 7 December 2026 the last four speak in a voice of their own and the voice 
 
 Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot's operator on 4 December 2026 as models that gave him good results in his own tools. All three are hosted; Veo 3.1 Lite was added on his word. Its price is the provider's base price, and whether a silent clip costs less is not confirmed.
 
-**Hình ảnh.** GPT Image 2.6 (Tự động), Nano Banana Pro, Nano Banana 2.1, Seedream 5.5, FLUX 3. All take up to 8 reference photos, which a scene with two people in a place needs. Since 7 December 2026 a picture that shows a product also gets up to four of the product's photos, and the eight are shared between the people, the product and the scene ([directing rules](DIRECTING_RULES.md), "Products drawn in the scene"). The background removal model used for product cut-outs (Bria Guided Remove Background) is no longer called.
+**Hình ảnh.** GPT Image 2.6 (Tự động), Nano Banana Pro, Nano Banana 3, Nano Banana 2.1, Seedream 5.5, FLUX 3.1. All take up to 8 reference photos, which a scene with two people in a place needs. Since 7 December 2026 a picture that shows a product also gets up to four of the product's photos, and the eight are shared between the people, the product and the scene ([directing rules](DIRECTING_RULES.md), "Products drawn in the scene"). The background removal model used for product cut-outs (Bria Guided Remove Background) is no longer called.
+
+**Added 9 December 2026.** The owner approved three changes. Every request was checked against the provider's live schemas that day.
+
+- **Happy Wan** ($0.10 a second) and **Happy Wan Prime** ($0.14 a second), for both kinds of video. They take the same request as Wan 3.0, 2–45 s a clip, and a voice sample of 2–45 s.
+- **FLUX 3.1 replaces FLUX 3** for pictures: $0.03 a picture for a video's scenes (1K), $0.06 in the library (2K). A series, video or scene saved on FLUX 3 now uses FLUX 3.1. A picture FLUX 3 already made is still listed as FLUX 3.
+- **Nano Banana 3** for pictures: about $0.07 a picture, in a video (1K) and in the library (2K). It is billed by tokens, like Nano Banana 2.1.
+
+None of them has run in the app. The only paid call was one Nano Banana 3 price check outside the app, with 8 references at 1K; it worked. "Tự động" stays Wan 3.0 until a paid test of Vietnamese speech on Happy Wan.
 
 **Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).
 

@@ -20,6 +20,7 @@ export const nextBuildChanges: string[] = [
   "Ở bước Kịch bản, giữ một nút để tạo hết video: ứng dụng tự dàn dựng rồi tạo video.",
   "Thiết lập của series hiện ngay trên trang series: đổi độ dài, thêm sản phẩm hay sửa định hướng là lưu luôn.",
   "Mất mạng hoặc tắt app giữa chừng không còn làm một bước bị tính tiền hai lần.",
+  "Thêm mô hình video Happy Wan và Happy Wan Prime, mô hình ảnh Nano Banana 3; FLUX 3 được thay bằng FLUX 3.1.",
 ];
 
 const RELEASES: Release[] = [

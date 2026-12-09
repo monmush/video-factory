@@ -1,5 +1,11 @@
 import { NANO_BANANA_STILL_USD, STILL_USD } from "./cost/rates";
 import type { AngleModel } from "./ipc";
+import {
+  currentPictureModelId,
+  isReplacedPictureModelId,
+  REPLACED_PICTURE_MODELS,
+  type ReplacedPictureModelId,
+} from "./picture-models";
 
 export type ImageShape = "2:3" | "9:16";
 
@@ -10,6 +16,17 @@ export interface ImageModel {
   maxReferences: number;
   input: (prompt: string, urls: string[], shape?: ImageShape) => Record<string, unknown>;
 }
+
+const nanoBananaInput =
+  (resolution: string): ImageModel["input"] =>
+  (prompt, image_urls, shape = "2:3") => ({
+    prompt,
+    image_urls,
+    aspect_ratio: shape,
+    resolution,
+    num_images: 1,
+    output_format: "png",
+  });
 
 export const MODELS: Record<AngleModel, ImageModel> = {
   "gpt-image": {
@@ -33,14 +50,7 @@ export const MODELS: Record<AngleModel, ImageModel> = {
     name: "Nano Banana Pro",
     fallbackUsd: NANO_BANANA_STILL_USD,
     maxReferences: 8,
-    input: (prompt, image_urls, shape = "2:3") => ({
-      prompt,
-      image_urls,
-      aspect_ratio: shape,
-      resolution: "1K",
-      num_images: 1,
-      output_format: "png",
-    }),
+    input: nanoBananaInput("1K"),
   },
 };
 
@@ -51,19 +61,19 @@ const SEEDREAM_SIZE: Record<ImageShape, { width: number; height: number }> = {
 
 export const VIDEO_IMAGE_MODELS = {
   ...MODELS,
+  "nano-banana-3": {
+    endpoint: "google/nano-banana-3/edit",
+    name: "Nano Banana 3",
+    fallbackUsd: 0.07,
+    maxReferences: 8,
+    input: nanoBananaInput("1K"),
+  },
   "nano-banana-2-1": {
     endpoint: "google/nano-banana-2.1/edit",
     name: "Nano Banana 2.1",
     fallbackUsd: 0.06,
     maxReferences: 8,
-    input: (prompt, image_urls, shape = "2:3") => ({
-      prompt,
-      image_urls,
-      aspect_ratio: shape,
-      resolution: "1K",
-      num_images: 1,
-      output_format: "png",
-    }),
+    input: nanoBananaInput("1K"),
   },
   "seedream-5-5": {
     endpoint: "bytedance/seedream/v5.5/edit",
@@ -78,10 +88,10 @@ export const VIDEO_IMAGE_MODELS = {
       output_format: "png",
     }),
   },
-  "flux-3": {
-    endpoint: "blackforestlabs/flux-3/edit-image",
-    name: "FLUX 3",
-    fallbackUsd: 0.048,
+  "flux-3-1": {
+    endpoint: "blackforestlabs/flux-3.1/edit-image",
+    name: "FLUX 3.1",
+    fallbackUsd: 0.03,
     maxReferences: 8,
     input: (prompt, image_urls, shape = "2:3") => ({
       prompt,
@@ -98,7 +108,22 @@ export type ImageModelId = keyof typeof VIDEO_IMAGE_MODELS;
 export const DEFAULT_IMAGE_MODEL: AngleModel = "gpt-image";
 
 export const isImageModelId = (id: unknown): id is ImageModelId =>
-  typeof id === "string" && id in VIDEO_IMAGE_MODELS;
+  typeof id === "string" && Object.hasOwn(VIDEO_IMAGE_MODELS, id);
+
+export const imageModelIdOf = (id: unknown): ImageModelId | undefined => {
+  const current = currentPictureModelId(id);
+  return isImageModelId(current) ? current : undefined;
+};
 
 export const imageModel = (id?: string | null): ImageModel =>
-  VIDEO_IMAGE_MODELS[isImageModelId(id) ? id : DEFAULT_IMAGE_MODEL];
+  VIDEO_IMAGE_MODELS[imageModelIdOf(id) ?? DEFAULT_IMAGE_MODEL];
+
+const REPLACED_STILL_ENDPOINTS: Readonly<Record<ReplacedPictureModelId, string>> = {
+  "flux-3": "blackforestlabs/flux-3/edit-image",
+};
+
+export const madeByStillEndpoint = (id?: string | null): string =>
+  isReplacedPictureModelId(id) ? REPLACED_STILL_ENDPOINTS[id] : imageModel(id).endpoint;
+
+export const madeByImageModelName = (id: string): string | undefined =>
+  isReplacedPictureModelId(id) ? REPLACED_PICTURE_MODELS[id].name : undefined;

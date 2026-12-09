@@ -16,10 +16,11 @@ describe("picturePriceUsd", () => {
   it.each([
     ["gpt-image", 0.035, 0.045],
     ["nano-banana-pro", 0.15, 0.15],
+    ["nano-banana-3", 0.07, 0.07],
     ["nano-banana-2-1", 0.07, 0.075],
     ["seedream-5-5", 0.03, 0.042],
     ["flux-2-pro", 0.045, 0.075],
-    ["flux-3", 0.07, 0.07],
+    ["flux-3-1", 0.06, 0.06],
   ] as const)(
     "prices %s at its list price in every ratio, from text and with a reference",
     (id, text, withRef) => {

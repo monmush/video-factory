@@ -26,6 +26,10 @@ const FLUX_2_PRO_TEXT = "fal-ai/flux-2-pro";
 const FLUX_2_PRO_EDIT = "fal-ai/flux-2-pro/edit";
 const FLUX_3_TEXT = "blackforestlabs/flux-3/text-to-image";
 const FLUX_3_EDIT = "blackforestlabs/flux-3/edit-image";
+const FLUX_3_1_TEXT = "blackforestlabs/flux-3.1/text-to-image";
+const FLUX_3_1_EDIT = "blackforestlabs/flux-3.1/edit-image";
+const NANO_BANANA_3_TEXT = "google/nano-banana-3";
+const NANO_BANANA_3_EDIT = "google/nano-banana-3/edit";
 export const VOICE_SWAP_ENDPOINT = "bytedance/seed-audio-1.5/video-dubbing";
 
 export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
@@ -49,18 +53,26 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [NANO_BANANA_TEXT]: 0.15,
   [NANO_BANANA_2_1_TEXT]: 1,
   [NANO_BANANA_2_1_EDIT]: 1,
+  [NANO_BANANA_3_TEXT]: 1,
+  [NANO_BANANA_3_EDIT]: 1,
   [SEEDREAM_TEXT]: 0.03,
   [SEEDREAM_EDIT]: 0.03,
   [FLUX_2_PRO_TEXT]: 0.03,
   [FLUX_2_PRO_EDIT]: 0.03,
   [FLUX_3_TEXT]: 0.048,
   [FLUX_3_EDIT]: 0.048,
+  [FLUX_3_1_TEXT]: 0.03,
+  [FLUX_3_1_EDIT]: 0.03,
   [VOICE_SWAP_ENDPOINT]: 0.6 / 60,
 };
 
 export const UNVERIFIED_UNIT_PRICE_ENDPOINTS: ReadonlySet<string> = new Set([
   "alibaba/wan-3.0-prime/reference-to-video",
   "alibaba/wan-3.0-prime/image-to-video",
+  "alibaba/happy-wan/reference-to-video",
+  "alibaba/happy-wan/image-to-video",
+  "alibaba/happy-wan/prime/reference-to-video",
+  "alibaba/happy-wan/prime/image-to-video",
   "minimax/h3-max-turbo/reference-to-video",
   "minimax/h3-max-turbo/image-to-video",
   "bytedance/seedance-2.5/us/reference-to-video",
@@ -106,7 +118,8 @@ const SEEDREAM_BILLED_UNITS_PER_REFERENCE = 0.4;
 export const SEEDREAM_FLAT_PRICE_MAX_PIXELS = 2_601_123;
 const FLUX_2_PRO_BILLED_UNITS_FIRST_MEGAPIXEL = 1;
 const FLUX_2_PRO_BILLED_UNITS_PER_EXTRA_MEGAPIXEL = 0.5;
-const FLUX_3_1_5K_BILLED_UNITS_PER_PICTURE_UNMEASURED = 0.07 / 0.048;
+const NANO_BANANA_3_2K_BILLED_UNITS_PER_PICTURE_ROUNDED_UP = 0.07;
+const FLUX_3_1_2K_BILLED_UNITS_PER_PICTURE = 2;
 const MEGAPIXEL = 1024 * 1024;
 
 export const STILL_USD =
@@ -137,9 +150,13 @@ export const PICTURE_USD = {
       (SEEDREAM_BILLED_UNITS_PER_PICTURE + SEEDREAM_BILLED_UNITS_PER_REFERENCE) *
       unitPrice(SEEDREAM_EDIT),
   },
-  flux3: {
-    text: FLUX_3_1_5K_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(FLUX_3_TEXT),
-    reference: FLUX_3_1_5K_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(FLUX_3_EDIT),
+  nanoBanana3: {
+    text: NANO_BANANA_3_2K_BILLED_UNITS_PER_PICTURE_ROUNDED_UP * unitPrice(NANO_BANANA_3_TEXT),
+    reference: NANO_BANANA_3_2K_BILLED_UNITS_PER_PICTURE_ROUNDED_UP * unitPrice(NANO_BANANA_3_EDIT),
+  },
+  flux31: {
+    text: FLUX_3_1_2K_BILLED_UNITS_PER_PICTURE * unitPrice(FLUX_3_1_TEXT),
+    reference: FLUX_3_1_2K_BILLED_UNITS_PER_PICTURE * unitPrice(FLUX_3_1_EDIT),
   },
 } as const;
 

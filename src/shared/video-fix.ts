@@ -12,7 +12,7 @@ import {
 import { plannedShotSec } from "./live-plan";
 import { TOO_LONG_TO_SAY } from "./mishaps";
 import { segmentEstimateUsd, segmentModelOf } from "./model-requests";
-import { isModel, type ModelKind } from "./models";
+import { currentModelId, type ModelKind } from "./models";
 import { coverageErrors, holdErrors, type PlannedShot, type ShotPlan } from "./shot-plan";
 import {
   type DialogueSource,
@@ -312,8 +312,10 @@ function shotAt(job: VideoJob, index: number): JobShot {
 const UNKNOWN_MODEL = "Không tìm thấy mô hình này";
 
 function checkedModel(kind: ModelKind, model: string | undefined): string | undefined {
-  if (model !== undefined && !isModel(kind, model)) throw new FixError(UNKNOWN_MODEL);
-  return model;
+  if (model === undefined) return undefined;
+  const current = currentModelId(kind, model);
+  if (!current) throw new FixError(UNKNOWN_MODEL);
+  return current;
 }
 
 function redoShot(

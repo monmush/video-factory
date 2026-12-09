@@ -3,7 +3,9 @@ import {
   DEFAULT_IMAGE_MODEL,
   type ImageModelId,
   imageModel,
+  imageModelIdOf,
   isImageModelId,
+  madeByImageModelName,
   VIDEO_IMAGE_MODELS,
 } from "./image-models";
 import {
@@ -77,12 +79,20 @@ export const isModel = (kind: ModelKind, id: unknown): boolean =>
       ? isSoundModelId(id)
       : isRoleModelId(kind, id);
 
+export const currentModelId = (kind: ModelKind, id: unknown): string | undefined => {
+  const current = kind === "image" ? imageModelIdOf(id) : id;
+  return isModel(kind, current) ? (current as string) : undefined;
+};
+
 export const isModelKind = (kind: unknown): kind is ModelKind =>
   typeof kind === "string" && (MODEL_KIND_ORDER as readonly string[]).includes(kind);
 
 function picked(given: Record<string, unknown>): SeriesModels {
   const out: Record<string, unknown> = {};
-  for (const kind of MODEL_KIND_ORDER) if (isModel(kind, given[kind])) out[kind] = given[kind];
+  for (const kind of MODEL_KIND_ORDER) {
+    const id = currentModelId(kind, given[kind]);
+    if (id) out[kind] = id;
+  }
   return out as SeriesModels;
 }
 
@@ -111,7 +121,9 @@ export const sameModels = (a: JobModels | undefined, b: JobModels) =>
   MODEL_KIND_ORDER.every((kind) => a?.[kind] === b[kind]);
 
 export const modelName = (kind: ModelKind, id: string): string =>
-  CHOICES[kind].find((m) => m.id === id)?.name ?? id;
+  CHOICES[kind].find((m) => m.id === id)?.name ??
+  (kind === "image" ? madeByImageModelName(id) : undefined) ??
+  id;
 
 export const AUTO_LABEL = "Tự động";
 
@@ -133,7 +145,7 @@ export function modelsLabel(models: JobModels): string {
 
 export function withModel(chosen: SeriesModels | undefined, kind: ModelKind, id: string | null) {
   const { [kind]: _, ...rest } = chosen ?? {};
-  return seriesModels(id && isModel(kind, id) ? { ...rest, [kind]: id } : rest) ?? {};
+  return seriesModels(id ? { ...rest, [kind]: id } : rest) ?? {};
 }
 
 export function unitPriceLabel(kind: ModelKind, id: string): string {

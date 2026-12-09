@@ -5,7 +5,7 @@ import type { MaterialItem } from "./material";
 import type { ModelKind, SeriesModels } from "./models";
 import type { Note } from "./notes";
 import type { PaidWork } from "./paid-work";
-import type { PictureModelId, PictureShape } from "./picture-models";
+import type { MadeByPictureModelId, PictureModelId, PictureShape } from "./picture-models";
 import type { PictureChange, PictureKind } from "./picture-prompt";
 import type { ProductChoice, ProductMix } from "./product-mix";
 import type { GuideEdit, SeriesGuide } from "./series-guide";
@@ -465,7 +465,7 @@ export interface VoiceTake {
 }
 
 export interface PictureMade {
-  model: PictureModelId;
+  model: MadeByPictureModelId;
   shape: PictureShape;
   costUsd?: number | null;
   costBilled?: boolean;

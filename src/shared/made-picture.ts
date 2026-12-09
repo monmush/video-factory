@@ -1,10 +1,10 @@
 import type { Asset, AssetImage, PictureMade } from "./ipc";
-import { isPictureModelId, isPictureShape } from "./picture-models";
+import { isMadeByPictureModelId, isPictureShape } from "./picture-models";
 
 export function cleanMade(raw: unknown): PictureMade | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;
-  if (!isPictureModelId(r.model) || !isPictureShape(r.shape)) return undefined;
+  if (!isMadeByPictureModelId(r.model) || !isPictureShape(r.shape)) return undefined;
   if (typeof r.at !== "string" || Number.isNaN(Date.parse(r.at))) return undefined;
   const made: PictureMade = { model: r.model, shape: r.shape, at: r.at };
   const cost = r.costUsd;

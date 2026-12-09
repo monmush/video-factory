@@ -10,10 +10,11 @@ export const isPictureShape = (shape: unknown): shape is PictureShape =>
 export const PICTURE_MODEL_IDS = [
   "gpt-image",
   "nano-banana-pro",
+  "nano-banana-3",
   "nano-banana-2-1",
   "seedream-5-5",
   "flux-2-pro",
-  "flux-3",
+  "flux-3-1",
 ] as const;
 
 export type PictureModelId = (typeof PICTURE_MODEL_IDS)[number];
@@ -22,6 +23,28 @@ export const DEFAULT_PICTURE_MODEL: PictureModelId = "gpt-image";
 
 export const isPictureModelId = (id: unknown): id is PictureModelId =>
   PICTURE_MODEL_IDS.includes(id as PictureModelId);
+
+export const REPLACED_PICTURE_MODELS = {
+  "flux-3": { name: "FLUX 3", replacedBy: "flux-3-1" },
+} as const satisfies Record<string, { name: string; replacedBy: PictureModelId }>;
+
+export type ReplacedPictureModelId = keyof typeof REPLACED_PICTURE_MODELS;
+
+export type MadeByPictureModelId = PictureModelId | ReplacedPictureModelId;
+
+export const isReplacedPictureModelId = (id: unknown): id is ReplacedPictureModelId =>
+  typeof id === "string" && Object.hasOwn(REPLACED_PICTURE_MODELS, id);
+
+export const isMadeByPictureModelId = (id: unknown): id is MadeByPictureModelId =>
+  isPictureModelId(id) || isReplacedPictureModelId(id);
+
+export const currentPictureModelId = (id: unknown): unknown =>
+  isReplacedPictureModelId(id) ? REPLACED_PICTURE_MODELS[id].replacedBy : id;
+
+export const pictureModelIdOf = (id: unknown): PictureModelId | undefined => {
+  const current = currentPictureModelId(id);
+  return isPictureModelId(current) ? current : undefined;
+};
 
 export const REFERENCE_MAX_SIDE = 1536;
 
@@ -97,6 +120,20 @@ export const PICTURE_MODELS: readonly PictureModel[] = [
     usd: flat(PICTURE_USD.nanoBananaPro),
   },
   {
+    id: "nano-banana-3",
+    name: "Nano Banana 3",
+    billedByTokens: true,
+    textEndpoint: "google/nano-banana-3",
+    referenceEndpoint: "google/nano-banana-3/edit",
+    shapes: byShape((shape) => ({
+      aspect_ratio: shape,
+      resolution: "2K",
+      num_images: 1,
+      output_format: "png",
+    })),
+    usd: flat(PICTURE_USD.nanoBanana3),
+  },
+  {
     id: "nano-banana-2-1",
     name: "Nano Banana 2.1",
     billedByTokens: true,
@@ -134,17 +171,17 @@ export const PICTURE_MODELS: readonly PictureModel[] = [
       flux2ProUsd(FLUX_2_PRO_OUTPUT[shape], reference ? [sentSize(reference)] : []),
   },
   {
-    id: "flux-3",
-    name: "FLUX 3",
+    id: "flux-3-1",
+    name: "FLUX 3.1",
     billedByTokens: false,
-    textEndpoint: "blackforestlabs/flux-3/text-to-image",
-    referenceEndpoint: "blackforestlabs/flux-3/edit-image",
+    textEndpoint: "blackforestlabs/flux-3.1/text-to-image",
+    referenceEndpoint: "blackforestlabs/flux-3.1/edit-image",
     shapes: byShape((shape) => ({
       aspect_ratio: shape,
-      resolution: "1.5k",
+      resolution: "2k",
       output_format: "png",
     })),
-    usd: flat(PICTURE_USD.flux3),
+    usd: flat(PICTURE_USD.flux31),
   },
 ];
 
