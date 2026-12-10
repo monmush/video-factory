@@ -27,13 +27,13 @@ const pricesOf = (speaks: boolean, perSec: PerSec) =>
 const SPEAKING_COSTS_MOST: PerSec = {
   speech: {
     "happy-wan": 0.45,
-    "minimax-h3-max-turbo": 0.3,
-    "veo-3-1-lite": 0.2,
+    "veo-3-1-lite": 0.3,
+    "heygen-video": 0.2,
     "gemini-omni-flash": 0.1,
   },
   motion: {
     "happy-wan": 0.05,
-    "minimax-h3-max-turbo": 0.04,
+    "heygen-video": 0.04,
     "veo-3-1-lite": 0.03,
     "gemini-omni-flash": 0.02,
   },
@@ -46,11 +46,26 @@ describe("Tự động under a budget", () => {
   it("steps down the kind that costs most first and keeps the best of the others", () => {
     expect(autoUnderBudget(TALKING, {}, 8, 20)).toEqual({
       image: "gpt-image",
-      speech: "minimax-h3-max-turbo",
+      speech: "veo-3-1-lite",
       motion: "happy-wan",
       sound: "sound-effects-v3",
     });
     expect(modelsInEffect(TALKING, {}, 30, 20).speech).toBe("happy-wan");
+  });
+
+  it("when nothing fits, takes the cheapest step even when it is not the last", () => {
+    const learned = pricesOf(true, {
+      ...SPEAKING_COSTS_MOST,
+      speech: { "happy-wan": 0.45, "veo-3-1-lite": 0.2, "heygen-video": 0.3 },
+    });
+    expect(autoUnderBudget(learned, {}, 1, 20).speech).toBe("veo-3-1-lite");
+  });
+
+  it("never steps down to a model outside the order, however cheap", () => {
+    expect(modelsInEffect(TALKING, {}, 0.5, 20)).toMatchObject({
+      speech: "heygen-video",
+      motion: "veo-3-1-lite",
+    });
   });
 
   it("moves only the kinds on Tự động and keeps what was picked by hand", () => {
@@ -65,7 +80,7 @@ describe("Tự động under a budget", () => {
     const fits = Object.fromEntries(rows.models.map((r) => [r.id, r.fits]));
     expect(fits["happy-wan"]).toBe(false);
     expect(fits["gemini-omni-flash"]).toBe(true);
-    expect(rows.auto).toMatchObject({ id: "minimax-h3-max-turbo", fits: true });
+    expect(rows.auto).toMatchObject({ id: "veo-3-1-lite", fits: true });
   });
 });
 
@@ -113,12 +128,12 @@ describe("a series saved while the budget held the talking-video model", () => {
 
 describe("what a budget allows", () => {
   it("fixes a price over the budget by putting hand-picked kinds back on Tự động first", () => {
-    expect(budgetFix(TALKING, { speech: "happy-wan" }, 3, 20)).toEqual({ auto: ["speech"] });
+    expect(budgetFix(TALKING, { speech: "happy-wan" }, 5, 20)).toEqual({ auto: ["speech"] });
   });
 
   it("otherwise shortens to the longest length that fits", () => {
-    expect(budgetFix(TALKING, {}, 3, 45)).toEqual({ shortenTo: 20 });
-    expect(budgetFix(TALKING, {}, 3, 20)).toBeNull();
+    expect(budgetFix(TALKING, {}, 5, 45)).toEqual({ shortenTo: 20 });
+    expect(budgetFix(TALKING, {}, 5, 20)).toBeNull();
   });
 
   it("offers no fix when not even the shortest length fits", () => {

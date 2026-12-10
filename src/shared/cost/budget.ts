@@ -14,17 +14,22 @@ import type { VideoModelId } from "../video-models";
 import { kindsMade, type Pricing, ROOM_ABOVE_ESTIMATE } from "./before-staging";
 import { priceBeforeStagingUsd } from "./director-limits";
 
-export const VIDEO_QUALITY_ORDER = [
+const TALKING_STEPS_UNDER_BUDGET = [
   "happy-wan",
-  "minimax-h3-max-turbo",
   "veo-3-1-lite",
-  "gemini-omni-flash",
+  "heygen-video",
 ] as const satisfies readonly VideoModelId[];
 
-export const AUTO_ORDER: Readonly<Record<ModelKind, readonly string[]>> = {
+const MOVING_STEPS_UNDER_BUDGET = [
+  "happy-wan",
+  "heygen-video",
+  "veo-3-1-lite",
+] as const satisfies readonly VideoModelId[];
+
+const AUTO_STEPS_UNDER_BUDGET: Readonly<Record<ModelKind, readonly string[]>> = {
   image: [AUTO_MODELS.image],
-  speech: VIDEO_QUALITY_ORDER,
-  motion: VIDEO_QUALITY_ORDER,
+  speech: TALKING_STEPS_UNDER_BUDGET,
+  motion: MOVING_STEPS_UNDER_BUDGET,
   sound: [AUTO_MODELS.sound],
 };
 
@@ -145,7 +150,7 @@ const autoKinds = (table: BudgetPrices, picked: SeriesModels | undefined): Model
   kindsOf(table).filter((kind) => !picked?.[kind]);
 
 const topCostOf = (table: BudgetPrices, kind: ModelKind) =>
-  table.perSec[kind][AUTO_ORDER[kind][0] as string] ?? 0;
+  table.perSec[kind][AUTO_STEPS_UNDER_BUDGET[kind][0] as string] ?? 0;
 
 const costliestLast = (table: BudgetPrices, kinds: readonly ModelKind[]): ModelKind[] =>
   [...kinds].sort((a, b) => topCostOf(table, a) - topCostOf(table, b));
@@ -154,7 +159,9 @@ function inPreferenceOrder(kinds: readonly ModelKind[]): SeriesModels[] {
   const [first, ...rest] = kinds;
   if (!first) return [{}];
   const after = inPreferenceOrder(rest);
-  return AUTO_ORDER[first].flatMap((id) => after.map((combo) => ({ [first]: id, ...combo })));
+  return AUTO_STEPS_UNDER_BUDGET[first].flatMap((id) =>
+    after.map((combo) => ({ [first]: id, ...combo })),
+  );
 }
 
 export function autoUnderBudget(

@@ -342,7 +342,7 @@ describe("the price of a format whose speaker is never seen", () => {
 
 describe("the price before staging under a budget, without talking clips", () => {
   it("leaves room for the voice-over so a cheaper moving-clip model never lands over the budget", () => {
-    for (const motion of ["happy-wan", "minimax-h3-max-turbo", "gemini-omni-flash"] as const) {
+    for (const motion of ["happy-wan", "heygen-video", "veo-3-1-lite"] as const) {
       const pricing = pricingOf({ ...AUTO_MODELS, motion }, { seriesJobs: [], allJobs: [] }, false);
       expect(priceBeforeStagingUsd(pricing, 30, 2)).toBeLessThanOrEqual(2);
     }

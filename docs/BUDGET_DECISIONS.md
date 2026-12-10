@@ -48,18 +48,25 @@ Rebuilt 9 December 2026, late, on branch `t3/format-aware-model-budget`. Before,
 - **`series.budget = { usd, autoModels }`** (`src/shared/cost/budget.ts`, validated by `seriesBudget`). `usd` is the amount for one video. `autoModels` is what Tự động follows under that amount for the kinds the operator left on Tự động; main computes it (`autoUnderBudget`) and saves it, and picks it again when the amount, the length, the picks or the learned prices change (`setBudget`, `budgetChecked`, `repickAutoModels`, and `repickAllAutoModels` at start). Models picked by hand live in `series.models`, per kind, as before the budget existed.
 - **`seriesPickedModels(series)`**, the one rule: a kind picked by hand uses its pick; a kind on Tự động uses the budget's `autoModels` when there is a budget, otherwise the default.
 - **Saved series are moved on load** (`withoutOldSeriesFields`): an old budget `{ usd, model, auto: false }` becomes the amount plus `speech: model` picked in the series' models; `auto: true` leaves nothing picked. Both start with `autoModels` on the old model until they are picked again at start.
-- **Tự động under a budget** works on the kinds the format makes. Each kind has a quality order (`AUTO_ORDER`):
-  - talking clips and moving clips: Happy Wan, MiniMax H3 Max Turbo, Veo 3.1 Lite, Gemini Omni Flash 1.2 (the order agreed for the budget; it was already applied to moving clips when the budget held one model for both);
+- **Tự động under a budget** works on the kinds the format makes. Each kind has its own order of steps (`AUTO_STEPS_UNDER_BUDGET`):
+  - talking clips: Happy Wan, Veo 3.1 Lite, HeyGen Video;
+  - moving clips: Happy Wan, HeyGen Video, Veo 3.1 Lite;
+  - since 10 December 2026. Before, both kinds stepped Happy Wan, MiniMax H3 Max Turbo, Veo 3.1 Lite, Gemini Omni Flash 1.2. MiniMax H3 Max Turbo left because the owner heard it speak Vietnamese worst; Gemini Omni Flash 1.2 left because, since its price was corrected, it costs more than Veo 3.1 Lite and so is never the cheaper step. Talking clips try Veo 3.1 Lite before HeyGen Video; moving clips the other way round, so each step is cheaper than the one before;
   - pictures and sound: no agreed order, so Tự động keeps the default (GPT Image 2.6, Sound Effects v3).
 
-  It keeps the best quality the amount affords at the series length, stepping down first in the kind that costs most for this series (measured at the top model of each kind), and only when that kind reaches the end of its order does the next kind step down. Kinds picked by hand stay as picked. When nothing fits, it takes the cheapest combination.
+  It keeps the best quality the amount affords at the series length, stepping down first in the kind that costs most for this series (measured at the top model of each kind), and only when that kind reaches the end of its order does the next kind step down. Kinds picked by hand stay as picked. When nothing fits, it takes the cheapest combination by its computed price, wherever it sits in the order. The order does not have to fall in price: a series' learned prices can make a later step dearer (HeyGen Video is paid for at least 5 seconds a clip, Veo 3.1 Lite for 4, 6 or 8), and such a step is then simply never the one that fits. The prices per second come from the typical shape until a series has finished videos, so these minimum lengths are only counted once videos on that model have been paid for.
+
+  Computed 10 December 2026 from the code, with no finished videos (the typical shape), GPT Image 2.6 and Sound Effects v3:
 
   | Budget, length, format | Tự động picks | Price |
   |---|---|---|
-  | $2.50, 20 s, dialogue (the series measured below) | MiniMax H3 Max Turbo talking, Happy Wan moving | $2.39 |
-  | $3.00, 20 s, same series | Happy Wan talking and moving | $2.61 |
-  | $2.50, 20 s, same series, Gemini Omni Flash 1.2 picked | Omni Flash talking (picked), Happy Wan moving | $1.45 |
-  | $1.50, 45 s, narrated, no finished videos | GPT Image 2.6, MiniMax H3 Max Turbo moving (Happy Wan before the floor), Sound Effects v3 | $1.48 |
+  | $3.00, 20 s, dialogue | Veo 3.1 Lite talking, Happy Wan moving | $2.91 |
+  | $2.50, 20 s, dialogue | HeyGen Video talking, Happy Wan moving | $2.42 |
+  | $1.50, 20 s, dialogue | HeyGen Video talking, Veo 3.1 Lite moving (nothing fits; the cheapest) | $1.76 |
+  | $2.50, 20 s, dialogue, Gemini Omni Flash 1.2 picked | Omni Flash talking (picked), Veo 3.1 Lite moving | $2.98, over |
+  | $1.50, 45 s, narrated | HeyGen Video moving | $1.48 |
+
+  Measured before 10 December 2026 on the series measured below, with the old order: $2.50 at 20 s picked MiniMax H3 Max Turbo talking and Happy Wan moving ($2.39); $3.00 Happy Wan for both ($2.61); Gemini Omni Flash 1.2 picked, Happy Wan moving ($1.45).
 
 - **A length fits** when Tự động on every kind can fit it (`lengthFitsBudget`). The models in effect at a length are the picks plus Tự động (`modelsInEffect`, `priceInEffect`).
 - **Picks that break the budget are never silent.** Saving an amount never changes the length or a pick; when the video is then over the amount, the "Giá mỗi video" row says so (below). Picking a model, or changing the length, that would put the video over the budget is refused (`budgetChecked`, `assertLengthFits`) with `Video N giây khoảng $P, trên ngân sách $B` followed by `vì mô hình đã chọn (X). Dùng Tự động hoặc chọn mô hình khác ở Mô hình` when Tự động would fit, otherwise `Dài nhất vừa ngân sách: M giây` or `Không độ dài nào vừa ngân sách này`. Setting a kind back to Tự động is never refused.
@@ -252,7 +259,7 @@ Fixture providers, the operator's own Claude, a clone of the 13:22 data, budget 
 
 Fixture providers, a clone of the 13:22 data, the dialogue series "Vợ Tươi Chồng Ghen" and a narrated series made on the home form.
 
-- Dialogue, $2.50 at 20 s: one line "Khoảng $2.39"; "Mô hình" shows Tự động on MiniMax H3 Max Turbo for talking clips; the talking list shows all thirteen models with the price of one video: Gemini Omni Flash 1.2 $1.45 (finished 20 s videos cost $1.31 and $1.46), Happy Wan $2.61 dimmed, Seedance 2.5 $11.89 dimmed.
+- Dialogue, $2.50 at 20 s (before 10 December 2026, with the old order that stepped through MiniMax H3 Max Turbo): one line "Khoảng $2.39"; "Mô hình" shows Tự động on MiniMax H3 Max Turbo for talking clips; the talking list shows all thirteen models with the price of one video: Gemini Omni Flash 1.2 $1.45 (finished 20 s videos cost $1.31 and $1.46), Happy Wan $2.61 dimmed, Seedance 2.5 $11.89 dimmed.
 - Happy Wan picked under $3.00, then $2.50 typed in the panel: "Khoảng $2.61" in red with "Dùng Tự động", "Lưu" disabled; "Dùng Tự động" brought it to $2.39. `series:update`, `set_budget` and `set_models` refused the same pick with the same sentence.
 - Narrated, $1.50 on the home form: no "Video nhân vật nói" in "Mô hình"; 45 s about $1.48, built from pictures $1.26 (18 pictures, the director's limit), sound $0.14, the voice-over $0.07 and no moving seconds left; no talking clip. Without a budget the same video is estimated at $4.00.
 - The first try showed every cheap moving-clip model a cent over $1.50: the director's limits left no room for the voice-over. They now count it (`limitsFromBudget`).
@@ -265,20 +272,20 @@ The owner, as an operator: choosing "Ngân sách" asked for the video length, an
 - **"Độ dài" is the only place for the length.** Without a budget its list is as before. With a budget each length shows the price of one video with the models in effect (Tự động picked again for that length, hand picks kept; `lengthRows`). A length that cannot fit is dimmed, cannot be picked, and shows "$P / $B", the toolbar meter's form. The saved length stays selected even when over.
 - **"Mô hình"** shows "$P / $B" on a model it will not take (above).
 - **"Giá mỗi video"** always shows the estimate for the length, format and models in effect: "Khoảng $X" without a budget (the series' price is shown without a budget for the first time), "Khoảng $X / $B" with one, muted within and red over. When over, one action beside it, in this order (`budgetFix`): "Dùng Tự động" when putting the kinds that break it back on Tự động brings it within; otherwise "Rút còn N giây", the longest length that fits with the hand picks kept; otherwise nothing, the amount must go up.
-- **The floor** under the director limits (see "Where the budget lives") makes the long narrated lengths honest. A narrated series with no finished videos, $1.50, Tự động picked again per length:
+- **The floor** under the director limits (see "Where the budget lives") makes the long narrated lengths honest. A narrated series with no finished videos, $1.50, Tự động picked again per length ("After the floor" recomputed on 10 December 2026 with the new order of steps; "Before the floor" is as measured on 9 December with the old order):
 
   | Length | No budget | Before the floor | After the floor |
   |---|---|---|---|
   | 15 s | $1.34 | $1.34 | $1.34 |
   | 20 s | $1.78 | $1.38 | $1.38 |
-  | 30 s | $2.68 | $1.43, 13 pictures, 4 s moving | $1.47, 13 pictures, 11 s moving |
-  | 45 s | $4.01 | $1.48, 18 pictures, 0 s | $1.48, 10 pictures, 14 s |
-  | 1 min | $5.35 | $1.48, 17 pictures, 0 s | $1.88, over |
-  | 1 min 30 | $8.03 | $1.48, 15 pictures | $2.76, over |
-  | 2 min | $10.70 | $1.49, 13 pictures | $3.72, over |
-  | 3 min 30 | $18.73 | $1.50, 7 pictures | $6.48, over |
+  | 30 s | $2.68 | $1.43, 13 pictures, 4 s moving | $1.45, 13 pictures, 12 s moving |
+  | 45 s | $4.01 | $1.48, 18 pictures, 0 s | $1.48, 11 pictures, 14 s |
+  | 1 min | $5.35 | $1.48, 17 pictures, 0 s | $1.71, over |
+  | 1 min 30 | $8.03 | $1.48, 15 pictures | $2.51, over |
+  | 2 min | $10.70 | $1.49, 13 pictures | $3.39, over |
+  | 3 min 30 | $18.73 | $1.50, 7 pictures | $5.90, over |
 
-- **Checked in the built app** on a copy of the 13:22 data, fixture providers. Dialogue series "Vợ Tươi Chồng Ghen": no budget "Khoảng $4.48" at 30 s; $3.00 saved by Enter kept 30 s and moved Tự động to Veo 3.1 Lite, "Khoảng $2.80 / $3.00"; lengths from 1 min dimmed with "$3.90 / $3.00" and up; talking models over shown "$4.29 / $3.00" and so on. Wan 3.0 picked, then $2.50: red "Khoảng $2.87 / $2.50" with "Dùng Tự động", which brought Gemini Omni Flash 1.2 at $1.98. $1.50: red "$1.98 / $1.50" with "Rút còn 20 giây", which set 20 s at $1.35; 30 s stayed ticked in the list while over. Narrated "Chuyện Tiệm Bánh Nhỏ": $1.50 at 45 s fits at $1.48, 1 min and longer dimmed; $0.30 shows only the red price. The home form with "Kể chuyện có giọng đọc" and $1.00 offered "Rút còn 30 giây". The outside agent's `set_budget`, `read_prices` and `update_series` answered as above.
+- **Checked in the built app** (before 10 December 2026, with the old order of steps) on a copy of the 13:22 data, fixture providers. Dialogue series "Vợ Tươi Chồng Ghen": no budget "Khoảng $4.48" at 30 s; $3.00 saved by Enter kept 30 s and moved Tự động to Veo 3.1 Lite, "Khoảng $2.80 / $3.00"; lengths from 1 min dimmed with "$3.90 / $3.00" and up; talking models over shown "$4.29 / $3.00" and so on. Wan 3.0 picked, then $2.50: red "Khoảng $2.87 / $2.50" with "Dùng Tự động", which brought Gemini Omni Flash 1.2 at $1.98. $1.50: red "$1.98 / $1.50" with "Rút còn 20 giây", which set 20 s at $1.35; 30 s stayed ticked in the list while over. Narrated "Chuyện Tiệm Bánh Nhỏ": $1.50 at 45 s fits at $1.48, 1 min and longer dimmed; $0.30 shows only the red price. The home form with "Kể chuyện có giọng đọc" and $1.00 offered "Rút còn 30 giây". The outside agent's `set_budget`, `read_prices` and `update_series` answered as above.
 - **Not done:** when hand picks break the budget at every length and Tự động fits only at a shorter length, no single action fixes it; the row shows only the red price. Under a budget a shorter length can cost more than a longer one, because Tự động affords a better model at the shorter length.
 
 ## Not done
