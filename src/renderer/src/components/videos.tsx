@@ -153,6 +153,7 @@ import { Textarea } from "./ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
 import { seriesModelsView } from "./video-model-menu";
+import { VideoParts } from "./video-parts";
 import { BackToList, type ListPlace, placeIn, StepThrough } from "./video-table";
 
 const STOP_HOLD_MS = 1200;
@@ -948,6 +949,7 @@ function VideoCard({
             Dàn dựng
           </Button>
         )}
+        {place && <VideoParts sessionId={sessionId} script={script} current="videos" />}
         {action}
         {place && <StepThrough place={place} previousLabel="Video trước" nextLabel="Video sau" />}
         <Menu>

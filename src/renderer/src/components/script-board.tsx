@@ -89,6 +89,7 @@ import {
 } from "./ui/context-menu";
 import { Input } from "./ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
+import { VideoParts } from "./video-parts";
 import {
   BackToList,
   type ListPlace,
@@ -701,7 +702,6 @@ function ScriptCard({
   const isSent = job !== undefined;
   const assets = useWorkspace().assets;
   const [prompting, setPrompting] = useState(false);
-  const staging = useStaging(shared.sessionId, script);
   useEffect(() => {
     if (customiseId !== script.id) return;
     setPrompting(true);
@@ -861,17 +861,11 @@ function ScriptCard({
           <div className="flex shrink-0 items-center gap-3 text-xs">
             {writingSibling && <WorkBadge text="Đang viết bản mới" />}
             <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
-            {script.changing === "length" || script.notShortened ? (
+            {(script.changing === "length" || script.notShortened) && (
               <ShortenBadge failed={!script.changing} />
-            ) : (
-              <CardBadge
-                sessionId={shared.sessionId}
-                scriptId={script.id}
-                job={job}
-                staging={staging}
-              />
             )}
           </div>
+          <VideoParts sessionId={shared.sessionId} script={script} current="scripts" />
           <StepThrough place={place} previousLabel="Kịch bản trước" nextLabel="Kịch bản sau" />
           <ScriptMenu script={script} shared={shared} />
         </header>

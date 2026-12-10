@@ -27,15 +27,7 @@ import {
 import { wordsChangeable } from "@shared/video-fix";
 import { type JobFrame, type JobShot, jobPace, type VideoJob } from "@shared/video-job";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArrowLeft,
-  ArrowRight,
-  ImageIcon,
-  MessageSquarePlus,
-  Pencil,
-  PenLine,
-  X,
-} from "lucide-react";
+import { ArrowLeft, ImageIcon, MessageSquarePlus, Pencil, PenLine, X } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -69,6 +61,7 @@ import { StagingPrice } from "./staging-price";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
+import { VideoParts } from "./video-parts";
 import { BackToList, type ListPlace, StepThrough } from "./video-table";
 
 const WIDE_PX = 650;
@@ -198,7 +191,6 @@ export function StagingFocus({
   const card = useCard(sessionId, script, batch, budget, placeReady);
   const { job, staging } = card;
   const started = staging.status === "started";
-  const openVideos = useNavigate();
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [wishesOpen, setWishesOpen] = useState(false);
   const planned = job?.plan && !job.planning ? job : null;
@@ -239,23 +231,7 @@ export function StagingFocus({
               {card.overBudget}
             </>
           ) : started && job ? (
-            <>
-              <StagingPrice job={job} line={null} budgetUsd={null} />
-              <Button
-                variant="ghost-muted"
-                size="xs"
-                onClick={() =>
-                  void openVideos({
-                    to: "/sessions/$sessionId/videos",
-                    params: { sessionId },
-                    search: { video: script.id },
-                  })
-                }
-              >
-                Xem video
-                <ArrowRight />
-              </Button>
-            </>
+            <StagingPrice job={job} line={null} budgetUsd={null} />
           ) : (
             <>
               {card.status}
@@ -263,6 +239,7 @@ export function StagingFocus({
             </>
           )}
         </div>
+        <VideoParts sessionId={sessionId} script={script} current="staging" />
         <StepThrough place={place} previousLabel="Video trước" nextLabel="Video sau" />
         <CardMenu
           sessionId={sessionId}

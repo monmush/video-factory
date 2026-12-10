@@ -1,6 +1,5 @@
 import { boardOrder } from "@shared/board";
 import { orderOpen } from "@shared/make-order";
-import { openedVideo, type SessionStep, searchKeepingVideo } from "@shared/opened-video";
 import { committedIds, finishedScripts } from "@shared/ready-check";
 import { sessionSteps } from "@shared/session-steps";
 import { stageable } from "@shared/staging-status";
@@ -38,8 +37,6 @@ import { useVideoJobs } from "@/lib/video-jobs";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
 import { NotFound } from "./not-found";
 
-const SESSION_STEPS: SessionStep[] = ["scripts", "staging", "videos", "download"];
-
 export function SessionLayout() {
   const { sessionId } = useParams({ from: "/sessions/$sessionId" });
   const session = useWorkspace().sessions.find((s) => s.id === sessionId);
@@ -51,9 +48,6 @@ export function SessionLayout() {
   const matches = useMatches();
   const onStep = (step: string) =>
     matches.some((m) => m.routeId === `/sessions/$sessionId/${step}`);
-  const search = useSearch({ strict: false });
-  const currentStep = SESSION_STEPS.find(onStep) ?? null;
-  const opened = openedVideo(currentStep, search);
   const empty =
     !!board && boardOrder(board.scripts).length === 0 && !board.messages.some((m) => m.pending);
   const chatFocusedOnceFor = useRef<string | null>(null);
@@ -72,8 +66,6 @@ export function SessionLayout() {
     seriesPlace,
     hidden,
   );
-  const keep = (step: SessionStep) =>
-    searchKeepingVideo(step, opened, session, board?.scripts ?? []);
   const tab =
     "flex items-center gap-1.5 whitespace-nowrap rounded-none px-2.5 py-2.5 text-muted-foreground hover:text-foreground [&.active]:text-foreground [&.active]:shadow-[inset_0_-2px_var(--foreground)]";
   const disabledTab = cn(tab, "cursor-default opacity-50 hover:text-muted-foreground");
@@ -85,13 +77,7 @@ export function SessionLayout() {
     <div data-own-scroll className="flex h-full flex-col">
       <div className="@container flex min-h-11 shrink-0 flex-wrap items-center gap-x-1 px-4">
         <nav aria-label="Tiến trình tạo video" className="flex items-center">
-          <Link
-            to="/sessions/$sessionId/scripts"
-            params={{ sessionId }}
-            search={keep("scripts")}
-            activeOptions={{ includeSearch: false }}
-            className={tab}
-          >
+          <Link to="/sessions/$sessionId/scripts" params={{ sessionId }} className={tab}>
             <StepLabel
               number={1}
               name="Kịch bản"
@@ -101,13 +87,7 @@ export function SessionLayout() {
           </Link>
           {chevron}
           {steps.stageable ? (
-            <Link
-              to="/sessions/$sessionId/staging"
-              params={{ sessionId }}
-              search={keep("staging")}
-              activeOptions={{ includeSearch: false }}
-              className={tab}
-            >
+            <Link to="/sessions/$sessionId/staging" params={{ sessionId }} className={tab}>
               <StepLabel
                 number={2}
                 name="Dàn dựng"
@@ -127,13 +107,7 @@ export function SessionLayout() {
           )}
           {chevron}
           {session.approvedAt ? (
-            <Link
-              to="/sessions/$sessionId/videos"
-              params={{ sessionId }}
-              search={keep("videos")}
-              activeOptions={{ includeSearch: false }}
-              className={tab}
-            >
+            <Link to="/sessions/$sessionId/videos" params={{ sessionId }} className={tab}>
               <StepLabel
                 number={3}
                 name="Video"
@@ -154,13 +128,7 @@ export function SessionLayout() {
           )}
           {chevron}
           {downloads ? (
-            <Link
-              to="/sessions/$sessionId/download"
-              params={{ sessionId }}
-              search={keep("download")}
-              activeOptions={{ includeSearch: false }}
-              className={tab}
-            >
+            <Link to="/sessions/$sessionId/download" params={{ sessionId }} className={tab}>
               <StepLabel number={4} name="Tải xuống" count={null} />
             </Link>
           ) : (

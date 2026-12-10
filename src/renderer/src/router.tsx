@@ -79,7 +79,6 @@ const videosRoute = createRoute({
 const downloadRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: "download",
-  validateSearch: videosSearch,
   component: DownloadPage,
 });
 

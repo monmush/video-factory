@@ -216,15 +216,16 @@ The operator, the assistant's log and outside agents name scripts by number ("s�
 
 Checked in the built app on a copy of the 13:22 data (fixture media, the operator's own Claude): the old board read with the numbers it showed before (#1 to #13, the 5-version stack on #8, the chat's "#13" still the same card). "Nhân bản" of #1 to #3 gave #14 to #16 in about 0.2 s, each "Đã dàn dựng" with the same scenes, models and plan as its original and no director prompt in its folder. A hand edit of #4 (video made) saved as #17 on top of its stack; deleting #10 and pinning #13 changed no number; the pager on that stack shows each version's own number. Through the outside-agent bridge, `read_scripts` for #10 named #8, #9 and #11 instead of guessing. The board has no drag to reorder cards (dragging a card attaches it to the chat); pinning is the only way order changes.
 
-## One opened video across the steps (10 December 2026)
+## One opened video, three parts (10 December 2026)
 
 The owner opened a script that already had a dàn dựng and a video and had to go to each step and find the same video again. The operator's own records showed the same: most moves inside a batch are between Dàn dựng and Video, and each one landed on a list. Videos run up to 3 minutes 30 seconds (about 50 lines and several dozen scenes), so the three parts of one video are not stacked on one page: one part shows at a time and scrolls by itself.
 
-- **The step bar keeps the opened video.** With a video opened on Kịch bản, Dàn dựng or Video, clicking another of those steps shows the same video there (`searchKeepingVideo` in `src/shared/opened-video.ts`). The back arrow and Esc return to the list of the current step; ‹ › and ← → move to the previous or next video of that step. No second row of tabs inside the page: it would repeat the bar.
-- **A video that is not there yet.** On Dàn dựng a video with no dàn dựng still opens, with its status and the "Dàn dựng" button. A video not yet sent to the Video step lands on the Video list.
-- **The Video step can open one video** (`?video=`): a card's title opens it alone, with the same back arrow and ‹ › as the other steps. The list of cards stays for the batch.
-- **Tải xuống stays a list** and previews the video that was opened. Leaving it goes to lists.
-- **Links name the video.** Status labels, "Xem video" and "Sửa video" open that video instead of a list scrolled to it.
+- **Three tabs in the opened video's header**: Kịch bản, Dàn dựng, Video (`VideoParts` in `src/renderer/src/components/video-parts.tsx`, `partOpens` in `src/shared/video-parts.ts`). They sit in the same place on all three parts, before ‹ ›, and switch the part of the same video. A part the video has not reached is greyed (Video before the video is sent). A spinner marks a part being made, red a part that failed.
+- **The step bar stays the batch's.** It always goes to a step's list. A first version made the step bar keep the opened video instead of adding tabs; the owner tried it and could not find how to reach the dàn dựng, because nothing on the screen said the bar had changed, so it was replaced the same day.
+- **Back and next.** The back arrow and Esc return to the list of the current step; ‹ › and ← → move to the previous or next video of that step.
+- **A video with no dàn dựng yet** still opens on Dàn dựng, with its status and the "Dàn dựng" button.
+- **The Video step can open one video** (`?video=`): a card's title opens it alone. The list of cards stays for the batch.
+- **Links name the video.** Status labels in the lists and "Sửa video" on Tải xuống open that video instead of a list scrolled to it.
 - **Long scripts.** The opened script's header stays in view while the lines scroll.
 
-Checked in the built app on a copy of real data (fixture media): from an opened script with a made video, each step link landed on that video and back; an unstaged video opened on Dàn dựng with its button and went to the Video list; ← → and Esc on Dàn dựng and Video; a 52-line script with the header in view. Not seen: a batch with several made videos stepped with ‹ › on the Video step, a new take made from an opened video, "Sửa video" from Tải xuống.
+Checked in the built app on a copy of real data (fixture media): the three tabs on a made video in each part; an unstaged video with Video greyed and Dàn dựng opening its "Dàn dựng" button; the step bar going to lists; ← → and Esc; a 52-line script with the header in view. In a narrow window with the chat open the Video header wraps to three rows. Not seen: several made videos stepped with ‹ › on the Video step, a new take made from an opened video, "Sửa video" from Tải xuống, the spinner and red states of a tab.
