@@ -41,51 +41,49 @@ export function DownloadPlayer({
     if (tracked()) claim(video);
   };
   return (
-    <>
-      {/* biome-ignore lint/a11y/useMediaCaption: subtitles are burned into the video */}
-      <video
-        ref={(node) => {
-          if (!node) return;
-          videoRef.current = node;
-          playAtTempo(node, tempo);
-          return () => {
-            if (loaded.current && tracked()) playhead.current = playheadOf(src, node);
-            if (videoRef.current === node) videoRef.current = null;
-          };
-        }}
-        src={src}
-        onLoadedMetadata={(e) => {
-          const video = e.currentTarget;
-          playAtTempo(video, tempo);
-          const resume = playhead.current;
-          loaded.current = true;
-          if (resume?.src !== src) {
-            if (!video.paused) claim(video);
-            return;
-          }
-          video.currentTime = Math.min(resume.time, video.duration);
-          if (resume.playing) video.play().catch(() => undefined);
-        }}
-        onPlay={(e) => claim(e.currentTarget)}
-        onPause={(e) => remember(e.currentTarget)}
-        onSeeked={(e) => remember(e.currentTarget)}
-        onTimeUpdate={(e) => remember(e.currentTarget)}
-        onDoubleClick={(e) => {
-          e.preventDefault();
-          onDoubleClick();
-        }}
-        controls
-        controlsList="nofullscreen nodownload noplaybackrate"
-        disablePictureInPicture
-        playsInline
-        preload="metadata"
-        className={cn(
-          PLAYER_FRAME,
-          "[&::-webkit-media-controls-fullscreen-button]:hidden",
-          className,
-        )}
-      />
-    </>
+    // biome-ignore lint/a11y/useMediaCaption: subtitles are burned into the video
+    <video
+      ref={(node) => {
+        if (!node) return;
+        videoRef.current = node;
+        playAtTempo(node, tempo);
+        return () => {
+          if (loaded.current && tracked()) playhead.current = playheadOf(src, node);
+          if (videoRef.current === node) videoRef.current = null;
+        };
+      }}
+      src={src}
+      onLoadedMetadata={(e) => {
+        const video = e.currentTarget;
+        playAtTempo(video, tempo);
+        const resume = playhead.current;
+        loaded.current = true;
+        if (resume?.src !== src) {
+          if (!video.paused) claim(video);
+          return;
+        }
+        video.currentTime = Math.min(resume.time, video.duration);
+        if (resume.playing) video.play().catch(() => undefined);
+      }}
+      onPlay={(e) => claim(e.currentTarget)}
+      onPause={(e) => remember(e.currentTarget)}
+      onSeeked={(e) => remember(e.currentTarget)}
+      onTimeUpdate={(e) => remember(e.currentTarget)}
+      onDoubleClick={(e) => {
+        e.preventDefault();
+        onDoubleClick();
+      }}
+      controls
+      controlsList="nofullscreen nodownload noplaybackrate"
+      disablePictureInPicture
+      playsInline
+      preload="metadata"
+      className={cn(
+        PLAYER_FRAME,
+        "[&::-webkit-media-controls-fullscreen-button]:hidden",
+        className,
+      )}
+    />
   );
 }
 

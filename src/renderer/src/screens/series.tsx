@@ -28,7 +28,7 @@ import { useDraft } from "@/lib/drafts";
 import { errorMessage } from "@/lib/errors";
 import { useMaterial } from "@/lib/material";
 import { onSeriesFocusRequest, takeSeriesFocus } from "@/lib/series-focus";
-import { usePersistentChoice } from "@/lib/shell-state";
+import { archivedOpenKey, seriesTabKey, usePersistentChoice } from "@/lib/shell-state";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/lib/workspace";
 import { NotFound } from "./not-found";
@@ -60,7 +60,7 @@ function SeriesView({ seriesId }: { seriesId: string }) {
   const saver = useSeriesSaver(seriesId);
   const series = workspace.series.find((s) => s.id === seriesId);
   const material = useMaterial(seriesId);
-  const [tab, setTab] = usePersistentChoice(`series-tab:${seriesId}`, SERIES_TABS, "settings");
+  const [tab, setTab] = usePersistentChoice(seriesTabKey(seriesId), SERIES_TABS, "settings");
   const mention = useProductMention({
     text: request,
     caret,
@@ -230,7 +230,7 @@ function RecentSessions({ seriesId, sessions: all }: { seriesId: string; session
         ))}
         {showAll && archived.length > 0 && (
           <ArchivedGroup
-            storageKey={`archived-open:${seriesId}`}
+            storageKey={archivedOpenKey(seriesId)}
             className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
           >
             {archived.map((session, i) => (

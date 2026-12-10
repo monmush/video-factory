@@ -45,7 +45,7 @@ import {
   useState,
 } from "react";
 import { api } from "@/lib/api";
-import { addRefs, requestChatFocus } from "@/lib/board";
+import { mentionInChat } from "@/lib/board";
 import { lineSavedNotice, removeScriptLine, showBoardNotice } from "@/lib/board-notice";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -502,10 +502,9 @@ function Planned({
   }, [active, script.id]);
 
   const focusOutline = () => requestAnimationFrame(() => outlineRef.current?.focus());
-  const openedScript = script.id;
   useEffect(() => {
-    if (openedScript) outlineRef.current?.focus({ preventScroll: true });
-  }, [openedScript]);
+    if (script.id) outlineRef.current?.focus({ preventScroll: true });
+  }, [script.id]);
   const focusInspector = () => requestAnimationFrame(() => inspectorRef.current?.focus());
   const openInspector = () => {
     if (!wide) {
@@ -793,10 +792,7 @@ function ChatAbout({
     <Button
       variant="outline"
       size="sm"
-      onClick={() => {
-        addRefs(sessionId, [script.id]);
-        requestChatFocus(sessionId, `Cảnh ${scenesText(scenes)}: `);
-      }}
+      onClick={() => mentionInChat(sessionId, [script.id], `Cảnh ${scenesText(scenes)}: `)}
     >
       <MessageSquarePlus />
       Nhắc trong chat

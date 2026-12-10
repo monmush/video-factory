@@ -23,15 +23,7 @@ import {
 import { StackToggle } from "./stack-toggle";
 import { Button } from "./ui/button";
 
-export function ScriptsToolbar({
-  sessionId,
-  approved,
-  only,
-}: {
-  sessionId: string;
-  approved?: boolean;
-  only?: string;
-}) {
+export function ScriptsToolbar({ sessionId, only }: { sessionId: string; only?: string }) {
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
   const session = useWorkspace().sessions.find((s) => s.id === sessionId);
@@ -117,7 +109,7 @@ export function ScriptsToolbar({
           <ArrowRight />
         </Button>
       ) : (
-        approved && (
+        Boolean(session.approvedAt) && (
           <Button
             variant="outline"
             className="@max-3xl:hidden"

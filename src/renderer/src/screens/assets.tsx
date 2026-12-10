@@ -248,7 +248,7 @@ function AssetCard({
       </div>
       <div className="flex gap-2 text-xs text-muted-foreground">
         <span className="truncate font-mono">@{asset.handle}</span>
-        <span className="shrink-0">· {asset.images.length} ảnh</span>
+        <span className="shrink-0">{asset.images.length} ảnh</span>
       </div>
       {memberOf && (
         <div className="truncate text-2xs text-muted-foreground">Trong bộ: {memberOf}</div>

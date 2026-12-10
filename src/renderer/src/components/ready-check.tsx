@@ -13,7 +13,7 @@ import {
 import { ArrowRight, ChevronDown, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "@/lib/api";
-import { addRefs, requestChatFocus, useBoard } from "@/lib/board";
+import { mentionInChat, useBoard } from "@/lib/board";
 import { useOrderQuote } from "@/lib/order";
 import { useAction } from "@/lib/use-action";
 import { useSeriesTargetSec, useWorkspace } from "@/lib/workspace";
@@ -186,10 +186,7 @@ function ReadyCheckBody({
       }),
     );
 
-  const editInChat = (scriptId: string) => {
-    addRefs(sessionId, [scriptId]);
-    requestChatFocus(sessionId);
-  };
+  const editInChat = (scriptId: string) => mentionInChat(sessionId, [scriptId]);
 
   const overTarget = check.makeable.filter((c) => c.overTarget);
   const title = toMakeIds.length ? `Tạo ${toMakeIds.length} video` : "Tạo video";

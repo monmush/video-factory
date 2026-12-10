@@ -9,26 +9,26 @@ export function useOrderQuote(sessionId: string, scriptIds: readonly string[]): 
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
   const workspace = useWorkspace();
-  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const [held, setHeld] = useState<{ asked: string; quote: OrderQuote } | null>(null);
   const asked = scriptIds.join(",");
   useEffect(() => {
     if (!board || !jobs || !workspace) return;
     if (!asked) {
-      setQuote(null);
+      setHeld(null);
       return;
     }
     let current = true;
     api
       .invoke("video:order-price", { sessionId, scriptIds: asked.split(",") })
       .then((next) => {
-        if (current) setQuote(next);
+        if (current) setHeld({ asked, quote: next });
       })
       .catch(() => {
-        if (current) setQuote(null);
+        if (current) setHeld(null);
       });
     return () => {
       current = false;
     };
   }, [sessionId, asked, board, jobs, workspace]);
-  return quote;
+  return held?.asked === asked ? held.quote : null;
 }

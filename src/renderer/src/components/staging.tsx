@@ -6,7 +6,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { useStacks } from "@/lib/board";
+import { reloadBoard, useBoardError, useStacks } from "@/lib/board";
 import { useHasPlace } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import { refreshWorkspace } from "@/lib/workspace";
 import { AssetPicker } from "./asset-picker";
 import { BoardToast } from "./board-notice";
 import { StagingBudget, scriptsOf, useBatchBudget } from "./budget-bar";
+import { LoadError } from "./load-error";
 import { type Batch, useBatch } from "./make-all";
 import { ReadyCheckDialog, useSeriesPlaceIds } from "./ready-check";
 import { StackToggle } from "./stack-toggle";
@@ -96,13 +97,17 @@ function useReturnFocus(ready: boolean) {
 
 export function StagingList({ sessionId }: { sessionId: string }) {
   const batch = useBatch(sessionId);
+  const boardError = useBoardError(sessionId);
   const placeReady = useHasPlace(sessionId);
   const budget = useBatchBudget(sessionId);
   const route = useVideoRoute(sessionId);
   const focused = batch && route.video ? batch.order.find((s) => s.id === route.video) : undefined;
   useReturnFocus(Boolean(batch) && !focused);
-  if (!batch) return null;
-  const number = scriptNumber;
+  if (!batch) {
+    return boardError ? (
+      <LoadError error={boardError} onRetry={() => reloadBoard(sessionId)} />
+    ) : null;
+  }
 
   if (focused) {
     return (
@@ -110,7 +115,7 @@ export function StagingList({ sessionId }: { sessionId: string }) {
         key={focused.id}
         sessionId={sessionId}
         script={focused}
-        number={number(focused)}
+        number={scriptNumber(focused)}
         batch={batch}
         budget={budget}
         placeReady={placeReady}
@@ -140,9 +145,9 @@ export function StagingList({ sessionId }: { sessionId: string }) {
       <VideoTable label="Video" grid={ROW_GRID} columns={COLUMNS}>
         {rows.map((script) =>
           made(script) ? (
-            <MadeRow key={script.id} {...shared} script={script} number={number(script)} />
+            <MadeRow key={script.id} {...shared} script={script} number={scriptNumber(script)} />
           ) : (
-            <StagingRow key={script.id} {...shared} script={script} number={number(script)} />
+            <StagingRow key={script.id} {...shared} script={script} number={scriptNumber(script)} />
           ),
         )}
       </VideoTable>

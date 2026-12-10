@@ -97,9 +97,9 @@ import {
   TriangleAlert,
   WandSparkles,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { addRefs, editAsNewVersion, requestChatFocus, useBoard } from "@/lib/board";
+import { editAsNewVersion, mentionInChat, reloadBoard, useBoard, useBoardError } from "@/lib/board";
 import { requestScene, sceneRequestTaken, useSceneRequest } from "@/lib/scene-request";
 import { type ScriptStaging, STAGE_LABEL, stagingOf, useSeriesPlaces } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
@@ -120,11 +120,13 @@ import {
   useWorkspace,
 } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
+import { BoardToast } from "./board-notice";
 import { AtCeilingActions, OverBudgetChoices, scriptsOf, VideosBudget } from "./budget-bar";
 import { useSeriesPrices } from "./budget-chip";
 import { type Fact, Facts } from "./facts";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
+import { LoadError } from "./load-error";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
 import {
   MODELS_LABEL,
@@ -170,6 +172,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const state = useVideoJobs(sessionId);
   const make = useMakeVideos({ sessionId });
   const loadError = useVideoJobsError(sessionId);
+  const boardError = useBoardError(sessionId);
   const list = useRef<HTMLUListElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const route = useVideosRoute(sessionId);
@@ -193,17 +196,10 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     if (openedId) top.current?.scrollIntoView({ block: "start" });
   }, [openedId]);
   if (!state && loadError) {
-    return (
-      <Page className="pt-0">
-        <div className="flex items-center gap-2 pt-4">
-          <span className="text-destructive-foreground">{loadError}</span>
-          <Button variant="outline" size="sm" onClick={() => reloadVideoJobs(sessionId)}>
-            <RotateCw />
-            Thử lại
-          </Button>
-        </div>
-      </Page>
-    );
+    return <LoadError error={loadError} onRetry={() => reloadVideoJobs(sessionId)} />;
+  }
+  if (!board && boardError) {
+    return <LoadError error={boardError} onRetry={() => reloadBoard(sessionId)} />;
   }
   if (!board || !session || !state) return null;
   const subtitles = subtitlesWanted(session.settings);
@@ -217,10 +213,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     if (card) scrollTo(card);
   };
 
-  const card = (
-    script: Script,
-    opening: Pick<VideoCardProps, "place" | "onOpen" | "onAnother">,
-  ) => (
+  const card = (script: Script, opening: VideoCardOpening & Pick<VideoCardProps, "onAnother">) => (
     <VideoCard
       key={script.id}
       sessionId={sessionId}
@@ -261,6 +254,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
           </ul>
         </Page>
       )}
+      <BoardToast sessionId={sessionId} />
     </div>
   );
 }
@@ -602,10 +596,9 @@ const recutting = (job: VideoJob) => Boolean(job.recut && job.status === "done")
 
 function stages(job: VideoJob, subtitles: boolean): Stage[] {
   const phase = recutting(job) ? "assemble" : jobPhase(job);
-  const order = ORDER;
-  const at = order.indexOf(phase === "voice" ? "speech" : phase);
+  const at = ORDER.indexOf(phase === "voice" ? "speech" : phase);
   const state = (name: string): Stage["state"] => {
-    const i = order.indexOf(name);
+    const i = ORDER.indexOf(name);
     return phase === "done" || i < at ? "done" : i === at ? "now" : "next";
   };
   const stills = job.frames.filter((f) => isGenerated(job) || f.kind === "product");
@@ -697,7 +690,25 @@ function stageSec(spent: Partial<Record<TimedPhase, number>>, stage: Stage): num
   return recorded.length ? recorded.reduce((n, p) => n + (spent[p] ?? 0), 0) : null;
 }
 
-function MakingSteps({ job, now, subtitles }: { job: VideoJob; now: number; subtitles: boolean }) {
+function StatusFacts({
+  job,
+  seconds,
+  staging,
+  averages,
+  className,
+}: {
+  job: VideoJob | null;
+  seconds: number;
+  staging: ScriptStaging;
+  averages: StepAverages;
+  className: string;
+}) {
+  const now = useNow(job?.status === "running");
+  return <Facts parts={statusLine(job, seconds, staging, averages, now)} className={className} />;
+}
+
+function MakingSteps({ job, subtitles }: { job: VideoJob; subtitles: boolean }) {
+  const now = useNow(job.status === "running");
   const spent = phaseSecNow(job, now);
   return (
     <ol className="mt-2 ml-7.5 flex flex-col gap-1 border-l border-border pl-3 text-xs tabular-nums">
@@ -769,7 +780,11 @@ function MakingTime({ job, subtitles }: { job: VideoJob; subtitles: boolean }) {
   );
 }
 
-interface VideoCardProps {
+type VideoCardOpening =
+  | { place: ListPlace; onOpen?: undefined }
+  | { place?: undefined; onOpen: () => void };
+
+type VideoCardProps = VideoCardOpening & {
   sessionId: string;
   script: Script;
   number: number;
@@ -778,9 +793,7 @@ interface VideoCardProps {
   make: ReturnType<typeof useMakeVideos>;
   subtitles: boolean;
   onAnother: (scriptId: string) => void;
-  place?: ListPlace;
-  onOpen?: () => void;
-}
+};
 
 function VideoCard({
   sessionId,
@@ -801,7 +814,6 @@ function VideoCard({
   const places = useSeriesPlaces(sessionId);
   const job = saved && followSeriesModels(saved, make.models);
   const active = job?.status === "running" || job?.status === "waiting";
-  const now = useNow(job?.status === "running");
   const ids = { sessionId, scriptId: script.id };
   const stagingFailedBeforeSpending = Boolean(job && failedUnpaid(job));
   const staging = stagingOf(job, script, places);
@@ -812,7 +824,6 @@ function VideoCard({
   const order = useWorkspace().sessions.find((s) => s.id === sessionId)?.order;
   const waitingInOrder = orderOpen(order) && unsettledIds(order).includes(script.id);
 
-  const status = statusLine(job, scriptSeconds(script, seriesTargetSec), staging, averages, now);
   const length = job?.status === "done" && job.final ? finishedLength(job) : null;
   const shownCost = job ? moneyText(paidSoFar(job)) : null;
 
@@ -942,12 +953,7 @@ function VideoCard({
           </MenuItem>
         )}
         {fixOrTalk && job && (
-          <MenuItem
-            onClick={() => {
-              addRefs(sessionId, [script.id]);
-              requestChatFocus(sessionId);
-            }}
-          >
+          <MenuItem onClick={() => mentionInChat(sessionId, [script.id])}>
             {canFix(job) ? <WandSparkles /> : <MessageSquarePlus />}
             {canFix(job) ? "Sửa video" : "Nhắc trong chat"}
           </MenuItem>
@@ -1028,18 +1034,14 @@ function VideoCard({
         <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <span className="w-5 text-xs text-muted-foreground tabular-nums">#{number}</span>
           <h3 className="flex min-w-32 flex-1 items-baseline font-semibold">
-            {onOpen ? (
-              <button
-                type="button"
-                data-video-open={script.id}
-                onClick={onOpen}
-                className="-mx-1 min-w-0 cursor-pointer truncate rounded-md px-1 text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {script.title}
-              </button>
-            ) : (
-              <span className="min-w-0 truncate">{script.title}</span>
-            )}
+            <button
+              type="button"
+              data-video-open={script.id}
+              onClick={onOpen}
+              className="-mx-1 min-w-0 cursor-pointer truncate rounded-md px-1 text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {script.title}
+            </button>
             {script.version && (
               <span className="ml-1.5 shrink-0 text-xs font-normal text-muted-foreground">
                 bản {script.version}
@@ -1071,8 +1073,11 @@ function VideoCard({
               onChange={(tempo) => run(() => api.invoke("video:tempo", { ...ids, tempo }))}
             />
           )}
-          <Facts
-            parts={status}
+          <StatusFacts
+            job={job}
+            seconds={scriptSeconds(script, seriesTargetSec)}
+            staging={staging}
+            averages={averages}
             className={cn(
               "text-muted-foreground tabular-nums",
               (job?.status === "failed" || (job?.status === "done" && job.recutError)) &&
@@ -1108,7 +1113,7 @@ function VideoCard({
         )}
         {job &&
           (((job.status === "running" || job.status === "waiting") && jobPhase(job) !== "plan") ||
-            recutting(job)) && <MakingSteps job={job} now={now} subtitles={subtitles} />}
+            recutting(job)) && <MakingSteps job={job} subtitles={subtitles} />}
         {job && hasPlanTable(job) && (!videoUntouched(job) || staging.status === "ready") && (
           <LivePlanFold job={job} />
         )}
@@ -1181,8 +1186,9 @@ function DialogueButton({ job }: { job: VideoJob }) {
       audio.current.onpause = () => setPlaying(false);
       audio.current.onplay = () => setPlaying(true);
     }
-    if (audio.current.paused) void audio.current.play();
-    else audio.current.pause();
+    const clip = audio.current;
+    if (clip.paused) clip.play().catch(() => setPlaying(false));
+    else clip.pause();
   };
   return (
     <Button variant="outline" size="xs" className={cn(!heard && "ring-out")} onClick={toggle}>
@@ -1249,6 +1255,14 @@ function priceOf(job: VideoJob, change: FixChange): number | null {
   }
 }
 
+function redoableShots(job: VideoJob): ReadonlySet<number> {
+  if (!canFix(job)) return new Set();
+  const priced = job.shots.filter((shot) =>
+    redoTargets(job, shot).some((target) => priceOf(job, redoChange(job, shot, target)) !== null),
+  );
+  return new Set(priced.map((shot) => shot.index));
+}
+
 function JobBody({
   job,
   number,
@@ -1277,11 +1291,8 @@ function JobBody({
     requestAnimationFrame(() => body.current?.scrollIntoView({ block: "center" }));
   }, [sceneRequest, job]);
   const url = (file: string) => mediaUrl.video(job.sessionId, job.scriptId, file);
-  const fixable = canFix(job);
-  const redoable = (shot: JobShot) =>
-    fixable &&
-    redoTargets(job, shot).some((target) => priceOf(job, redoChange(job, shot, target)) !== null);
-  const pickable = (shot: JobShot) => failedAt(job, shot) || redoable(shot);
+  const redoable = useMemo(() => redoableShots(job), [job]);
+  const pickable = (shot: JobShot) => failedAt(job, shot) || redoable.has(shot.index);
   const pickedShot = picked !== null ? job.shots[picked] : undefined;
   const selected = pickedShot && pickable(pickedShot) ? pickedShot : null;
   const thumbs = useRef(new Map<number, HTMLElement>());
@@ -1655,10 +1666,13 @@ function RedoBar({
         <Button
           variant="ghost-muted"
           size="xs"
-          onClick={() => {
-            addRefs(job.sessionId, [job.scriptId]);
-            requestChatFocus(job.sessionId, `Video #${number}, cảnh ${shot.index + 1}: `);
-          }}
+          onClick={() =>
+            mentionInChat(
+              job.sessionId,
+              [job.scriptId],
+              `Video #${number}, cảnh ${shot.index + 1}: `,
+            )
+          }
         >
           <MessageSquarePlus />
           Nhắc trong chat
@@ -1846,7 +1860,14 @@ function ShotTile({
     return (
       <Viewable onView={onView}>
         <div className={base}>
-          <img ref={thumbRef} src={image} alt="" className="size-full object-cover" />
+          <img
+            ref={thumbRef}
+            src={image}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+          />
           {number}
           {topMarks}
           {reusedMark}
@@ -1929,7 +1950,14 @@ function ShotTile({
           aria-pressed={Boolean(selected)}
           onClick={onPick}
         >
-          <img ref={thumbRef} src={image} alt="" className="size-full object-cover" />
+          <img
+            ref={thumbRef}
+            src={image}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+          />
           {number}
           {topMarks}
           {reusedMark}
@@ -1952,6 +1980,8 @@ function ShotTile({
           ref={thumbRef}
           src={image}
           alt=""
+          loading="lazy"
+          decoding="async"
           className={cn("size-full object-cover", !rendering && "opacity-60 grayscale-[0.6]")}
         />
         {rendering && (

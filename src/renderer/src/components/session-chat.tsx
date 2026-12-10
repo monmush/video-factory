@@ -449,6 +449,7 @@ function SetupBanner({
   onCheck: () => Promise<void>;
 }) {
   const [checking, setChecking] = useState(false);
+  const opening = useAction();
   const action = problem === "not-installed" ? "install" : "login";
   return (
     <div className="mx-3 mt-3 flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
@@ -456,7 +457,10 @@ function SetupBanner({
         {problem === "not-installed" ? "Chưa cài Claude trên máy này." : "Claude chưa đăng nhập."}
       </p>
       <div className="flex gap-1.5">
-        <Button size="sm" onClick={() => void api.invoke("ai:open-terminal", action)}>
+        <Button
+          size="sm"
+          onClick={() => void opening.run(() => api.invoke("ai:open-terminal", action))}
+        >
           {problem === "not-installed" ? "Cài đặt" : "Đăng nhập"}
         </Button>
         <Button
@@ -472,6 +476,7 @@ function SetupBanner({
           {checking ? "Đang kiểm tra…" : "Kiểm tra lại"}
         </Button>
       </div>
+      {opening.error && <p className="text-xs text-destructive-foreground">{opening.error}</p>}
     </div>
   );
 }
@@ -948,6 +953,7 @@ function TurnError({
                 : ""
             }.${waiting ? " Claude sẽ tự làm tiếp khi có lượt, hoặc bấm Dừng." : ""}`
           : `Chưa làm được: ${error.message}`;
+  const opening = useAction();
   const terminal =
     error.kind === "not-installed" ? "install" : error.kind === "signed-out" ? "login" : null;
   return (
@@ -957,7 +963,10 @@ function TurnError({
       </p>
       <div className="flex gap-1.5">
         {terminal && showSetup && (
-          <Button size="xs" onClick={() => void api.invoke("ai:open-terminal", terminal)}>
+          <Button
+            size="xs"
+            onClick={() => void opening.run(() => api.invoke("ai:open-terminal", terminal))}
+          >
             {terminal === "install" ? "Cài đặt" : "Đăng nhập"}
           </Button>
         )}
@@ -967,6 +976,7 @@ function TurnError({
           </Button>
         )}
       </div>
+      {opening.error && <p className="text-xs text-destructive-foreground">{opening.error}</p>}
     </div>
   );
 }

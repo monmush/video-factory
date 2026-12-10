@@ -41,18 +41,29 @@ function PaidHeader() {
 
 function Line({
   line,
+  redone = false,
   detail,
   paidColumn,
   className,
 }: {
   line: PanelLine;
+  redone?: boolean;
   detail: string;
   paidColumn: boolean;
   className: string;
 }) {
   return (
     <tr className="border-b last:border-b-0">
-      <td className={`${className} pr-3`}>{line.label}</td>
+      <td className={`${className} pr-3`}>
+        {redone ? (
+          <span className="inline-flex gap-1.5">
+            <span>{line.label}</span>
+            <span>Làm lại</span>
+          </span>
+        ) : (
+          line.label
+        )}
+      </td>
       <td className={`${className} pr-3 text-right text-muted-foreground`}>{detail}</td>
       <td className={`${className} text-right`}>
         <EstimateCell usd={line.estimateUsd} />
@@ -161,7 +172,8 @@ export function CostBreakdown({ job, costs }: { job: VideoJob; costs: CostPanel 
             {costs.redoneSteps.map((step) => (
               <Line
                 key={step.key}
-                line={{ ...step, label: `${step.label} · Làm lại` }}
+                line={step}
+                redone
                 detail=""
                 paidColumn={paidColumn}
                 className="py-0.5"

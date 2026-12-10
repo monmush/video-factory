@@ -44,14 +44,16 @@ import {
 import { lineOf, overBudgetOnCard, useBatchBudget } from "@/components/budget-bar";
 import { api } from "@/lib/api";
 import {
-  addRefs,
   editAsNewVersion,
+  mentionInChat,
   pickVersion,
+  reloadBoard,
   requestCardFocus,
   requestChatFocus,
   startScriptDrag,
   toggleRef,
   useBoard,
+  useBoardError,
   useBoardView,
   useStacks,
   watchNewScript,
@@ -79,6 +81,7 @@ import { useWorkspace } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { BoardToast } from "./board-notice";
 import { LineEditor } from "./line-editor";
+import { LoadError } from "./load-error";
 import { ProductPicker } from "./product-picker";
 import { ScriptsToolbar } from "./scripts-toolbar";
 import { Button } from "./ui/button";
@@ -140,7 +143,7 @@ interface SavingLine extends LineEdit {
 
 function isCardClick(e: MouseEvent) {
   const target = e.target as HTMLElement;
-  if (target.closest("button, a, input, textarea, form, [data-shot-brief]")) return false;
+  if (target.closest("button, a, input, textarea, form")) return false;
   return !window.getSelection()?.toString();
 }
 
@@ -167,12 +170,12 @@ function useOpenedScript(sessionId: string) {
   };
 }
 
-const SELECTABLE_TEXT_OR_CONTROL =
-  "dl, [data-staging], [data-shot-brief], button, input, textarea, form";
+const SELECTABLE_TEXT_OR_CONTROL = "dl, button, input, textarea, form";
 const NOT_EMPTY_BOARD_SPACE = "[data-card], [data-reader], button, a, input, textarea, form";
 
 export function ScriptBoard({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
+  const boardError = useBoardError(sessionId);
   const budget = useBatchBudget(sessionId);
   const [view, setView] = useBoardView(sessionId);
   const route = useOpenedScript(sessionId);
@@ -241,6 +244,9 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     setView((v) => ({ selection: v.selection.filter((id) => !hidden.has(id)) }));
   }, [selection, hidden, setView]);
 
+  if (!board && boardError) {
+    return <LoadError error={boardError} onRetry={() => reloadBoard(sessionId)} />;
+  }
   if (!board || !session) return null;
   const scripts = boardOrder(board.scripts);
   const sent = new Set(committedIds(session, board.scripts));
@@ -310,10 +316,7 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
       run(() =>
         Promise.all(ids.map((id) => api.invoke("board:pin", { sessionId, scriptId: id, pinned }))),
       ),
-    refMany: (ids) => {
-      addRefs(sessionId, ids);
-      requestChatFocus(sessionId);
-    },
+    refMany: (ids) => mentionInChat(sessionId, ids),
     edit: (id) =>
       run(async () => {
         await editAsNewVersion(sessionId, id);
@@ -515,7 +518,7 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
       ) : scripts.length === 0 ? (
         pending ? (
           <div className="mx-auto max-w-6xl rounded-xl border bg-card p-4">
-            <Bars count={5} />
+            <Bars />
           </div>
         ) : (
           <p className="px-1 pt-2 text-muted-foreground">Chưa có kịch bản.</p>
@@ -560,12 +563,8 @@ interface SharedProps {
   clearCustomise: () => void;
 }
 
-function moveFocus(
-  e: KeyboardEvent<HTMLElement>,
-  container: Element,
-  keys: { prev: string[]; next: string[] },
-): boolean {
-  const step = keys.next.includes(e.key) ? 1 : keys.prev.includes(e.key) ? -1 : 0;
+function moveFocus(e: KeyboardEvent<HTMLElement>, container: Element): boolean {
+  const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
   if (!step) return false;
   const cards = [...container.querySelectorAll<HTMLElement>("[data-video-open]")];
   const current = cards.indexOf(document.activeElement as HTMLElement);
@@ -578,7 +577,7 @@ function moveFocus(
 function moveFocusInTable(e: KeyboardEvent<HTMLElement>): boolean {
   const table = e.currentTarget.closest("[data-script-table]");
   if (!table) return false;
-  return moveFocus(e, table, { prev: ["ArrowUp"], next: ["ArrowDown"] });
+  return moveFocus(e, table);
 }
 
 const lengthOf = (script: Script, seriesTargetSec: number) =>
@@ -942,7 +941,7 @@ function ScriptCard({
               )}
             </div>
           ) : writing ? (
-            <Bars count={5} className="mt-4" />
+            <Bars className="mt-4" />
           ) : (
             <div className="mt-3 flex items-center gap-2 text-muted-foreground">
               Chưa viết được.
@@ -1440,12 +1439,12 @@ function LineText({
   );
 }
 
-const PLACEHOLDER_BAR_WIDTHS = ["w-2/3", "w-full", "w-5/6", "w-11/12", "w-3/4", "w-4/5"] as const;
+const PLACEHOLDER_BAR_WIDTHS = ["w-2/3", "w-full", "w-5/6", "w-11/12", "w-3/4"] as const;
 
-function Bars({ count, className }: { count: 1 | 2 | 3 | 4 | 5 | 6; className?: string }) {
+function Bars({ className }: { className?: string }) {
   return (
     <div className={cn("flex flex-col gap-2", className)} role="status" aria-label="Đang viết">
-      {PLACEHOLDER_BAR_WIDTHS.slice(0, count).map((width) => (
+      {PLACEHOLDER_BAR_WIDTHS.map((width) => (
         <div key={width} className={cn("shimmer h-3 rounded bg-muted", width)} />
       ))}
     </div>

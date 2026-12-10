@@ -13,6 +13,7 @@ import {
   type VideoPoint,
   type VideoStatsRow,
 } from "@shared/usage-stats";
+import { formatClock } from "@shared/video-export";
 import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "./ui/tabs";
@@ -67,11 +68,6 @@ const NO_VALUE = "—";
 
 const orNone = <T,>(value: T | null, format: (value: T) => string) =>
   value === null ? NO_VALUE : format(value);
-
-function clock(seconds: number) {
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
@@ -139,7 +135,7 @@ function StatsBody({ stats }: { stats: UsageStats }) {
           }
         />
         <Figure label="Mỗi giây video" value={orNone(stats.perSecondUsd, formatCost)} />
-        <Figure label="Thời gian tạo" value={orNone(stats.makingSec, clock)} />
+        <Figure label="Thời gian tạo" value={orNone(stats.makingSec, formatClock)} />
         <Figure label="Video đã tải" value={`${stats.savedVideos}/${stats.finishedVideos}`} />
         <Figure label="Mỗi video đã tải" value={orNone(stats.perSavedUsd, formatCost)} />
         <Figure
@@ -345,7 +341,7 @@ function DayLine({
     const bar = bars[at];
     if (!bar) return;
     setHovered(at);
-    onReadout(`${barLabel(bar)} · ${formatCost(bar.usd)}`);
+    onReadout(`${barLabel(bar)}: ${formatCost(bar.usd)}`);
   };
   const shown = hovered === null ? null : bars[hovered];
 
@@ -433,8 +429,8 @@ function VideoTrend({
       <>
         <div className="max-w-64 truncate font-medium">{m.point.title || "Video không tên"}</div>
         <div className="text-muted-foreground">
-          {dayLabel(m.point.doneAt)} · {costText(m.y, measure)}
-          {m.average !== null && ` · trung bình ${costText(m.average, measure)}`}
+          {dayLabel(m.point.doneAt)}: {costText(m.y, measure)}
+          {m.average !== null && `, trung bình ${costText(m.average, measure)}`}
         </div>
       </>,
     );
@@ -521,7 +517,11 @@ function Breakdown({ videos, series }: { videos: VideoStatsRow[]; series: Series
             key: v.key,
             name: v.title || "Video không tên",
             under: v.seriesName,
-            cells: [orNone(v.finalSec, clock), orNone(v.makingSec, clock), formatCost(v.usd)],
+            cells: [
+              orNone(v.finalSec, formatClock),
+              orNone(v.makingSec, formatClock),
+              formatCost(v.usd),
+            ],
             share: v.share,
           }))}
         />

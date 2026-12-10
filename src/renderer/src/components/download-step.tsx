@@ -13,13 +13,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, FolderOpen, Maximize2 } from "lucide-react";
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { useBoard } from "@/lib/board";
+import { reloadBoard, useBoard, useBoardError } from "@/lib/board";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useSessionBookends } from "@/lib/workspace";
 import { DownloadFullscreen } from "./download-fullscreen";
 import { DownloadPlayer, KeyHints, PickButton, type Playhead, RowTick } from "./download-player";
+import { LoadError } from "./load-error";
 import { SharedTempoMenu, TempoMenu } from "./tempo-menu";
 import { Button } from "./ui/button";
 import { NUMBER_CELL, type VideoColumn, VideoRow, VideoTable } from "./video-table";
@@ -85,18 +86,22 @@ function leftToKeyboard(e: KeyboardEvent) {
   return isTextEntry(elementOf(e.target)) || otherLayerOpen();
 }
 
-const isOtherControl = (target: Element | null) => {
-  const control = target?.closest(CONTROL);
-  return Boolean(control && !control.closest("[data-download-row]"));
-};
-
 const rowButton = (grid: HTMLElement | null, scriptId: string) =>
   grid?.querySelector<HTMLElement>(`[data-script="${CSS.escape(scriptId)}"] button`) ?? null;
+
+const isOtherControl = (target: Element | null, currentRow: HTMLElement | null) => {
+  const control = target?.closest(CONTROL);
+  return Boolean(control && control !== currentRow);
+};
 
 const focusIsOnRow = () => Boolean(document.activeElement?.closest("[data-download-row]"));
 
 export function DownloadStep({ sessionId }: { sessionId: string }) {
   const videos = useOffered(sessionId);
+  const boardError = useBoardError(sessionId);
+  if (!videos && boardError) {
+    return <LoadError error={boardError} onRetry={() => reloadBoard(sessionId)} />;
+  }
   if (!videos || videos.length === 0) return null;
   return <DownloadView sessionId={sessionId} videos={videos} />;
 }
@@ -191,7 +196,8 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
       if (e.key in STEP_BY_KEY) {
         step(STEP_BY_KEY[e.key] as 1 | -1);
       } else if (e.key === " " || e.key === "Enter") {
-        if (focusMovedByTab.current && isOtherControl(target)) return;
+        const currentRow = rowButton(grid.current, current.scriptId);
+        if (focusMovedByTab.current && isOtherControl(target, currentRow)) return;
         if (!e.repeat) (e.key === " " ? togglePlay : togglePickAndMoveOn)();
       } else if (e.code === "KeyF") {
         if (!e.repeat) toggleFullscreen();

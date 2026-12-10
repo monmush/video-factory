@@ -568,13 +568,11 @@ function TextAiSection() {
   }
   const cc = status.claudeCode;
   const ccReady = cc.installed && cc.loggedIn;
+  const account = cc.account ?? "Đã đăng nhập Claude";
   const claudeState = ccReady
-    ? [
-        cc.account ?? "Đã đăng nhập Claude",
-        cc.plan && `gói ${cc.plan.charAt(0).toUpperCase()}${cc.plan.slice(1)}`,
-      ]
-        .filter(Boolean)
-        .join(" · ")
+    ? cc.plan
+      ? `${account} (gói ${cc.plan.charAt(0).toUpperCase()}${cc.plan.slice(1)})`
+      : account
     : cc.installed
       ? "Claude Code đã cài nhưng chưa đăng nhập."
       : "Chưa cài Claude Code trên máy này.";
@@ -587,7 +585,10 @@ function TextAiSection() {
       <div className="mt-2 flex gap-1.5">
         {!ccReady &&
           (cc.installed ? (
-            <Button size="sm" onClick={() => void api.invoke("ai:open-terminal", "login")}>
+            <Button
+              size="sm"
+              onClick={() => void run(() => api.invoke("ai:open-terminal", "login"))}
+            >
               Đăng nhập Claude
             </Button>
           ) : (

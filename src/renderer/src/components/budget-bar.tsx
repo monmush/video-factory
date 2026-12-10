@@ -391,12 +391,10 @@ export function OverBudgetActions({
   sessionId,
   scriptId,
   line,
-  priceShown,
 }: {
   sessionId: string;
   scriptId: string;
   line: BatchLine | null;
-  priceShown?: boolean | undefined;
 }) {
   if (!line?.exact || !line.over || line.kept) return null;
   return (
@@ -405,7 +403,7 @@ export function OverBudgetActions({
       scriptId={scriptId}
       usd={line.usd}
       fitted={line.fitted}
-      priceShown={priceShown}
+      priceShown
     />
   );
 }

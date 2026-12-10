@@ -125,11 +125,7 @@ export function SessionLayout() {
         </nav>
         <div className="ml-auto min-w-0 py-1.5">
           {onStep("scripts") && !oneVideo && (
-            <ScriptsToolbar
-              key={sessionId}
-              sessionId={sessionId}
-              approved={Boolean(session.approvedAt)}
-            />
+            <ScriptsToolbar key={sessionId} sessionId={sessionId} />
           )}
           {onStep("staging") && !oneVideo && (
             <StagingToolbar key={sessionId} sessionId={sessionId} />

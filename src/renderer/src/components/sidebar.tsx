@@ -35,6 +35,7 @@ import { api } from "@/lib/api";
 import { useVideosBeingMade } from "@/lib/making-videos";
 import { requestSeriesFocus } from "@/lib/series-focus";
 import { useScriptTitles } from "@/lib/session-label";
+import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
 import { ArchiveSessionDialog } from "./archive-session-dialog";
@@ -181,10 +182,7 @@ function RowActionItems({ actions }: { actions: RowAction[] }) {
   );
 }
 
-async function updateSession(
-  id: string,
-  change: { pinned?: boolean; done?: boolean; archived?: boolean },
-) {
+async function updateSession(id: string, change: SessionChange) {
   await api.invoke("session:update", { id, ...change });
   await refreshWorkspace();
 }
@@ -322,9 +320,17 @@ function SessionCard({ seriesName, titles }: { seriesName: string; titles: strin
   );
 }
 
+type SessionChange = { pinned?: boolean; done?: boolean; archived?: boolean };
+
 function sessionActions(
   session: Session,
-  handlers: { openSeries: () => void; rename: () => void; archive: () => void; remove: () => void },
+  handlers: {
+    openSeries: () => void;
+    rename: () => void;
+    archive: () => void;
+    remove: () => void;
+    update: (change: SessionChange) => void;
+  },
 ): RowAction[] {
   const openSeries: RowAction = {
     label: "Mở series",
@@ -344,7 +350,7 @@ function sessionActions(
       {
         label: "Khôi phục",
         icon: ArchiveRestore,
-        onClick: () => updateSession(session.id, { archived: false }),
+        onClick: () => handlers.update({ archived: false }),
       },
       "separator",
       remove,
@@ -353,7 +359,7 @@ function sessionActions(
   if (session.doneAt) {
     return [
       openSeries,
-      { label: "Mở lại", icon: Undo2, onClick: () => updateSession(session.id, { done: false }) },
+      { label: "Mở lại", icon: Undo2, onClick: () => handlers.update({ done: false }) },
       archive,
       "separator",
       remove,
@@ -366,9 +372,9 @@ function sessionActions(
     {
       label: pinned ? "Bỏ ghim" : "Ghim",
       icon: pinned ? PinOff : Pin,
-      onClick: () => updateSession(session.id, { pinned: !pinned }),
+      onClick: () => handlers.update({ pinned: !pinned }),
     },
-    { label: "Xong", icon: Check, onClick: () => updateSession(session.id, { done: true }) },
+    { label: "Xong", icon: Check, onClick: () => handlers.update({ done: true }) },
     archive,
     "separator",
     remove,
@@ -387,7 +393,9 @@ function SessionRow({ session, seriesName }: { session: Session; seriesName: str
   const label = sessionLabel(session, titles);
   const daysLeft = daysUntilPacked(session, Date.now());
   const showsDays = daysLeft !== null && daysLeft > 0;
+  const { error, run } = useAction();
   const actions = sessionActions(session, {
+    update: (change) => void run(() => updateSession(session.id, change)),
     openSeries: () =>
       void navigate({ to: "/series/$seriesId", params: { seriesId: session.seriesId } }),
     rename: () => {
@@ -400,7 +408,7 @@ function SessionRow({ session, seriesName }: { session: Session; seriesName: str
   return (
     <>
       {renaming ? (
-        <RenameInput session={session} onDone={() => setRenaming(false)} />
+        <RenameInput session={session} run={run} onDone={() => setRenaming(false)} />
       ) : (
         <SidebarRow
           name={label}
@@ -436,6 +444,7 @@ function SessionRow({ session, seriesName }: { session: Session; seriesName: str
           }}
         />
       )}
+      {error && <p className="px-2 py-1 text-xs text-destructive-foreground">{error}</p>}
       <DeleteSessionDialog session={session} open={deleting} onOpenChange={setDeleting} />
       <ArchiveSessionDialog session={session} open={archiving} onOpenChange={setArchiving} />
     </>
@@ -501,7 +510,15 @@ function ScrollingName({ name }: { name: string }) {
   );
 }
 
-function RenameInput({ session, onDone }: { session: Session; onDone: () => void }) {
+function RenameInput({
+  session,
+  run,
+  onDone,
+}: {
+  session: Session;
+  run: ReturnType<typeof useAction>["run"];
+  onDone: () => void;
+}) {
   const [value, setValue] = useState(session.name);
   const done = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -515,16 +532,13 @@ function RenameInput({ session, onDone }: { session: Session; onDone: () => void
     if (done.current) return;
     done.current = true;
     const name = value.trim();
-    try {
-      if (save && name && name !== session.name) {
+    if (save && name && name !== session.name) {
+      await run(async () => {
         await api.invoke("session:update", { id: session.id, name });
         await refreshWorkspace();
-      }
-    } catch (error) {
-      console.error(error);
-    } finally {
-      onDone();
+      });
     }
+    onDone();
   };
 
   return (

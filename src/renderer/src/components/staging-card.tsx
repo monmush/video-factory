@@ -8,7 +8,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Ellipsis, LoaderCircle, MessageSquarePlus, Pencil, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "@/lib/api";
-import { addRefs, requestChatFocus } from "@/lib/board";
+import { mentionInChat } from "@/lib/board";
 import type { ScriptStaging } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -110,7 +110,7 @@ export function useCard(
     <StagingPrice job={ready} line={line} budgetUsd={budget?.budgetUsd ?? null} />
   );
   const overBudget = ready && overBudgetOnCard(line) && (
-    <OverBudgetActions sessionId={sessionId} scriptId={script.id} line={line} priceShown />
+    <OverBudgetActions sessionId={sessionId} scriptId={script.id} line={line} />
   );
   const targetSec = scriptTargetSec(script, seriesTargetSec);
   const attention = ready && (
@@ -171,12 +171,7 @@ export function CardMenu({
             Dàn dựng lại
           </MenuItem>
         )}
-        <MenuItem
-          onClick={() => {
-            addRefs(sessionId, [script.id]);
-            requestChatFocus(sessionId);
-          }}
-        >
+        <MenuItem onClick={() => mentionInChat(sessionId, [script.id])}>
           <MessageSquarePlus />
           Nhắc trong chat
         </MenuItem>

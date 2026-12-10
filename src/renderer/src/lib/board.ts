@@ -4,9 +4,11 @@ import { type Stack, stacksOf, underIds, type VersionPicks } from "@shared/versi
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { showBoardNotice } from "./board-notice";
+import { errorMessage } from "./errors";
 
 const boards = new Map<string, Board>();
 const loading = new Set<string>();
+const failures = new Map<string, string>();
 const listeners = new Set<() => void>();
 const emit = () => {
   for (const listener of listeners) listener();
@@ -43,6 +45,7 @@ function tellWhenWritten(sessionId: string, board: Board) {
 
 api.on("board:changed", ({ sessionId, board }) => {
   boards.set(sessionId, board);
+  failures.delete(sessionId);
   tellWhenWritten(sessionId, board);
   emit();
 });
@@ -53,6 +56,7 @@ const RETRY_AFTER_FAILED_READ_MS = 2000;
 function load(sessionId: string, retryOnceOnFailure: boolean) {
   if (boards.has(sessionId) || loading.has(sessionId)) return;
   loading.add(sessionId);
+  if (failures.delete(sessionId)) emit();
   api
     .invoke("board:get", sessionId)
     .then((fresh) => {
@@ -67,10 +71,18 @@ function load(sessionId: string, retryOnceOnFailure: boolean) {
           () => sessionsOnScreen.has(sessionId) && load(sessionId, false),
           RETRY_AFTER_FAILED_READ_MS,
         );
+      } else {
+        failures.set(sessionId, errorMessage(error));
+        emit();
       }
     })
     .finally(() => loading.delete(sessionId));
 }
+
+export const reloadBoard = (sessionId: string) => load(sessionId, false);
+
+export const useBoardError = (sessionId: string) =>
+  useSyncExternalStore(subscribe, () => failures.get(sessionId) ?? null);
 
 window.addEventListener("focus", () => {
   for (const sessionId of sessionsOnScreen.keys()) load(sessionId, false);
@@ -140,6 +152,13 @@ function picksOf(sessionId: string): VersionPicks {
   return stored;
 }
 
+export function forgetVersionPicks(sessionId: string) {
+  picksBySession.delete(sessionId);
+  try {
+    localStorage.removeItem(picksKey(sessionId));
+  } catch {}
+}
+
 export const useVersionPicks = (sessionId: string) =>
   useSyncExternalStore(subscribe, () => picksOf(sessionId));
 
@@ -161,13 +180,23 @@ export interface BoardStacks {
 
 const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
 
+const stacksByScripts = new WeakMap<Board["scripts"], { picks: VersionPicks; stacks: Stack[] }>();
+
+function sharedStacks(scripts: Board["scripts"], picks: VersionPicks): Stack[] {
+  const known = stacksByScripts.get(scripts);
+  if (known?.picks === picks) return known.stacks;
+  const stacks = stacksOf(scripts, picks);
+  stacksByScripts.set(scripts, { picks, stacks });
+  return stacks;
+}
+
 export function useStacks(sessionId: string): BoardStacks {
   const board = useBoard(sessionId);
   const on = useStackVersions();
   const picks = useVersionPicks(sessionId);
   const scripts = board?.scripts;
   return useMemo(() => {
-    const stacks = scripts ? stacksOf(scripts, picks) : [];
+    const stacks = scripts ? sharedStacks(scripts, picks) : [];
     const canStack = stacks.some((stack) => stack.members.length > 1);
     return {
       stacked: on && canStack,
@@ -256,6 +285,11 @@ export function addRefs(sessionId: string, scriptIds: string[]) {
   const refs = [...current.refs, ...scriptIds.filter((id) => !current.refs.includes(id))];
   views.set(sessionId, { ...current, refs });
   emit();
+}
+
+export function mentionInChat(sessionId: string, scriptIds: string[], insert?: string) {
+  addRefs(sessionId, scriptIds);
+  requestChatFocus(sessionId, insert);
 }
 
 export const SCRIPT_DRAG_TYPE = "application/x-hyan-scripts";

@@ -221,6 +221,7 @@ function Tile({
             src={url(picture)}
             alt=""
             loading="lazy"
+            decoding="async"
             draggable={false}
             className="size-full object-cover"
           />

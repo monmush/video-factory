@@ -1,7 +1,19 @@
 import { useCallback, useState } from "react";
 
+const storedKey = (key: string) => `hyan:${key}`;
+
+export const seriesTabKey = (seriesId: string) => `series-tab:${seriesId}`;
+export const archivedOpenKey = (seriesId: string) => `archived-open:${seriesId}`;
+
+export function forgetSeriesChoices(seriesId: string) {
+  try {
+    localStorage.removeItem(storedKey(seriesTabKey(seriesId)));
+    localStorage.removeItem(storedKey(archivedOpenKey(seriesId)));
+  } catch {}
+}
+
 export function usePersistentToggle(key: string, initial: boolean) {
-  const storageKey = `hyan:${key}`;
+  const storageKey = storedKey(key);
   const [value, setValue] = useState(() => {
     try {
       const stored = localStorage.getItem(storageKey);
@@ -31,7 +43,7 @@ export function usePersistentToggle(key: string, initial: boolean) {
 }
 
 export function usePersistentNumber(key: string, initial: number) {
-  const storageKey = `hyan:${key}`;
+  const storageKey = storedKey(key);
   const [value, setValue] = useState(() => {
     try {
       const stored = Number(localStorage.getItem(storageKey));
@@ -56,7 +68,7 @@ export function usePersistentChoice<T extends string>(
   choices: readonly T[],
   initial: T,
 ) {
-  const storageKey = `hyan:${key}`;
+  const storageKey = storedKey(key);
   const [value, setValue] = useState<T>(() => {
     try {
       const stored = localStorage.getItem(storageKey);

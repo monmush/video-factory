@@ -57,6 +57,9 @@ export function ImageViewer({
   const [flip, setFlip] = useState<{ transform: string; opacity: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const reducedMotion = useRef(false);
+  const measuring = useRef(new Set<string>());
+  const closeTimer = useRef<number | undefined>(undefined);
+  const urls = images.map((image) => image.url).join("\n");
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -68,8 +71,9 @@ export function ImageViewer({
 
   useEffect(() => {
     if (!open) return;
-    for (const { url } of images) {
-      if (sizes[url]) continue;
+    for (const url of urls.split("\n")) {
+      if (measuring.current.has(url)) continue;
+      measuring.current.add(url);
       const img = new Image();
       img.onload = () => {
         const dpr = window.devicePixelRatio || 1;
@@ -80,7 +84,9 @@ export function ImageViewer({
       };
       img.src = url;
     }
-  }, [open, images, sizes]);
+  }, [open, urls]);
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
 
   const observe = useCallback((node: HTMLDivElement | null) => {
     stageRef.current = node;
@@ -173,7 +179,7 @@ export function ImageViewer({
     setAnimate(true);
     setFlip({ transform: to ?? "scale(0.96)", opacity: to ? 1 : 0 });
     setPhase("closing");
-    window.setTimeout(onClose, reducedMotion.current ? 120 : DURATION);
+    closeTimer.current = window.setTimeout(onClose, reducedMotion.current ? 120 : DURATION);
   }, [phase, current, originTransform, onClose]);
 
   const go = useCallback(
