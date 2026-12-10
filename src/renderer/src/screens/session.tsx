@@ -69,7 +69,9 @@ export function SessionLayout() {
   const tab =
     "flex items-center gap-1.5 whitespace-nowrap rounded-none px-2.5 py-2.5 text-muted-foreground hover:text-foreground [&.active]:text-foreground [&.active]:shadow-[inset_0_-2px_var(--foreground)]";
   const disabledTab = cn(tab, "cursor-default opacity-50 hover:text-muted-foreground");
-  const chevron = <ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />;
+  const chevron = (
+    <ChevronRight aria-hidden className="size-3.5 text-muted-foreground @max-3xl:hidden" />
+  );
 
   return (
     <div data-own-scroll className="flex h-full flex-col">
@@ -239,12 +241,13 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
           disabled={busy || toStage.length === 0}
           onClick={stageAll}
         >
-          {toStage.length > 0 ? `Dàn dựng ${toStage.length} kịch bản` : "Dàn dựng kịch bản"}
+          Dàn dựng{toStage.length > 0 && ` ${toStage.length}`}
+          <span className="@max-3xl:hidden">kịch bản</span>
         </Button>
       ) : staged ? (
         <Button
           variant="outline"
-          className="@max-md:hidden"
+          className="@max-3xl:hidden"
           render={<Link to="/sessions/$sessionId/staging" params={{ sessionId }} />}
         >
           Xem dàn dựng
@@ -254,6 +257,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
         approved && (
           <Button
             variant="outline"
+            className="@max-3xl:hidden"
             render={<Link to="/sessions/$sessionId/videos" params={{ sessionId }} />}
           >
             Xem video

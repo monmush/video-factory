@@ -172,8 +172,10 @@ function SeeVideo({ sessionId }: { sessionId: string }) {
   );
 }
 
+const DETAIL_WHEN_WIDE = "hidden @3xl:inline";
+
 const ROW_GRID =
-  "grid-cols-[2.75rem_minmax(8rem,1fr)_9rem_2.5rem] @3xl:grid-cols-[2.75rem_minmax(8rem,1fr)_9rem_3rem_7rem_2.5rem]";
+  "grid-cols-[2.75rem_minmax(8rem,1fr)_10.5rem_2.5rem] @3xl:grid-cols-[2.75rem_minmax(8rem,1fr)_9rem_3rem_7rem_2.5rem]";
 
 const COLUMNS: VideoColumn[] = [
   { key: "price", label: "Giá" },
@@ -252,12 +254,12 @@ function StagingRow({
           )}
           action={card.action}
         >
-          {card.statusParts.filter(Boolean).map((part) => (
-            <span key={String(part)} className="mr-2">
+          {card.statusParts.filter(Boolean).map((part, at) => (
+            <span key={String(part)} className={cn("mr-2", at > 0 && DETAIL_WHEN_WIDE)}>
               {part}
             </span>
           ))}
-          {job?.planning && job.planningSteps?.at(-1)}
+          {job?.planning && <span className={DETAIL_WHEN_WIDE}>{job.planningSteps?.at(-1)}</span>}
         </RowState>
       )}
       <span className="flex items-center justify-end">

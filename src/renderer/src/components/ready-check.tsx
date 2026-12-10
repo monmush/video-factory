@@ -1,5 +1,6 @@
 import { formatSeconds, scriptNumber } from "@shared/board";
 import { seriesPickedModels } from "@shared/cost/budget";
+import { estimateText } from "@shared/cost/table";
 import type { Asset } from "@shared/ipc";
 import { isFlagged, placeFinding, placeWarning } from "@shared/place-check";
 import {
@@ -13,7 +14,7 @@ import { ArrowRight, ChevronDown, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { api } from "@/lib/api";
 import { addRefs, requestChatFocus, useBoard } from "@/lib/board";
-import { orderPriceText, useOrderQuote } from "@/lib/order";
+import { useOrderQuote } from "@/lib/order";
 import { useAction } from "@/lib/use-action";
 import { useSeriesTargetSec, useWorkspace } from "@/lib/workspace";
 import { AssetDialog } from "./asset-dialog";
@@ -98,7 +99,12 @@ export function OrderHold({
       onHold={() => quote && onOrder(quote.scriptIds, quote.maxUsd)}
     >
       {count > 0 ? `Giữ để tạo ${count} video` : "Giữ để tạo video"}
-      {quote && count > 0 && <ButtonPrice>{orderPriceText(quote)}</ButtonPrice>}
+      {quote && count > 0 && (
+        <ButtonPrice>
+          {!quote.exact && <span className="@max-3xl:hidden">tối đa </span>}
+          {estimateText(quote.maxUsd)}
+        </ButtonPrice>
+      )}
     </HoldButton>
   );
 }

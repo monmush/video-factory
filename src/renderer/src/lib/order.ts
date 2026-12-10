@@ -1,4 +1,3 @@
-import { estimateText } from "@shared/cost/table";
 import type { OrderQuote } from "@shared/ipc";
 import { useEffect, useState } from "react";
 import { api } from "./api";
@@ -33,6 +32,3 @@ export function useOrderQuote(sessionId: string, scriptIds: readonly string[]): 
   }, [sessionId, asked, board, jobs, workspace]);
   return quote;
 }
-
-export const orderPriceText = (quote: OrderQuote) =>
-  quote.exact ? estimateText(quote.maxUsd) : `tối đa ${estimateText(quote.maxUsd)}`;
