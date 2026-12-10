@@ -11,6 +11,7 @@ export const nextBuildChanges: string[] = [
   "Giá video nhân vật nói của Gemini Omni Flash 1.2 nay tính đúng giá thật, cao hơn trước; cảnh không lời của Veo 3.1 Lite rẻ hơn.",
   "Menu mô hình video cũng chia hai nhóm Tiêu chuẩn và Tiết kiệm, mỗi nhóm có một mô hình Đề xuất.",
   "Có thêm HeyGen Video, mô hình video giá rẻ, được đề xuất trong nhóm Tiết kiệm.",
+  "Khi có ngân sách, Tự động chọn Veo 3.1 Lite hoặc HeyGen Video thay cho MiniMax H3 Max Turbo, vì hai mô hình này nói tiếng Việt chuẩn hơn.",
 ];
 
 const RELEASES: Release[] = [
