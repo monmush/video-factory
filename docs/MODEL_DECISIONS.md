@@ -79,7 +79,7 @@ None of them has run in the app. The only paid call was one Nano Banana 3 price 
 - **New pictures for the library** (below, and [series setup](SERIES_SETUP_DECISIONS.md)): MAI-Image 2.7, MAI-Image 2.7 Flash and Muse Image. MAI-Image takes at most 5 references, so it is offered only for library pictures, which send one.
 - The budget models were chosen from the public Arena and Artificial Analysis leaderboards. The provider's request estimate does not cover any of them, so on the same day the owner approved one paid test of the exact requests the app sends (12 pictures, $0.49 at list price, real photos from a dev profile, read from the billed units of each result):
 
-  | Picture | Billed | App before |
+  | Picture | Billed | App shows |
   | --- | --- | --- |
   | GPT Image 2.6, scene, 8 references | $0.1147 (twice) | $0.07 |
   | FLUX 3.1 Fast, scene, 8 references | $0.015 | $0.015 |
@@ -88,7 +88,7 @@ None of them has run in the app. The only paid call was one Nano Banana 3 price 
   | MAI-Image 2.7 Flash, library, from text / from a photo | $0.0205 / $0.0238 | $0.020 / $0.025 |
   | Muse Image, library, from text / from a photo | $0.01 / $0.01 | $0.01 |
 
-  A scene picture on GPT Image 2.6 is now counted at $0.115: the $0.07 measured on 20 November was made with fewer references, and the reference photos are billed by size. All three scene models kept both faces, the place and the product's box. FLUX 3.1 Fast at 1K returns 768×1360 and Muse 1152×2048; GPT Image 2.6's `portrait_16_9` returns 608×1088, below the 720p video, which is not changed here.
+  A scene picture on GPT Image 2.6 stays counted at $0.07. Its reference photos are billed by size (about $0.011 each at 1536 px), so the test's eight-reference pictures cost $0.115, but most scenes send about three: the 499 scene pictures billed on this Mac up to 10 December 2026 average $0.059 (median $0.056, nine in ten under $0.09, highest $0.124). The price was raised to $0.115 for an hour on the test alone and put back after review. FLUX 3.1 Fast and Muse Image cost the same with any number of references. All three scene models kept both faces, the place and the product's box. FLUX 3.1 Fast at 1K returns 768×1360 and Muse 1152×2048; GPT Image 2.6's `portrait_16_9` returns 608×1088, below the 720p video, which is not changed here.
 - **Two prices corrected.** Gemini Omni Flash 1.2 speaking was counted at $0.0273 a second, the provider's 360p price; the app asks for 720p, listed at $0.0819 a second, so a speaking second now shows about $0.09 with the voice replacement. Veo 3.1 Lite scenes without speech ask for no sound and are now counted at $0.03 a second instead of $0.05. With the correction Gemini Omni Flash 1.2 speaks for more a second than Veo 3.1 Lite, though "Tự động" under a budget still tries it after Veo 3.1 Lite.
 
 **Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).

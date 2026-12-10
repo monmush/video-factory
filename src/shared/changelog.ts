@@ -9,7 +9,6 @@ export const nextBuildChanges: string[] = [
   "Menu mô hình ảnh chia hai nhóm Tiêu chuẩn và Tiết kiệm, mỗi nhóm có một mô hình Đề xuất, và có thêm FLUX 3.1 Fast, Muse Image, MAI-Image 2.7 giá rẻ hơn.",
   "Nano Banana Pro và Nano Banana 2.1 được thay bằng Nano Banana 3; ảnh đã tạo vẫn giữ tên mô hình cũ.",
   "Giá video nhân vật nói của Gemini Omni Flash 1.2 nay tính đúng giá thật, cao hơn trước; cảnh không lời của Veo 3.1 Lite rẻ hơn.",
-  "Giá dự kiến của ảnh cảnh quay bằng GPT Image 2.6 nay đúng với giá thật, cao hơn trước.",
 ];
 
 const RELEASES: Release[] = [
