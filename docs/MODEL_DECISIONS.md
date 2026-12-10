@@ -77,7 +77,18 @@ None of them has run in the app. The only paid call was one Nano Banana 3 price 
 - **Groups.** Every picture menu (series, "Series mới", the Video page chip, one video's "Mô hình", a scene's redo bar, the library's "Mô hình") lists "Tự động" (and "Theo series" where it exists) first, then "Tiêu chuẩn" and "Tiết kiệm", each with one model marked "Đề xuất" in muted text. Video and sound menus are not grouped; the model data carries an optional group and "recommended" so they can be later. Outside agents read the group and the recommendation in the model ids of `set_series_model`, in `read_prices` and in `make_library_picture`.
 - **New cheaper pictures for a video's scenes.** FLUX 3.1 Fast (`blackforestlabs/flux-3.1/fast/edit-image`, 1K, $0.015 a picture) and Muse Image (`meta/muse-image/edit`, $0.01 a picture; it renders about 2.5 MP whatever the ratio). Both take up to 10 references; the app sends up to 8.
 - **New pictures for the library** (below, and [series setup](SERIES_SETUP_DECISIONS.md)): MAI-Image 2.7, MAI-Image 2.7 Flash and Muse Image. MAI-Image takes at most 5 references, so it is offered only for library pictures, which send one.
-- The budget models were chosen from the public Arena and Artificial Analysis leaderboards. None of the new models has run live, and the provider's request estimate does not cover any of them yet, so every new price is the list price applied to the request the app sends.
+- The budget models were chosen from the public Arena and Artificial Analysis leaderboards. The provider's request estimate does not cover any of them, so on the same day the owner approved one paid test of the exact requests the app sends (12 pictures, $0.49 at list price, real photos from a dev profile, read from the billed units of each result):
+
+  | Picture | Billed | App before |
+  | --- | --- | --- |
+  | GPT Image 2.6, scene, 8 references | $0.1147 (twice) | $0.07 |
+  | FLUX 3.1 Fast, scene, 8 references | $0.015 | $0.015 |
+  | Muse Image, scene, 8 references | $0.01 | $0.01 |
+  | MAI-Image 2.7, library, from text / from a photo | $0.0697 / $0.0802 | $0.069 / $0.083 |
+  | MAI-Image 2.7 Flash, library, from text / from a photo | $0.0205 / $0.0238 | $0.020 / $0.025 |
+  | Muse Image, library, from text / from a photo | $0.01 / $0.01 | $0.01 |
+
+  A scene picture on GPT Image 2.6 is now counted at $0.115: the $0.07 measured on 20 November was made with fewer references, and the reference photos are billed by size. All three scene models kept both faces, the place and the product's box. FLUX 3.1 Fast at 1K returns 768×1360 and Muse 1152×2048; GPT Image 2.6's `portrait_16_9` returns 608×1088, below the 720p video, which is not changed here.
 - **Two prices corrected.** Gemini Omni Flash 1.2 speaking was counted at $0.0273 a second, the provider's 360p price; the app asks for 720p, listed at $0.0819 a second, so a speaking second now shows about $0.09 with the voice replacement. Veo 3.1 Lite scenes without speech ask for no sound and are now counted at $0.03 a second instead of $0.05. With the correction Gemini Omni Flash 1.2 speaks for more a second than Veo 3.1 Lite, though "Tự động" under a budget still tries it after Veo 3.1 Lite.
 
 **Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).
