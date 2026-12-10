@@ -49,6 +49,13 @@ describe("a queued request's result", () => {
     expect(requestEndedIn(429, { detail: [] })).toBeNull();
   });
 
+  it("is read again after a timeout or too-early answer, but over when the request is gone or refused", () => {
+    expect(requestEndedIn(408, null)).toBeNull();
+    expect(requestEndedIn(425, null)).toBeNull();
+    expect(requestEndedIn(404, null)).toEqual({ busy: false });
+    expect(requestEndedIn(422, null)).toEqual({ busy: false });
+  });
+
   it("is over when the answer is the request's own error, even with a busy status", () => {
     const downstreamUnavailable = {
       detail: [

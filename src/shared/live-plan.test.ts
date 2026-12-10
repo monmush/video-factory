@@ -275,8 +275,8 @@ describe("pricing a live plan", () => {
       "Khung hình master",
       "Khung hình an",
       "Khung hình ba",
-      "Cảnh 1 · Nói",
-      "Cảnh 2 · Nói",
+      "Cảnh 1: Nói",
+      "Cảnh 2: Nói",
     ]);
     expect(table.unknownSteps).toBe(3);
     expect(table.rows.slice(3).map((r) => r.usd)).toEqual([0, 0]);

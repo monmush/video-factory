@@ -42,7 +42,7 @@ function steps(job: VideoJob): StepEstimate[] {
     return {
       key: segmentStep(s.id),
       group: SPEAKING_SCENES,
-      label: `Đoạn ${k + 1} · ${isRead(s) ? READ_LABEL : SPEECH}`,
+      label: `Đoạn ${k + 1}: ${isRead(s) ? READ_LABEL : SPEECH}`,
       quantity: asked ? `${asked} giây` : "",
       usd: reusedOrFree(s) ? 0 : segmentEstimateUsd(job, s),
     };

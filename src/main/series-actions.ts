@@ -1,8 +1,8 @@
 import type { ActivityEvent } from "../shared/activity";
 import { availableFormat } from "../shared/formats";
-import type { Series, Session } from "../shared/ipc";
+import type { Series } from "../shared/ipc";
 import { directionText, seriesTargetSec } from "../shared/series-guide";
-import { record, recordDerived } from "./activity";
+import { recordDerived } from "./activity";
 import {
   type BudgetAsked,
   budgetChecked,
@@ -11,12 +11,10 @@ import {
   repickAutoModels,
   setBudget,
 } from "./budget";
-import * as chat from "./chat/runtime";
 import { draftGuide, draftSettled } from "./series-guide";
 import {
   changeSeries,
   createSeries,
-  createSession,
   getWorkspace,
   type NewSeriesDirection,
   newSeriesTargetSec,
@@ -100,25 +98,11 @@ export async function saveSeriesChange(
   if (asked.models !== undefined) {
     void video.followModels(series.id).catch((e) => console.warn("[video] models:", e.message));
   }
+  if (asked.reuseMaterial !== undefined) {
+    void video.followMaterial(series.id).catch((e) => console.warn("[video] material:", e.message));
+  }
   if (series.budget && (asked.models !== undefined || asked.guide?.targetSec !== undefined)) {
     void repickAutoModels(series.id).catch((e) => console.warn("[budget] repick:", e.message));
   }
   return series;
-}
-
-export async function startSession(input: {
-  seriesId: string;
-  request?: string;
-  name?: string;
-}): Promise<Session> {
-  const session = await createSession(input);
-  record({
-    name: "session-created",
-    sessionId: session.id,
-    seriesId: session.seriesId,
-    sessionName: session.name,
-    request: session.request ?? "",
-  });
-  if (session.request) await chat.startFromRequest(session.id);
-  return session;
 }

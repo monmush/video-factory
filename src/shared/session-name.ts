@@ -1,10 +1,10 @@
-const AUTOMATIC_NAME = /^Video \d{1,2}\/\d{1,2}\/\d{4}(?: · \d+)?$/;
+const AUTOMATIC_NAME = /^Video \d{1,2}\/\d{1,2}\/\d{4}(?: · \d+| \(\d+\))?$/;
 
 export const sessionDayName = (day: Date) => `Video ${day.toLocaleDateString("vi-VN")}`;
 
 export function automaticSessionName(day: Date, earlierSameDay: number): string {
   const base = sessionDayName(day);
-  return earlierSameDay ? `${base} · ${earlierSameDay + 1}` : base;
+  return earlierSameDay ? `${base} (${earlierSameDay + 1})` : base;
 }
 
 export const isAutomaticSessionName = (name: string) => AUTOMATIC_NAME.test(name);

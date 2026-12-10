@@ -24,6 +24,8 @@ const MAX_CAUSE_DEPTH = 6;
 
 const BUSY_OR_BRIEFLY_DOWN_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 
+export const busyOrBrieflyDownStatus = (status: number) => BUSY_OR_BRIEFLY_DOWN_STATUS.has(status);
+
 const NETWORK_TROUBLE_IN_MESSAGE =
   /fetch failed|network|socket hang up|getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|timed? ?out|timeout|Mất kết nối/i;
 
@@ -48,7 +50,7 @@ export function isNetworkError(error: unknown): boolean {
     if (typeof e.errno === "string" && NETWORK_CODES.has(e.errno)) return true;
     if (e.name === "TimeoutError") return true;
     const serverWasReached = typeof e.status === "number";
-    if (serverWasReached) return BUSY_OR_BRIEFLY_DOWN_STATUS.has(e.status as number);
+    if (serverWasReached) return busyOrBrieflyDownStatus(e.status as number);
     const fetchWrapperAroundTheRealReason = e.name === "TypeError" && e.message === "fetch failed";
     if (fetchWrapperAroundTheRealReason) return true;
     if (e.name === "AbortError" && !e.cause) return true;
@@ -74,7 +76,7 @@ export function providerBusy(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current && typeof current === "object"; depth++) {
     const e = current as ErrorLike;
-    if (typeof e.status === "number") return BUSY_OR_BRIEFLY_DOWN_STATUS.has(e.status);
+    if (typeof e.status === "number") return busyOrBrieflyDownStatus(e.status);
     current = e.cause;
   }
   return false;

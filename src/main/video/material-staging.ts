@@ -94,7 +94,9 @@ export async function stagingMaterial(
 
 export async function availabilityIn(seriesId: string): Promise<(job: VideoJob) => VideoJob> {
   const ws = await getWorkspace();
-  if (!reuseInSeries(ws, seriesId)) return (job) => job;
+  if (!reuseInSeries(ws, seriesId)) {
+    return (job) => withMaterialAvailability(job, { items: [], assets: ws.assets });
+  }
   const items = await listMaterial(seriesId);
   return (job) => withMaterialAvailability(job, { items, assets: ws.assets });
 }

@@ -56,7 +56,9 @@ async function fetchTo(url: string, out: string) {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:") throw new Error("Đường dẫn tải không hợp lệ");
   const res = await fetch(parsed, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`Không tải được (${res.status})`);
+  if (!res.ok) {
+    throw Object.assign(new Error(`Không tải được (${res.status})`), { status: res.status });
+  }
   await writeFile(out, Buffer.from(await res.arrayBuffer()));
 }
 

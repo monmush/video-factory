@@ -13,6 +13,11 @@ export const nextBuildChanges: string[] = [
   "Có thêm HeyGen Video, mô hình video giá rẻ, được đề xuất trong nhóm Tiết kiệm.",
   "Khi có ngân sách, Tự động chọn Veo 3.1 Lite hoặc HeyGen Video thay cho MiniMax H3 Max Turbo, vì hai mô hình này nói tiếng Việt chuẩn hơn.",
   "Ảnh tham chiếu trong Dàn dựng hiện to hơn, dễ xem hơn.",
+  "Bấm Dừng thì video dừng hẳn: không còn ảnh hay cảnh nào được gửi đi sau đó.",
+  "Mất mạng trong lúc gửi tiếng động không còn làm video thiếu tiếng động.",
+  "Khi Claude bên ngoài làm tiếp trong một loạt đã xong hoặc đã lưu trữ, loạt đó tự mở lại.",
+  "Tắt Dùng lại tư liệu thì giá của video đã dàn dựng được tính lại ngay.",
+  "Lỗi khi tải kịch bản, ghim, lưu trữ, đổi tên hay Đưa về ngân sách nay hiện ra thay vì im lặng.",
 ];
 
 const RELEASES: Release[] = [
@@ -124,5 +129,3 @@ export const releasesNewestFirst: Release[] = [...RELEASES].sort((a, b) =>
 );
 
 export const newestReleaseDate: string | undefined = releasesNewestFirst[0]?.date;
-
-export const newestReleaseVersion: string | undefined = releasesNewestFirst[0]?.version;

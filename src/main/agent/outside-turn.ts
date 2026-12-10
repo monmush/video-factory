@@ -3,6 +3,8 @@ import type { ChatMessage } from "../../shared/ipc";
 import { undoCount } from "../../shared/turn-changes";
 import * as board from "../board";
 import type { Tool, ToolHost } from "../chat/tools";
+import { toolIsWork } from "../ipc-activity";
+import { recordSessionWork } from "../store";
 import * as video from "../video/runner";
 import type { Priced } from "./quotes";
 
@@ -123,6 +125,7 @@ export async function runFromOutside(
   await board.findSession(sessionId);
   if (tool.readOnly)
     return { text: await tool.execute(args, readingHost(sessionId)), unspentUsd: 0 };
+  if (toolIsWork(tool)) await recordSessionWork(sessionId);
   const { host, finish, unspent } = await changingHost(sessionId, tool, quoted);
   const releaseStaging = video.holdStaging(sessionId);
   try {

@@ -1,4 +1,3 @@
-import type { JobSound } from "../sound";
 import type { JobCut, JobShot, VideoJob } from "../video-job";
 import { COST_PARTS } from "./parts";
 
@@ -47,9 +46,6 @@ export const spentUsd = (job: Pick<VideoJob, "charges">) =>
 
 export const hasCalculatedCharge = (job: Pick<VideoJob, "charges">) =>
   (job.charges ?? []).some((c) => !c.billed);
-
-export const soundsCostUsd = (sounds: readonly JobSound[] | undefined) =>
-  (sounds ?? []).reduce((n, s) => n + (s.costUsd ?? 0), 0);
 
 function coreInUse(cut: JobCut): PaidItem[] {
   const items: PaidItem[] = [];

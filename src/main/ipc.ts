@@ -99,8 +99,9 @@ import {
 import { productKeyStatus, saveKey } from "./providers";
 import { childPath } from "./safe-path";
 import { chooseSaveFolder, rememberedSaveFolder } from "./save-folder";
-import { saveNewSeries, saveSeriesChange, startSession } from "./series-actions";
+import { saveNewSeries, saveSeriesChange } from "./series-actions";
 import { draftGuide } from "./series-guide";
+import { startSession } from "./session-start";
 import { readSettings, writeSettings } from "./settings";
 import { exportSetup, importSetup, SETUP_EXTENSION } from "./setup-file";
 import { addStarters } from "./starters";

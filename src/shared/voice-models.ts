@@ -196,8 +196,6 @@ export function cleanSpoken(text: string | undefined): string {
   return [...limited].length < MIN_SPOKEN_CHARS ? VOICE_PREVIEW_TEXT : limited;
 }
 
-export const isDefaultSpoken = (spoken: string) => cleanSpoken(spoken) === VOICE_PREVIEW_TEXT;
-
 export const voiceSampleUsd = (id: VoiceModelId, spoken: string) =>
   spokenTextUsd(voiceModel(id).endpoint, spoken);
 

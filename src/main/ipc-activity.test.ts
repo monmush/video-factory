@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionEvent, sessionWorkedOn } from "./ipc-activity";
+import { actionEvent, sessionWorkedOn, toolIsWork } from "./ipc-activity";
 
 describe("actionEvent", () => {
   it("keeps only the ids of the first argument, never keys or text", () => {
@@ -51,5 +51,14 @@ describe("sessionWorkedOn", () => {
   it("does not count marking a session done or open again as work, or Xong would undo itself", () => {
     expect(sessionWorkedOn("session:update", [{ id: "s", done: true }])).toBeNull();
     expect(sessionWorkedOn("session:update", [{ id: "s", done: false }])).toBeNull();
+  });
+});
+
+describe("toolIsWork", () => {
+  it("counts an outside agent making or fixing a video as work, but not stopping or reading", () => {
+    expect(toolIsWork({ name: "make_videos" })).toBe(true);
+    expect(toolIsWork({ name: "fix_video" })).toBe(true);
+    expect(toolIsWork({ name: "stop_video" })).toBe(false);
+    expect(toolIsWork({ name: "read_video", readOnly: true })).toBe(false);
   });
 });

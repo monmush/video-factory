@@ -200,10 +200,6 @@ export type SeriesChange = Omit<SeriesUpdate, "id" | "bookends"> & {
   budget?: SeriesBudget | null;
 };
 
-export function updateSeries({ id, ...change }: Omit<SeriesUpdate, "bookends">): Promise<Series> {
-  return changeSeries(id, () => change);
-}
-
 export function changeSeries(
   id: string,
   derive: (

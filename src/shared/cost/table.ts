@@ -89,7 +89,7 @@ export function chargeLabel(step: string): string {
   if (kind === "shot") return `Cảnh ${Number(id) + 1}`;
   if (kind === "sound") {
     const spot = /^spot:(\d+)$/.exec(id)?.[1];
-    return spot ? `Cảnh ${Number(spot) + 1} · Tiếng động` : "Âm thanh nền";
+    return spot ? `Cảnh ${Number(spot) + 1}: Tiếng động` : "Âm thanh nền";
   }
   return step;
 }

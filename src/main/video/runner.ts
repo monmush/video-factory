@@ -936,7 +936,7 @@ export function stopRunner() {
 
 const stagedNotStarted = (job: VideoJob) => Boolean(job.plan) && unstarted(job);
 
-async function followMaterial(seriesId: string): Promise<void> {
+export async function followMaterial(seriesId: string): Promise<void> {
   const available = await availabilityIn(seriesId);
   for (const job of [...jobs.values()]) {
     if (job.seriesId !== seriesId || !stagedNotStarted(job) || available(job) === job) continue;
@@ -1227,6 +1227,7 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
     const unread = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
     if (unread) throw new Error(unread);
   }
+  let overBudget = null as VideoJob | null;
   const behind = await inCurrentPlace(sessionId, async (placeNow) => {
     let refused = false;
     await update(key, (job) => {
@@ -1234,23 +1235,29 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
         refused = true;
         return job;
       }
-      const decision = spendingStarts(withVoicesChosen(available(job), voiced), series, nowIso());
-      if (decision.kind === "over-budget") return job;
+      const priced = withVoicesChosen(available(job), voiced);
+      const decision = spendingStarts(priced, series, nowIso());
+      if (decision.kind === "over-budget") {
+        overBudget = priced;
+        return job;
+      }
       if (decision.kind === "held") return decision.job;
       return resumeJob(decision.job, nowIso());
     });
     return refused;
   });
   if (behind) throw new Error(STAGING_BEHIND);
+  if (overBudget && series?.budget) throw overBudgetError(overBudget, series, series.budget.usd);
   return null;
 }
+
+const overBudgetError = (job: VideoJob, series: Series, budgetUsd: number) =>
+  new Error(overBudgetRefusal(followSeriesModels(job, seriesPickedModels(series)), budgetUsd));
 
 function assertWithinBudget(job: VideoJob | undefined, series: Series | undefined) {
   if (!job || !series?.budget) return;
   if (spendingStarts(job, series, nowIso()).kind !== "over-budget") return;
-  throw new Error(
-    overBudgetRefusal(followSeriesModels(job, seriesPickedModels(series)), series.budget.usd),
-  );
+  throw overBudgetError(job, series, series.budget.usd);
 }
 
 function assertNotOnlyRefusedLines(job: VideoJob | undefined) {
@@ -1497,17 +1504,23 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
     if (status === "ready" && !again) continue;
     preparing.add(key);
     try {
-      await onLatest(
-        () => jobs.get(key),
-        (seen) =>
-          jobForStaging(
-            sessionId,
-            script,
-            seen,
-            stagingStatus(seen, script, places) === "ready",
-            places,
-          ),
-      );
+      const fit = fitAsked.get(key);
+      try {
+        await onLatest(
+          () => jobs.get(key),
+          (seen) =>
+            jobForStaging(
+              sessionId,
+              script,
+              seen,
+              stagingStatus(seen, script, places) === "ready",
+              places,
+              fit,
+            ),
+        );
+      } finally {
+        if (fitAsked.get(key) === fit) fitAsked.delete(key);
+      }
       await beginStaging(key);
     } catch (error) {
       if (!(error instanceof JobInUse)) logStaging(error);
@@ -1525,12 +1538,10 @@ async function jobForStaging(
   job: VideoJob | undefined,
   fromScratch: boolean,
   places: SeriesPlaces,
+  fit: FitAsked | undefined,
 ) {
   const direction = anchoredDirection(job?.direction, script.lines);
   const replaces = unchangedSince(job, freeToReplace);
-  const key = keyOf(sessionId, script.id);
-  const fit = fitAsked.get(key);
-  fitAsked.delete(key);
   const fitCarried = fit ? { fitToBudget: true as const, ...fit } : {};
   if (!job || fromScratch || stagedWithoutPlace(job)) {
     await createJob(sessionId, script.id, true, "idle", direction, replaces, fitCarried);
@@ -1552,7 +1563,11 @@ async function jobForStaging(
   });
 }
 
-const fitAsked = new Map<string, { budgetLimits?: DirectorLimits }>();
+interface FitAsked {
+  budgetLimits?: DirectorLimits;
+}
+
+const fitAsked = new Map<string, FitAsked>();
 
 async function seriesBudgetOf(sessionId: string) {
   const ws = await getWorkspace();
@@ -1688,14 +1703,6 @@ export async function assertStaged(sessionId: string, scriptIds: string[]): Prom
       throw new Error("Dàn dựng kịch bản trước khi tạo video");
     }
   }
-}
-
-export async function directionOf(
-  sessionId: string,
-  scriptId: string,
-): Promise<DirectionEntry[] | null> {
-  await ensureLoaded();
-  return jobs.get(keyOf(sessionId, scriptId))?.direction ?? null;
 }
 
 export async function directionUndoable(
@@ -2107,12 +2114,12 @@ export async function stop(sessionId: string, scriptId: string): Promise<null> {
 
 export async function stopAll(sessionId: string): Promise<null> {
   await ensureLoaded();
-  const waiting = [...jobs.values()].filter((job) => job.sessionId === sessionId && job.atCeiling);
-  for (const job of waiting) await update(jobKey(job), stoppedAtCeiling);
   const making = [...jobs.values()].filter(
     (job) => job.sessionId === sessionId && makingVideo(job),
   );
   await Promise.all(making.map((job) => stopAtOnce(jobKey(job))));
+  const waiting = [...jobs.values()].filter((job) => job.sessionId === sessionId && job.atCeiling);
+  for (const job of waiting) await update(jobKey(job), stoppedAtCeiling);
   return null;
 }
 
@@ -2872,6 +2879,10 @@ async function markSending(key: string, step: JobStep): Promise<VideoJob | null>
   const picked = await seriesModelsOf(key);
   let refused = false;
   const marked = await update(key, (j) => {
+    if (j.status !== "running") {
+      refused = true;
+      return j;
+    }
     const kept = keepModels(j, picked);
     if (!mayStartSend(kept, step, underwayBesides(key, step))) {
       refused = true;
@@ -3931,7 +3942,7 @@ async function runPollSegment(key: string, job: VideoJob, id: string) {
         s.id === id ? { ...s, resultUrl: url, costUsd: cost.usd, costBilled: cost.billed } : s,
       ),
     }));
-    measuredSince("shot", Date.parse(segment.submittedAt ?? ""));
+    if (!isRead(segment)) measuredSince("shot", Date.parse(segment.submittedAt ?? ""));
   }
   if (isRead(segment)) {
     await keepReading(key, job, segment, { requestId: segment.requestId, url });
@@ -4340,7 +4351,8 @@ async function runSubmitSound(key: string, job: VideoJob, id: string) {
     );
   } catch (error) {
     if (await uncertainSubmission(key, { sound: id }, error)) return;
-    await soundFailed(key, id, (error as Error).message || String(error));
+    if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
+    else await soundFailed(key, id, (error as Error).message || String(error));
   }
 }
 

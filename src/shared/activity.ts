@@ -197,8 +197,6 @@ export type ActivityEvent =
   | ({ name: "video-saved" } & VideoRef)
   | ({ name: "video-removed" } & VideoRef);
 
-export type ActivityName = ActivityEvent["name"];
-
 export type AgentToolEvent = Extract<ActivityEvent, { name: "agent-tool" }>;
 
 export type ActivityRecord = { at: string; run: string } & ActivityEvent;

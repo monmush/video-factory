@@ -652,7 +652,4 @@ export const unitUsdPerSec = (model: VideoModel, role: VideoRole) =>
     ? speechSide(model).usdPerSec + (swapsVoice(model) ? VOICE_SWAP_USD_PER_CLIP_SEC : 0)
     : motionSide(model).usdPerSec;
 
-export const endpointOf = (model: VideoModel, role: VideoRole) =>
-  role === "speech" ? speechSide(model).endpoint : motionSide(model).endpoint;
-
 export const SPEECH_MARGIN_SEC = 1;

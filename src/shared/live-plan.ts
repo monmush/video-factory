@@ -839,7 +839,7 @@ export function planSteps(plan: LivePlan, pace: number): PricedStep[] {
     if (!route) return;
     const paid = PAID_ROUTES.includes(route.route) && route.endpoint && route.input;
     steps.push({
-      step: `Cảnh ${i + 1} · ${ROUTE_LABEL[route.route]}`,
+      step: `Cảnh ${i + 1}: ${ROUTE_LABEL[route.route]}`,
       endpoint: paid ? route.endpoint : null,
       input: paid ? route.input : null,
       route: paid ? route.route : "local",

@@ -189,7 +189,7 @@ export function windowCloseConfirmation(blockingCalls: number): Confirmation | n
 }
 
 export const stillOwedHint = (usd: number) =>
-  usd > 0 ? `· vẫn trả tối đa ${owed(usd)}` : undefined;
+  usd > 0 ? `(vẫn trả tối đa ${owed(usd)})` : undefined;
 
 export function deleteWarning(work: PaidWork): string | null {
   if (!work.videos && !work.requests) return null;

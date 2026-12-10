@@ -1,3 +1,5 @@
+import { busyOrBrieflyDownStatus } from "../shared/net-error";
+
 const NAMESPACES = ["workflows", "comfy"];
 
 export function queueApp(endpoint: string): string {
@@ -20,7 +22,7 @@ export function billableUnits(headers: Pick<Headers, "get">): number | null {
 }
 
 export const rejectsTheRequest = (status: number) =>
-  status >= 400 && status < 500 && status !== 429;
+  status >= 400 && status < 500 && !busyOrBrieflyDownStatus(status);
 
 const said = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
 
@@ -65,8 +67,6 @@ export function cancelOutcome(status: number, body: unknown): CancelOutcome {
 }
 
 export const mayStillBeBilled = (outcome: CancelOutcome) => outcome !== "removed";
-
-export const finishedBeforeTheCancel = (outcome: CancelOutcome) => outcome === "completed";
 
 export function outcomeOnceStarted(queueStatus: unknown): CancelOutcome | null {
   if (queueStatus === "IN_QUEUE") return null;

@@ -372,13 +372,13 @@ describe("the price of a replacement", () => {
     const rows = stepEstimates(job);
     expect(rows.find((r) => r.key === segmentStep(FIRST))).toMatchObject({
       group: "Cảnh nói",
-      label: "Đoạn 1 · Nói",
+      label: "Đoạn 1: Nói",
       usd: 4 * 0.05,
     });
     const swap = rows.find((r) => r.key === swapStep(FIRST));
     expect(swap).toMatchObject({
       group: "Thay giọng",
-      label: "Đoạn 1 · Thay giọng",
+      label: "Đoạn 1: Thay giọng",
       quantity: "4 giây",
     });
     expect(swap?.usd).toBeCloseTo(4 * SWAP_USD_PER_SEC);

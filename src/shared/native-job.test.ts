@@ -112,8 +112,8 @@ describe("costs", () => {
     const table = costPanel(job);
     const steps = table?.steps.map((r) => r.label) ?? [];
     expect(steps).not.toContain("Giọng đọc");
-    expect(steps.filter((s) => s.endsWith("· Nói"))).toHaveLength(3);
-    expect(steps).toContain("Cảnh 2 · Chuyển động");
+    expect(steps.filter((s) => s.endsWith(": Nói"))).toHaveLength(3);
+    expect(steps).toContain("Cảnh 2: Chuyển động");
     expect(costToFinishUsd(job)).toBeCloseTo(table?.estimateUsd ?? 0);
   });
 

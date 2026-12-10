@@ -212,7 +212,7 @@ function shotSteps(job: VideoJob): StepEstimate[] {
     return {
       key: STEP.shot(shot.index),
       group: ROUTE_GROUP[shown],
-      label: `Cảnh ${shot.index + 1} · ${ROUTE_LABEL[shown]}`,
+      label: `Cảnh ${shot.index + 1}: ${ROUTE_LABEL[shown]}`,
       quantity: shotQuantity(job, shot),
       usd: madeWithoutCharge(shot.state === "done", shot.costUsd) ? 0 : shotToMakeUsd(job, shot),
     };
@@ -228,7 +228,7 @@ function soundSteps(job: VideoJob): StepEstimate[] {
       {
         key: STEP.sound(s.id),
         group: ambience ? "Âm thanh nền" : "Tiếng động",
-        label: ambience ? "Âm thanh nền" : `Cảnh ${(s.shot ?? 0) + 1} · Tiếng động`,
+        label: ambience ? "Âm thanh nền" : `Cảnh ${(s.shot ?? 0) + 1}: Tiếng động`,
         quantity: `${round1(s.seconds)} giây`,
         usd: madeWithoutCharge(Boolean(made?.file), made?.costUsd) ? 0 : soundAskUsd(job, s),
       },

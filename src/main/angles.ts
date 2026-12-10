@@ -5,7 +5,7 @@ import { type ImageModelId, imageModel } from "../shared/image-models";
 import { stagingDir } from "./media";
 import { getKey } from "./providers";
 
-export { DEFAULT_IMAGE_MODEL, type ImageShape, imageModel } from "../shared/image-models";
+export { DEFAULT_IMAGE_MODEL, imageModel } from "../shared/image-models";
 
 export async function estimateAngles(
   model: ImageModelId,

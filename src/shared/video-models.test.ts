@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { MODEL_GROUPS } from "./model-groups";
-import { pickedLabel } from "./models";
 import { soundModel, soundUsd } from "./sound-models";
 import {
   askedSec,
@@ -121,15 +120,5 @@ describe("sound models", () => {
       prompt: "rain",
       seconds_total: 3,
     });
-  });
-});
-
-describe("the label of what a series picked", () => {
-  it("names the first pick and counts the others", () => {
-    expect(pickedLabel(undefined)).toBe("Tự động");
-    expect(pickedLabel({ motion: "veo-3-1" })).toBe("Veo 3.1");
-    expect(
-      pickedLabel({ speech: "seedance-2-5", motion: "veo-3-1", sound: "stable-audio-2-5" }),
-    ).toBe("Seedance 2.5 +2");
   });
 });

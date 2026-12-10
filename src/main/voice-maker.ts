@@ -56,9 +56,6 @@ const automaticPlan = (text: string, character: VoiceTraits) =>
 
 const ENDPOINT = voiceModel(DEFAULT_VOICE_MODEL).endpoint;
 
-export const sampleFile = (text: string, character: VoiceTraits) =>
-  fileOf(automaticPlan(text, character));
-
 export const samplePath = (file: string) => childPath(voicesDir(), file);
 
 export async function sampleVersion(file: string): Promise<number | null> {

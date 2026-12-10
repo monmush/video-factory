@@ -204,7 +204,7 @@ describe("deleting with paid work in progress", () => {
 describe("stopping", () => {
   it("shows the most that may still be billed, and nothing when nothing is out", () => {
     expect(stillOwedHint(0)).toBeUndefined();
-    expect(stillOwedHint(0.42)).toBe("· vẫn trả tối đa ~$0.42");
+    expect(stillOwedHint(0.42)).toBe("(vẫn trả tối đa ~$0.42)");
   });
 });
 

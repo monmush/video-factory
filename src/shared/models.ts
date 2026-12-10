@@ -137,16 +137,6 @@ export const modelName = (kind: ModelKind, id: string): string =>
 
 export const AUTO_LABEL = "Tự động";
 
-export function pickedLabel(chosen?: SeriesModels): string {
-  const names = MODEL_KIND_ORDER.flatMap((kind) => {
-    const id = chosen?.[kind];
-    return id && isModel(kind, id) ? [modelName(kind, id)] : [];
-  });
-  const [first] = names;
-  if (!first) return AUTO_LABEL;
-  return names.length > 1 ? `${first} +${names.length - 1}` : first;
-}
-
 export function modelsLabel(models: JobModels): string {
   const speech = modelName("speech", models.speech);
   const motion = models.motion === models.speech ? [] : [modelName("motion", models.motion)];

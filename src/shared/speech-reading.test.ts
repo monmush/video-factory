@@ -271,7 +271,7 @@ describe("the price and the models of a reading", () => {
   it("is its words at the voice model's price on its own row, without seconds", () => {
     const job = staged(elevenVoice);
     const row = stepEstimates(job).find((s) => s.key === segmentStep(OFF_SCREEN_SEGMENT));
-    expect(row).toMatchObject({ label: "Đoạn 3 · Lồng tiếng", quantity: "" });
+    expect(row).toMatchObject({ label: "Đoạn 3: Lồng tiếng", quantity: "" });
     expect(row?.usd).toBeCloseTo((LINES[2]?.text.length ?? 0) * (0.08 / 1000));
   });
 

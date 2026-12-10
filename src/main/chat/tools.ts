@@ -2349,8 +2349,6 @@ ${directionText(saved) || "(Chưa có định hướng.)"}`;
   }),
 ] as const;
 
-export type ToolName = (typeof TOOLS)[number]["name"];
-
 export const CHAT_TOOLS = TOOLS.filter(inChat);
 
 export const SILENT_TOOLS = new Set<string>(["offer_choices"]);

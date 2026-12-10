@@ -40,6 +40,11 @@ const NOT_WORK: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
   "video:stage-stop",
 ]);
 
+const NOT_WORK_TOOLS: ReadonlySet<string> = new Set<string>(["stop_video"]);
+
+export const toolIsWork = (tool: { name: string; readOnly?: true }) =>
+  !tool.readOnly && !NOT_WORK_TOOLS.has(tool.name);
+
 const SESSION_ID_FIRST: ReadonlySet<IpcChannel> = new Set<IpcChannel>([
   "session:approve",
   "chat:pick-files",

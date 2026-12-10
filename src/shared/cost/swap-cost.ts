@@ -58,7 +58,7 @@ function steps(job: VideoJob): StepEstimate[] {
       {
         key: swapStep(s.id),
         group: SWAP_LABEL,
-        label: `Đoạn ${k + 1} · ${SWAP_LABEL}`,
+        label: `Đoạn ${k + 1}: ${SWAP_LABEL}`,
         quantity: asked ? `${asked} giây` : "",
         usd: madeWithoutCharge(s) ? 0 : swapEstimateUsd(job, s),
       },

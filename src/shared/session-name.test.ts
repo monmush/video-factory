@@ -9,13 +9,20 @@ describe("automatic session names", () => {
     expect(isAutomaticSessionName(automaticSessionName(new Date(2026, 0, 1), 4))).toBe(true);
   });
 
-  it("recognises the zero-padded dates already saved in workspaces", () => {
+  it("numbers a later batch of the same day in brackets", () => {
+    expect(automaticSessionName(new Date(2026, 11, 8), 1)).toMatch(/^Video \S+ \(2\)$/);
+  });
+
+  it("recognises the zero-padded dates and dotted numbers already saved in workspaces", () => {
     expect(isAutomaticSessionName("Video 01/12/2026")).toBe(true);
+    expect(isAutomaticSessionName("Video 30/11/2026 · 2")).toBe(true);
+    expect(isAutomaticSessionName("Video 30/11/2026 (2)")).toBe(true);
   });
 
   it("treats a name the operator typed as theirs", () => {
     expect(isAutomaticSessionName("Video Tết")).toBe(false);
     expect(isAutomaticSessionName("Video 8/12/2026 bản hai")).toBe(false);
+    expect(isAutomaticSessionName("Video 8/12/2026 (bản hai)")).toBe(false);
   });
 });
 
