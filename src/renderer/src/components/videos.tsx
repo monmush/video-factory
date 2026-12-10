@@ -934,22 +934,7 @@ function VideoCard({
             </span>
           )}
         </h3>
-        {!place && (
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            onClick={() =>
-              void navigate({
-                to: "/sessions/$sessionId/staging",
-                params: { sessionId },
-                search: { video: script.id },
-              })
-            }
-          >
-            Dàn dựng
-          </Button>
-        )}
-        {place && <VideoParts sessionId={sessionId} script={script} current="videos" />}
+        <VideoParts sessionId={sessionId} script={script} current="videos" />
         {action}
         {place && <StepThrough place={place} previousLabel="Video trước" nextLabel="Video sau" />}
         <Menu>
