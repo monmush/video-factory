@@ -365,7 +365,7 @@ function BatchProgress({
           Đã xong {done}/{total} video
           <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
             <span
-              className="block h-full bg-primary"
+              className="block h-full bg-foreground"
               style={{ width: `${(done / total) * 100}%` }}
             />
           </span>
@@ -1635,7 +1635,7 @@ function AssembleBar({ job }: { job: VideoJob }) {
   return (
     <div className="mt-3.5 h-1 overflow-hidden rounded-full bg-muted">
       <div
-        className="h-full bg-primary transition-[width] duration-500"
+        className="h-full bg-foreground transition-[width] duration-500"
         style={{ width: `${(job.assembleProgress ?? 0) * 100}%` }}
       />
     </div>
@@ -1750,7 +1750,7 @@ function ShotTile({
     </span>
   );
   const againMark = again && (
-    <span className="absolute top-1 right-1 z-[1] inline-flex items-center gap-0.5 rounded-full bg-primary px-1.5 py-0.5 text-2xs text-primary-foreground">
+    <span className="absolute top-1 right-1 z-[1] inline-flex items-center gap-0.5 rounded-full bg-foreground px-1.5 py-0.5 text-2xs text-background">
       <RotateCw className="size-2.5" aria-hidden />
       Làm lại
     </span>
@@ -1778,7 +1778,7 @@ function ShotTile({
   const base = cn(
     "relative block aspect-[9/16] w-full overflow-hidden rounded-[10px] border bg-muted",
     selected && "ring-2 ring-ring ring-offset-1 ring-offset-card",
-    again && !selected && "ring-2 ring-primary/70 ring-offset-1 ring-offset-card",
+    again && !selected && "ring-2 ring-foreground/70 ring-offset-1 ring-offset-card",
   );
 
   if (job.packedAt && image) {

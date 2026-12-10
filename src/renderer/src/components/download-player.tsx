@@ -100,7 +100,7 @@ export function PickButton({
 }) {
   return (
     <Button
-      variant={picked ? "default" : "outline"}
+      variant={picked ? "secondary" : "outline"}
       aria-pressed={picked}
       onClick={onToggle}
       className={className}

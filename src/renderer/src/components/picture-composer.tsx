@@ -284,7 +284,7 @@ export function PictureComposer({
                   className={cn(
                     "h-6 cursor-pointer rounded-full border px-2.5 text-xs transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-64",
                     change === option &&
-                      "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
+                      "border-foreground bg-foreground text-background hover:bg-foreground/90",
                   )}
                 >
                   {changeLabel(option)}

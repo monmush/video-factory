@@ -87,7 +87,7 @@ function TakeRow({
           name={group}
           checked={selected}
           onChange={onUse}
-          className="size-3.5 cursor-pointer appearance-none rounded-full border border-input bg-popover outline-none checked:border-4 checked:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+          className="size-3.5 cursor-pointer appearance-none rounded-full border border-input bg-popover outline-none checked:border-4 checked:border-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
       </span>
       <Button

@@ -85,7 +85,7 @@ export function PictureSlots<T extends SlotPicture>({
               className={cn(
                 "relative overflow-hidden rounded-lg border",
                 picture.transparent ? "bg-checker" : "bg-muted",
-                isReference && "outline-2 outline-offset-2 outline-primary",
+                isReference && "outline-2 outline-offset-2 outline-foreground",
               )}
             >
               <button
