@@ -1,4 +1,4 @@
-# Directing rules — updated 7 December 2026
+# Directing rules — updated 10 December 2026
 
 **Status: built. The directing pass ran live on video #2 (13 November; its failures are in the table below). Everything since is driven in fixture mode only, not yet seen live: the rules added after video #2 (products never props, holds, sounds without words, ambient motion, products drawn in the scene from their photos since 7 December), the recipe and shot-list path (how a plan is made now: [video generation](VIDEO_GENERATION_DECISIONS.md)) and the flexible direction of 19 November.** Written after the first live video, where both characters looked the same way, actions named in the dialogue were never shown and every shot was the same close-up.
 
@@ -29,8 +29,8 @@ As built:
 - **Holds (C15; 13 Nov).** After the joke or turning point and after the final line, the shot that ends the line carries `hold`: 1–2 s of silence before the next line or the end. The last shot always holds at least 1 s (code sets it when the plan does not; the rules-only plan holds 1 s). Holds add up to at most 4 s, the last shot's included.
 - **Sounds without words (13 Nov).** A line may end with `[cười]`, `[cười khẽ]` or `[thở dài]` ([voices](VOICE_DECISIONS.md)). It stays in the text of the line's last shot, is voiced, never subtitled, and the director holds after it.
 - **Ambient motion (S3; 13 Nov, experiment).** Each seat also gets one short English clause of gentle motion that really happens behind that character in this place ("bamboo leaves stir in a light breeze"). Optional.
-- **One retry** with the broken rules listed (since 20 Nov 2026 the shot-list path first asks for a small correction, then one full rewrite: [video generation](VIDEO_GENERATION_DECISIONS.md), "Staging calls"), then the **rules-only plan** (one speaker shot per line, correct eyelines), so a video is never blocked by the director. The rules-only plan is also used without a place or without text AI (fixture mode with fal selected).
-- Prompt, answers and plan are saved in the video's folder (`director-prompt.md`, `director-answer-N.json`, `plan.json`) for whoever maintains the rules.
+- **One retry** with the broken rules listed (since 20 Nov 2026 the shot-list path first asks for a small correction, then one full rewrite: [video generation](VIDEO_GENERATION_DECISIONS.md), "Staging calls"), then the **rules-only plan** (one speaker shot per line, correct eyelines), so a video is never blocked by the director. The rules-only plan is also used without a place or without text AI (fixture mode without Claude).
+- Prompt, answers and plan are saved in the video's folder (`director-prompt.md`, `shot-list-prompt.md`, `shot-list-answer-N.json`, `shot-list.json`, `plan.json`; full list in [video generation](VIDEO_GENERATION_DECISIONS.md), "Files in a video's folder") for whoever maintains the rules.
 
 ## 19 November 2026: flexible direction
 
@@ -46,7 +46,7 @@ What changed:
 - **No limit on pictures.** A new picture whenever a shot should look different. An unused picture is still refused, as a mistake in the list.
 - **Camera moves on speaking shots.** A speaking or listening shot may ask for a slow camera move in its own text; the fixed text no longer says "stationary camera".
 - **No fixed share per shot type and no maximum shot length.**
-- **Budget is not a limit for now.** The prompt and the Quality levels no longer talk about saving money, and the "over the suggested amount" warning is gone from the recipe path and the cost table. Prices and estimates still show.
+- **Budget is not a limit for now**, except the director limits a series budget sets ([budget](BUDGET_DECISIONS.md), "Director limits"). The prompt no longer talks about saving money, and the "over the suggested amount" warning is gone from the recipe path and the cost table. Prices and estimates still show.
 
 ## Layer B: building the generation request
 
@@ -57,21 +57,10 @@ What changed:
 - **B5** Identity clause on every request with a person: same face, age, hair, outfit, accessories; logos as in the references or left plain.
 - **B6** Since 7 Dec a still that shows a product is drawn by the image model with the product's own photos as references, and the request carries the product sentences (below, "Products drawn in the scene"). Before: the product's cut-out on a generated plate of the spot (13 Nov to 7 Dec), and before that its original photo.
 - **B7** Stills for speaking shots: mouth closed, hands away from the face. When the picture shows several people (19 Nov), the sentence names the main person and adds that nobody else's mouth is clearly visible.
-- **B8** Speaking and listening shots ask for the seat's ambient motion behind the person ("the place behind them stays exactly the same, with gentle natural motion: …; nothing new appears"), person faithful; the camera stays steady unless the shot's own text describes a camera move (19 Nov; before, always a still camera). Only models whose endpoint takes a prompt receive it (Kling Avatar v2 Standard and Pro, OmniHuman 2.0; not MiniMax H3 or VEED Fabric: `takesPrompt` in `src/shared/video-models.ts`).
+- **B8** Speaking and listening shots ask for the seat's ambient motion behind the person ("the place behind them stays exactly the same, with gentle natural motion: …; nothing new appears"), person faithful; the camera stays steady unless the shot's own text describes a camera move (19 Nov; before, always a still camera). Every speaking model receives it.
 - **B9** A hold is silence inserted locally into the saved dialogue after its line (no new voice request); every later shot and subtitle moves by it. A speaking shot that holds is sent its words plus that silence, so the person stays alive through it.
 
-How each shot type is made in this slice (no new paid model):
-
-| Shot | Still | Moving it | Paid |
-| --- | --- | --- | --- |
-| `speaker` | The character's still (one per character, drawn from the wide one). `close` is a crop of the same still. | The video's speaking-shot model with that stretch of dialogue (plus its hold's silence), asked for the seat's ambient motion when it takes a prompt | Video seconds, holds included |
-| `listener` | Same still | The speaking-shot model with silence and a "listens, mouth closed" prompt, same ambient motion | Video seconds |
-| `wide` | One generated still of the whole scene | Slow push-in, made locally | The still only |
-| `detail` | A generated still from the wide one | Slow push-in, made locally | The still only |
-| `detail` of a product | A generated still of the product in the scene, drawn from the wide one and the product's photos (7 Dec). Without a place: the product's own photo | Like any other picture: a slow push-in or the motion route | The still only |
-| any shot that shows a product | The picture lists the product and is drawn with its photos as references | As its route says; a moving shot is told to keep the product exactly as in the first frame | Nothing extra |
-
-The whole dialogue now runs under the video as one track, so a line continues across a cutaway. Each shot is cut to its exact place on the timeline; cuts inside a line use the voice provider's character timing.
+How each shot type is made today (routes `speak`, `motion`, `still-move`): [video generation](VIDEO_GENERATION_DECISIONS.md), "The plan: recipe, shot list, build".
 
 ## Layer C: checks on each still
 
@@ -103,15 +92,7 @@ For the MVP the rules ship inside the app and improve with each release. Collect
 
 ## First test (13 November, free)
 
-A 12-line script through the director on Sonnet, about one minute. The plan was kept as a local example (written with the first draft of the prompt).
-
-- 17 shots, about 40 seconds: 77% speaker, 19% detail (four shots), 5% wide.
-- Correct: girl left looking right, old man right looking left, different backgrounds, one set of props; the pouring is shown during the girl's line before she notices it; the product appears when it is named; the full cup returns on the closing line, which ends on the old man's face.
-- Wrong or weak: one cut falls inside a phrase ("Ông pha ấm | <product name>"), against C1; no `listener` shot was used; four speaker shots are under 2 seconds, shorter than the speaking-shot model is known to accept.
-
-Second run (13 November, in the app, Sonnet): 16 shots, plan accepted at the first attempt, one wide, two details (the overflowing cup during the girl's line, the full cup at the closing line). Still no listener shot, and the product named in line 3 was not shown.
-
-Re-check (13 November, free): video #2's saved answer (`director-answer-1.json` in its folder) put through the new checks is refused with three findings: the product as a prop, "tea bag" in the bamboo mat's place and in the wide shot's visual. It now goes back to the director once with those listed. Its last shot would get a 1-second hold. There is no saved answer for the first video, and the kept example is a plan, not an answer, so it cannot be re-checked as is (it also lists the product as a prop). In fixture mode, `HYAN_FIXTURE_SHOT_LIST=<answer.json>` puts a saved shot-list answer through the same checks in place of the rules-only plan (the old `HYAN_FIXTURE_PLAN` format was removed on 19 Nov 2026).
+On 13 November 2026 a 12-line script went through the director twice on Sonnet (17 and 16 shots); eyelines, backgrounds and props were right, but no listener shot was used and the product was not always shown when named. Video #2's saved answer, put through the newer checks, was refused for listing the product as a prop, which led to rule S4.
 
 ## Products drawn in the scene (7 December)
 
@@ -136,13 +117,12 @@ How it works:
 
 ## Life in the background (experiment, 13 November)
 
-Built but **unproven until seen live**: whether the speaking-shot models move the background at all from a prompt, whether the motion stays gentle and in place, and whether it costs face or lip quality. MiniMax H3 and VEED Fabric take no prompt, so their backgrounds stay as they were. If it does nothing or harms the face, remove the clause from `SHOT_PROMPT`/`LISTEN_PROMPT` in `src/main/video/steps.ts`; the plan field can stay.
+Built on 13 November 2026 and still unproven live: whether the background moves gently from the prompt without costing face or lip quality. If it does harm, remove the clause from `SHOT_PROMPT`/`LISTEN_PROMPT` in `src/shared/prompt-text.ts`.
 
 ## Open
 
 - **Moving details** (the pour itself, rather than a still with a push-in) need an image-to-video model. A small paid comparison, approved by the owner first.
-- **Listener shots from silence** are unproven: the avatar model may move the mouth or freeze. The same question now applies to the 1–2 s of silence at the end of a held speaking shot.
-- **Price before the plan:** the make button still estimates one speaking shot per line. Wide and detail seconds are now free but each adds a still (about $0.12); the two roughly cancel. Re-measure after the first live run. Holds: the length and price before the plan assume 4 s of silence (`SILENT_SEC` = `MAX_HOLDS_SEC` in `src/shared/board.ts`), all at the model's rate, so they err slightly high; after the plan each shot is priced with its own hold.
+- **Listener shots from silence** are unproven: the video model may move the mouth or freeze. The same question now applies to the 1–2 s of silence at the end of a held speaking shot.
 - Where saved seating lives on a series; three or more characters (eyelines then depend on who is addressed).
 - An older, more detailed script template (one pass, full camera vocabulary) existed before the app and is archived locally. The director replaced its directing part with four shot types; its story rules live in the script writer.
 - Camera and light guidance for the director (prompt order, beats by second, emotion as a sequence) is not written; it must stay inside the director prompts, never in script writing.

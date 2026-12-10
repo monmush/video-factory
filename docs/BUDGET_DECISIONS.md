@@ -1,6 +1,6 @@
 # Budget per video
 
-Built 9 December 2026 on branch `t3/budget-first`, checked in fixture mode only. No budgeted video has been made with real providers.
+Built 9–10 December 2026 and merged into `main`, checked in fixture mode only. Updated 10 December 2026. No budgeted video has been made with real providers.
 
 The operator sets how much one video may cost and how long it is. Models are chosen in "Mô hình", with or without a budget; under a budget, kinds left on Tự động take the best models the amount affords. Each price shown before a video is made comes from what finished videos really cost. While a video is made, it never spends past its ceiling by itself.
 
@@ -142,7 +142,7 @@ All copy is Vietnamese. Prices use `formatCost` ("$2.00").
 - Before 9 December late, the panel listed four talking-video models with "dài nhất N giây", and under a budget "Video nhân vật nói" in "Mô hình" opened the panel.
 - **The budget meter** (`BudgetMeter` in `budget-bar.tsx`) is the only budget item in the toolbar of Kịch bản, Dàn dựng and Video, in the same place: "$X / $Y" over a thin bar, muted within the budget and red over it. In a narrow column the "/ $Y" part is hidden. A red count sits beside it when videos are over the budget or waiting at their ceiling. Without a budget there is no meter and the toolbar is as before.
 - **Tapping the meter** opens the exceptions. First one sentence on what the number is made of, leaving out parts that are zero. Then one row per exception (number, title, red price and that step's actions), and the "all" action once at the top when there are two or more. Focus stays on the meter unless the popover was opened from the keyboard, so Enter cannot stop or restage a video by accident. The list scrolls when long.
-  - **Kịch bản**: "Ước tính N kịch bản chưa gửi làm video" (or "Giá" when all are staged), counted by `batchTotal`. An unstaged script over the budget: "Khoảng $X" with "Rút gọn"; "Rút gọn cả N" at the top. "Rút gọn" rewrites on the operator's own Claude to fit the series length, keeping the main idea and the closing line. With paid text chosen in Settings, it and "Đưa về ngân sách" refuse with `Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản`; they never pay for text. A staged script over the budget shows the Dàn dựng actions.
+  - **Kịch bản**: "Ước tính N kịch bản chưa gửi làm video" (or "Giá" when all are staged), counted by `batchTotal`. An unstaged script over the budget: "Khoảng $X" with "Rút gọn"; "Rút gọn cả N" at the top. "Rút gọn" rewrites on the operator's own Claude to fit the series length, keeping the main idea and the closing line. In a development build with paid text, it and "Đưa về ngân sách" refuse with `Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản`; they never pay for text. A staged script over the budget shows the Dàn dựng actions.
   - **Dàn dựng**: "Giá N video chưa bắt đầu tạo". A video over the budget: its price, "Đưa về ngân sách", "Giữ nguyên"; "Đưa cả N về ngân sách" at the top.
   - **Video**: spent, underway and still to make from `batchSpending` (see "The batch total" below), then "N video xong, M trong ngân sách" once the batch is settled, and how many videos started before the budget are not counted. Videos waiting at their ceiling come first ("Cần thêm $X", "Dừng", hold "Tiếp tục $X"), then videos over the budget ("Giữ nguyên" only for one already started).
 - **Cards mark only the exception.** A script card at Kịch bản, and a card at Dàn dựng and Video, shows its price in red when it is over the budget, with the card's own actions. A card within the budget shows nothing about the budget. A card at its ceiling keeps "Cần thêm", "Dừng" and "Tiếp tục".
@@ -191,21 +191,7 @@ Before 9 December evening the toolbar showed only what was spent ("Đã chi"), w
 
 ## Tried with a real Claude (9 December evening)
 
-Fixture providers, the operator's own Claude for text and the director, a clone of a real data folder ("Hy An – Vợ Tươi Chồng Ghen"), budget $2.50 at 20 s (Gemini Omni Flash 1.2).
-
-| Script | Action | Before | After | Time |
-|---|---|---|---|---|
-| #1, 63 s, 16 lines | Rút gọn | ~$7.40 | ~$2.35, 20 s, 8 lines | 57 s for both |
-| #2, 58 s, 14 lines | Rút gọn | ~$6.81 | ~$2.35, 20 s, 7 lines | |
-| Copy of a 31 s script | `shorten_scripts` | ~$3.64 | ~$2.35, 20 s, 8 lines | 32 s |
-| #3, 52 s, staged | Đưa về ngân sách (shorten, restage) | $3.13 | $1.25, 20 s, 5 lines | 39 s + dàn dựng |
-| #10, 20 s, staged | Đưa về ngân sách (restage only) | $2.92 | $2.38 | dàn dựng |
-| 24 s, staged, Happy Wan picked by hand | `fit_to_budget` (restage only) | $3.68 | $3.25, "Vẫn vượt, $3.25" | dàn dựng |
-
-- Shortened scripts keep the product line and the closing call to the shopping cart. They keep the turn of the story but lose texture: lines get clipped ("Sửa mặt à?"), and in #3 the husband drops out and Hy An speaks only the closing line.
-- The series direction asks for "8 to 10 lines, 28 to 35 seconds". At a 20 s budget length the writer follows the length, so the direction and the budget disagree; the operator is not told.
-- The director respected the limits it was given (one picture, no moving shot for the 52 s script).
-- **Estimates before dàn dựng were high for this series:** a 24 s script was estimated at $2.82 and staged at $1.90; a 31 s script at $3.64, staged at $2.18. So "Rút gọn" offered to cut scripts that would fit once staged. Fixed the same evening (see below).
+On 9 December 2026, with fixture providers and the operator's own Claude on a copy of a real dialogue series at $2.50 and 20 s, "Rút gọn", `shorten_scripts` and "Đưa về ngân sách" brought scripts of 20 to 63 s within the budget, except one with a model picked by hand, and the director kept to its limits; shortened scripts kept the product line and the closing call but lost some texture. Estimates before dàn dựng were 50 to 70% above the staged price for that series, which the next section fixed.
 
 ## The estimate after learning the series' shape (9 December evening)
 
@@ -247,22 +233,11 @@ Checked on the copy (fixture media, real Claude): a staged unsent script by the 
 
 ## Clicked in the built app (9 December, late)
 
-Fixture providers, the operator's own Claude, a clone of the 13:22 data, budget $1.50 at 20 s. Each action below updated the meter number, the count badge and the open popover without a reload; acting in the Video popover updated the Dàn dựng popover and the cards (both read the same board and jobs).
-
-- Mouse opens the popover with focus on the meter; Enter on the meter puts focus on the first action.
-- Kịch bản: "Rút gọn" took a 63 s copy from 16 to 8 lines, within the budget.
-- Dàn dựng: "Giữ nguyên" removed the row; "Đưa về ngân sách" on a 29 s script shortened it to 20 s and restaged it within the budget; "Đưa cả 2 về ngân sách" brought one in ($1.46) and left one at "Vẫn vượt, $1.54".
-- Video: a running video whose ceiling was lowered while the app was stopped waited at it after relaunch ("Cần thêm $2.58"). "Dừng" cleared the wait; starting it alone held it again; "Tiếp tục" raised the ceiling to $2.93 and it finished.
-- "Hoàn tác" in the folded assistant log answered "Đã hoàn tác."
+On 9 December 2026, in the built app with fixture providers and the operator's own Claude, every action of the budget meter's popover (Rút gọn, Giữ nguyên, Đưa về ngân sách, Dừng, Tiếp tục, Hoàn tác) worked and updated the meter, the count and the cards without a reload. A video whose ceiling was lowered while the app was stopped waited at it after relaunch and finished after "Tiếp tục".
 
 ## Clicked in the built app (9 December, late, models out of the budget)
 
-Fixture providers, a clone of the 13:22 data, the dialogue series "Vợ Tươi Chồng Ghen" and a narrated series made on the home form.
-
-- Dialogue, $2.50 at 20 s (before 10 December 2026, with the old order that stepped through MiniMax H3 Max Turbo): one line "Khoảng $2.39"; "Mô hình" shows Tự động on MiniMax H3 Max Turbo for talking clips; the talking list shows all thirteen models with the price of one video: Gemini Omni Flash 1.2 $1.45 (finished 20 s videos cost $1.31 and $1.46), Happy Wan $2.61 dimmed, Seedance 2.5 $11.89 dimmed.
-- Happy Wan picked under $3.00, then $2.50 typed in the panel: "Khoảng $2.61" in red with "Dùng Tự động", "Lưu" disabled; "Dùng Tự động" brought it to $2.39. `series:update`, `set_budget` and `set_models` refused the same pick with the same sentence.
-- Narrated, $1.50 on the home form: no "Video nhân vật nói" in "Mô hình"; 45 s about $1.48, built from pictures $1.26 (18 pictures, the director's limit), sound $0.14, the voice-over $0.07 and no moving seconds left; no talking clip. Without a budget the same video is estimated at $4.00.
-- The first try showed every cheap moving-clip model a cent over $1.50: the director's limits left no room for the voice-over. They now count it (`limitsFromBudget`).
+On 9 December 2026, with fixture providers, the "Mô hình" menu under a budget dimmed the models over it, refused the same picks from the app, `set_budget` and `set_models` with the same sentence, and showed no "Video nhân vật nói" for a narrated series. The first try showed that the director limits left no room for the voice-over; they now count it (`limitsFromBudget`).
 
 ## One question per field (9 December 2026, night)
 
@@ -272,20 +247,8 @@ The owner, as an operator: choosing "Ngân sách" asked for the video length, an
 - **"Độ dài" is the only place for the length.** Without a budget its list is as before. With a budget each length shows the price of one video with the models in effect (Tự động picked again for that length, hand picks kept; `lengthRows`). A length that cannot fit is dimmed, cannot be picked, and shows "$P / $B", the toolbar meter's form. The saved length stays selected even when over.
 - **"Mô hình"** shows "$P / $B" on a model it will not take (above).
 - **"Giá mỗi video"** always shows the estimate for the length, format and models in effect: "Khoảng $X" without a budget (the series' price is shown without a budget for the first time), "Khoảng $X / $B" with one, muted within and red over. When over, one action beside it, in this order (`budgetFix`): "Dùng Tự động" when putting the kinds that break it back on Tự động brings it within; otherwise "Rút còn N giây", the longest length that fits with the hand picks kept; otherwise nothing, the amount must go up.
-- **The floor** under the director limits (see "Where the budget lives") makes the long narrated lengths honest. A narrated series with no finished videos, $1.50, Tự động picked again per length ("After the floor" recomputed on 10 December 2026 with the new order of steps; "Before the floor" is as measured on 9 December with the old order):
-
-  | Length | No budget | Before the floor | After the floor |
-  |---|---|---|---|
-  | 15 s | $1.34 | $1.34 | $1.34 |
-  | 20 s | $1.78 | $1.38 | $1.38 |
-  | 30 s | $2.68 | $1.43, 13 pictures, 4 s moving | $1.45, 13 pictures, 12 s moving |
-  | 45 s | $4.01 | $1.48, 18 pictures, 0 s | $1.48, 11 pictures, 14 s |
-  | 1 min | $5.35 | $1.48, 17 pictures, 0 s | $1.71, over |
-  | 1 min 30 | $8.03 | $1.48, 15 pictures | $2.51, over |
-  | 2 min | $10.70 | $1.49, 13 pictures | $3.39, over |
-  | 3 min 30 | $18.73 | $1.50, 7 pictures | $5.90, over |
-
-- **Checked in the built app** (before 10 December 2026, with the old order of steps) on a copy of the 13:22 data, fixture providers. Dialogue series "Vợ Tươi Chồng Ghen": no budget "Khoảng $4.48" at 30 s; $3.00 saved by Enter kept 30 s and moved Tự động to Veo 3.1 Lite, "Khoảng $2.80 / $3.00"; lengths from 1 min dimmed with "$3.90 / $3.00" and up; talking models over shown "$4.29 / $3.00" and so on. Wan 3.0 picked, then $2.50: red "Khoảng $2.87 / $2.50" with "Dùng Tự động", which brought Gemini Omni Flash 1.2 at $1.98. $1.50: red "$1.98 / $1.50" with "Rút còn 20 giây", which set 20 s at $1.35; 30 s stayed ticked in the list while over. Narrated "Chuyện Tiệm Bánh Nhỏ": $1.50 at 45 s fits at $1.48, 1 min and longer dimmed; $0.30 shows only the red price. The home form with "Kể chuyện có giọng đọc" and $1.00 offered "Rút còn 30 giây". The outside agent's `set_budget`, `read_prices` and `update_series` answered as above.
+- **The floor** under the director limits (see "Where the budget lives") makes the long narrated lengths honest. For a narrated series with no finished videos at $1.50 (recomputed 10 December 2026), lengths up to 45 s fit at $1.34 to $1.48, and 1 min and longer are over ($1.71 to $5.90) instead of being priced at $1.50 with a few pictures.
+- **Checked in the built app** (9 December 2026, before the new order of steps, fixture providers): the length list, the dimmed models, "Dùng Tự động" and "Rút còn N giây" behaved as described for a dialogue and a narrated series and on the home form, and the outside agent's `set_budget`, `read_prices` and `update_series` gave the same answers.
 - **Not done:** when hand picks break the budget at every length and Tự động fits only at a shorter length, no single action fixes it; the row shows only the red price. Under a budget a shorter length can cost more than a longer one, because Tự động affords a better model at the shorter length.
 
 ## Not done

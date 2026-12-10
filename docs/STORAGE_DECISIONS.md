@@ -2,7 +2,7 @@
 
 Owns what the app keeps on the Mac, what it deletes by itself and when, and how copies inside the data folder are made.
 
-**Status.** Built 4 December 2026 and driven in the built app in fixture mode on a copy of real data; reviewed once and the findings fixed. Part 1 changes nothing the operator can do. Part 2 (archiving a batch) was agreed with the owner the same day. Not yet run on the data folder in use.
+**Status.** Updated 10 December 2026. Built 4 December 2026 and driven in the built app in fixture mode on a copy of real data; reviewed once and the findings fixed. Part 1 changes nothing the operator can do. Part 2 (archiving a batch) was agreed with the owner the same day. Not yet run on the data folder in use.
 
 Code: `src/shared/video-storage.ts` (which files a finished video no longer needs and which a packed video keeps; pure, tested), `src/main/video/trim.ts`, `src/main/storage.ts` (the pass, the sizes), `src/main/storage-rules.ts` (pure rules, tested), `src/main/share-file.ts`, `src/shared/disk-room.ts` and `src/main/disk-space.ts` (room before paid work), `src/shared/archive.ts` (the 14 days), `src/main/ipc-activity.ts` (what counts as work on a batch), the archive pass in `src/main/video/runner.ts` (`packArchivedVideos`).
 
@@ -57,7 +57,7 @@ Nothing in `voices/` is removed except the two temp patterns: a voice file can b
 
 ## Room before paid work
 
-A video that runs out of disk in the middle loses results that were paid for. Before a video starts or resumes spending, and before "Giữ để tạo hết N video", the app needs 1 GB free plus 150 MB for each video it is about to start; otherwise it refuses with "Máy chỉ còn … trống, cần khoảng … để tạo N video." The numbers are in `src/shared/disk-room.ts`. Trying one failed scene again is checked too. Not checked: the automatic resume at launch, fixes, staging. If the free space cannot be read the video starts.
+A video that runs out of disk in the middle loses results that were paid for. Before a video starts or resumes spending, before "Giữ để tạo hết N video" and before the Kịch bản hold "Giữ để tạo N video" (`src/main/make-order.ts`), the app needs 1 GB free plus 150 MB for each video it is about to start; otherwise it refuses with "Máy chỉ còn … trống, cần khoảng … để tạo N video." The numbers are in `src/shared/disk-room.ts`. Trying one failed scene again is checked too. Not checked: the automatic resume at launch, fixes, staging. If the free space cannot be read the video starts.
 
 ## "Dung lượng" in Cài đặt
 
@@ -83,7 +83,7 @@ Agreed with the owner on 4 December 2026, after he rejected deleting by age alon
 
 After part 1 a video still keeps about 70 MB, over 2 GB a day at 30–40 videos. The finished file is about 18 MB.
 
-**Archiving.** "Lưu trữ" in the batch's menu in the sidebar, behind a confirm that says what will be deleted after 14 days. Refused while a video of the batch is at work. An archived batch leaves the list and sits in a closed group "Đã lưu trữ" under its series, in the sidebar and on the series page, with the days left. It is unpinned.
+**Archiving.** "Lưu trữ" in the batch's menu in the sidebar, behind a confirm that says what will be deleted after 14 days. Refused while a video of the batch is at work. An archived batch is unpinned and moves in the sidebar behind "Đã xong N", with the batches marked done. On the series page it sits in a closed group "Đã lưu trữ" under "Gần đây", with the days left.
 
 **Coming back.** An archived batch opens like any other. Any work on it brings it back by itself: every IPC call that names the batch counts as work, except the ones listed in `src/main/ipc-activity.ts` (watching, choosing videos to download, the delivery speed, downloading, stopping, deleting). "Khôi phục" in the menu does the same. Coming back resets the 14 days; nothing is deleted before the batch is archived again for 14 days.
 

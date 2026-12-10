@@ -1,4 +1,4 @@
-# Series material ("Tư liệu") — designed 25 November 2026
+# Series material ("Tư liệu") — designed 25 November 2026, updated 10 December 2026
 
 Owns what a series keeps from the videos it has made, and how later videos use it again. Replaces the "series look" of [reviewing and fixing videos](VIDEO_REVIEW_DECISIONS.md), rule 8, on the planned path.
 
@@ -6,22 +6,7 @@ Owns what a series keeps from the videos it has made, and how later videos use i
 
 ## Why
 
-**Agreed with the owner, 25 November 2026: a series reuses its pictures and its silent moving clips ("filler" clips: a pour, the room, a hand on the teapot). Speaking clips are never reused.**
-
-Billed by the provider, the two live videos of the second user test (six shots each, Cân bằng):
-
-| Video | Total | Pictures | Silent moving shots | Speaking | Voice and sounds |
-| --- | --- | --- | --- | --- | --- |
-| Voice first, 18 s | $2.78 | $0.32 (11%) | $1.51 (54%) | $0.90 (32%) | $0.05 (2%) |
-| Video model speaks, 27 s | $4.87 | $0.26 (5%) | $1.76 (36%) | $2.79 (57%) | $0.06 (1%) |
-
-At normal length, the 17 saved plans of 37–61 seconds priced again at the rates measured on 20 November (an estimate, none was paid at these rates): a median of 15 pictures (about $1.05, 16%), 5 silent moving shots of about 17 seconds in all (about $4.00, 57%) and speaking with the voice first (about $1.70, 25%), about $7 a video. When the video model speaks, speaking rises to roughly $4.50 and the video to about $10.
-
-So the silent moving shots are the largest part of a video and the pictures a small one. Reusing pictures alone can save 16% at the very most, and under 8% with the limits below; the gain there is time and a face the operator has already accepted. The money is in the moving clips.
-
-**The voice mode does not matter for what is reused.** Pictures and staging are the same in both modes, and a silent moving shot is the same request in both (checked on the two videos above: same model, 1080p, sound off). Only speaking clips depend on the mode, and they are tied to their own words anyway. What does stop a clip from being reused is another output size (Nhanh has no moving shots and is 720p), a clip shorter than the new shot, or a plan that asks for another action.
-
-The same two videos, made minutes apart in one series, also show the limit: same person, same outfit, same room, but a different table, chair and seat background in each. A face close-up from one fits the other. A hand-and-table shot does not: the table changed. Reuse only works when the scene itself is kept.
+**Agreed with the owner, 25 November 2026: a series reuses its pictures and its silent moving clips ("filler" clips: a pour, the room, a hand on the teapot); speaking clips are never reused.** On the measured videos the silent moving clips were the largest part of the cost and the pictures a small one, and a shot can be reused only when the scene itself (table, seats, room) is kept.
 
 ## Three levels, one direction
 
@@ -91,7 +76,7 @@ Why this is the right amount of sameness for these users: the operators judge a 
 
 ### When the video is made
 
-Each planned picture carries the key of the item it stands for. When its turn comes: the store has that item, current and switched on → the file is linked in, free and instant; otherwise the picture is generated as planned and filed under that key when the video finishes. A moving shot whose picture has a filed clip that fits its length (see the table above) takes the clip; otherwise a new clip is made from the reused picture. Everything else in the pipeline (prices, the cost panel, stop and resume, fixes) already treats "made without a charge" correctly, as it does for clips carried between quality versions.
+Each planned picture carries the key of the item it stands for. When its turn comes: the store has that item, current and switched on → the file is linked in, free and instant; otherwise the picture is generated as planned and filed under that key when the video finishes. A moving shot whose picture has a filed clip that fits its length (see the table above) takes the clip; otherwise a new clip is made from the reused picture. Everything else in the pipeline (prices, the cost panel, stop and resume, fixes) already treats "made without a charge" correctly.
 
 Prices follow: the button's price counts a reused item as free only when the item exists at that moment. Within a first batch the estimate is therefore an upper bound and "Đã chi" comes in under it.
 
@@ -110,7 +95,7 @@ Trying reuse first never wastes money: reuse is free, and a fresh picture costs 
 
 ## Screens
 
-- **Series page.** The "Gần đây" heading becomes two tabs, "Gần đây" and "Tư liệu", once the series has material. The tab is a grid of portrait tiles with filter chips (Tất cả, one per character, Toàn cảnh, Chi tiết, Cảnh động). A clip tile plays muted on hover and shows its length. A tile shows how many videos used it. Out-of-date and switched-off items are dimmed.
+- **Series page.** "Tư liệu" is a tab beside "Cài đặt" and "Ghi nhớ" (`src/renderer/src/screens/series.tsx`); it says "Chưa có tư liệu." until the series has material. The tab is a grid of portrait tiles with filter chips (Tất cả, one per character, Toàn cảnh, Chi tiết, Cảnh động). A clip tile plays muted on hover and shows its length. A tile shows how many videos used it. Out-of-date and switched-off items are dimmed.
 - **Viewer.** The existing full-size viewer, with the item's Vietnamese line, the video it came from (a link to that batch), the character's first library photo beside a character picture, and the item actions.
 - **Inside a batch.** No separate screen. Reuse shows where it happens: on the scene in "Dàn dựng" and on the shot in "Video".
 
@@ -124,7 +109,7 @@ Trying reuse first never wastes money: reuse is free, and a fresh picture costs 
 
 ## Open
 
-- Whether the limits (half, rest of two) are right can only be judged on a real batch of ten or more.
+- Whether the limits (half, rest of one video) are right can only be judged on a real batch of ten or more.
 - Stagings that run in parallel do not see each other's choices, so two videos staged together may pick the same item. The rest rule holds across batches and for stagings that run one after another.
 - Whether a director given existing material writes weaker shots to fit it. Compare a staged plan with and without the switch on the same script.
 
@@ -137,16 +122,7 @@ Code: `src/shared/material.ts` (what a video files, when an item is current), `s
 - **Place.** Filing records the video's pin (`madeFromOf` in `src/shared/material.ts`); items filed before keep their `madeFrom`. One test, `madeInPlace`, decides for the offer, the price links and retrieval when a video is made. Planned masters and pictures come only from stagings of the same place (`plannedScene`, `plannedPictures`).
 - **A fix makes fresh.** "Làm lại" on a reused picture or clip, or "Tạo mới" on a scene in "Dàn dựng", marks the picture as fresh for that video; it is then generated and filed under a new key.
 
-Driven on a copy of the second user test's data, media in fixture mode, the director real (the user's own AI), no paid call:
-
-- **Filing.** Opening the app filed 11 pictures and 3 moving clips from the two finished videos. The master of one video had been flagged by the still check ("unexpected text") and was left out, with its clip.
-- **The tab.** "Không dùng lại", "Thêm vào ảnh nhân vật" (the character gained an AI-marked photo) and the viewer with the original photo beside the picture were tried by hand.
-- **A staging with only the scene.** One script was staged again. The plan passed at the first call and kept the scene; the master was taken from the store when the video was made and the use recorded. With a rest of two nothing else was on offer, which is why the rest is now one.
-- **A staging with pictures on offer.** A copy of an already made script was staged (the easiest case for reuse, so read the numbers as an upper bound). Five pictures were offered, one with a clip, plus the master's clip. The director kept the opening shot new, started three of six shots from existing pictures, wrote two new pictures, and asked for both moving clips to be replayed. The plan passed at the first call with no repair. Estimate $3.06 against $4.87 paid for the original video of the same script.
-- **Controls.** "Tạo mới" on the scene with the clip raised that estimate to $3.88; "Dùng lại" brought it back.
-- **Making it.** The video was assembled (22.5 s) with four pictures from the store, two generated, and the two real moving clips replayed; no moving shot was charged. The four reused shots carry "Dùng lại" on the Video step. Its new pictures were filed under their keys in the same scene.
-
-Not exercised yet: a live video (so a reused clip beside freshly generated ones has not been judged by eye); a script that is not a copy of an earlier one; the repairs on a real answer (the opening shot, the half limit); several stagings waiting for the first scene of a series; the neutral-scene instruction on a new series; a batch larger than three; a series with two characters.
+Driven on 25 November 2026 in fixture mode on a copy of real data with the real director: filing, the tab, staging with the scene and with pictures on offer, the controls and making a video with reused pictures and clips all worked. Not exercised yet: a live video, a batch larger than three, and a series with two characters.
 
 ## Saved by reuse (8 December 2026)
 

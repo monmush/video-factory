@@ -17,7 +17,19 @@ The upstream MIT notice is preserved in [upstream/LICENSE](upstream/LICENSE). Ke
 - `upstream/apps/web/src/components/ui/button.tsx`: sizes, variants, focus, disabled and pressed treatment.
 - `upstream/apps/web/src/components/ui/input.tsx`: input styling and responsive control sizing.
 
-## Adapting into Hy An later
+## Ported into the app
+
+Updated 10 December 2026. These app files are adapted from this pack:
+
+- `src/renderer/src/components/ui/button.tsx`
+- `src/renderer/src/components/ui/input.tsx`
+- `src/renderer/src/components/ui/dialog.tsx`
+- `src/renderer/src/components/ui/badge.tsx`
+- `src/renderer/src/styles.css` (tokens)
+
+Attribution for the ported code is this README and [upstream/LICENSE](upstream/LICENSE) in `references/t3code/`. Code files carry no comments by project rule, so they do not repeat the notice.
+
+The other upstream files (`appearanceFonts.ts`, `themePalette.ts`, `dialog-styles.ts`, `scroll-area.tsx`) are kept for study; `manifest.json` lists them.
 
 Start from the same primitive family and port a small set of tokens and variants. Do not paste the entire CSS file or theme engine into the application: they include chat, terminal, Electron and other feature-specific behavior.
 

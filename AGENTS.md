@@ -2,7 +2,7 @@
 
 Read `local/docs/USERS_AND_GOALS.md` first (private, local): who the users are, the product goals in order and the current project goal. Every design or product decision is checked against it. Then `local/PROJECT_CONTEXT.md` (a private local file, not in the repository) for the pilot's terms and constraints, `docs/README.md` for the product reference and `docs/TECH_STACK_AND_SKILLS.md` for agreed technology choices. Everything under `local/` (task list, private docs, archive, client assets, experiments, prototypes, private references) is ignored by git and stays on this machine; never publish or copy its content into tracked files. Research recommendations are not automatically agreed decisions.
 
-Keep the solo workflow lean. Do not introduce a full CI, review orchestration, or project-management framework by default. Use checks appropriate to the actual change. Providers (fal.ai, ElevenLabs) and the MVP architecture (Electron, macOS first, single machine, no backend or database) are agreed. Detailed screen design, job execution and deployment details remain open; do not settle them during unrelated work.
+Keep the solo workflow lean. Do not introduce a full CI, review orchestration, or project-management framework by default. Use checks appropriate to the actual change. The provider (fal.ai; ElevenLabs models only through fal since 25 November 2026) and the MVP architecture (Electron, macOS first, single machine, no backend or database) are agreed. Detailed screen design, job execution and deployment details remain open; do not settle them during unrelated work.
 
 Ask the user only one question at a time, including during grilling sessions. Continue with the next question after their answer.
 
@@ -28,7 +28,7 @@ Work is tracked in `local/TODO.md` (a private local file). Read it at the start 
 - A change an operator can see or feel gets one line in `nextBuildChanges` in `src/shared/changelog.ts` (shown under the "Tính năng mới" icon): Vietnamese, one short plain sentence, no technical or provider words. Never add a line to an entry that already has a version; that build has gone out.
 - A build for users is a version. When Minh asks for a new build for users: raise `version` in `package.json` (the middle number, `0.2.0` to `0.3.0`; the last number when the build only fixes things), move the `nextBuildChanges` lines into a new entry with that version and today's date, with the five lines that matter most to an operator first (the dialog shows only those five until the operator asks for the rest, and folds older builds), run `pnpm check`, commit as "Release <version>", tag `v<version>`, then `pnpm package:mac`. The DMGs land in `dist/`. Builds made only to try something keep the current version and get no entry.
 - `<Placeholder` marks reserved screen regions still to build. Interaction references: `local/prototypes/` and the not-yet-built video-stage concepts listed in `local/TODO.md`.
-- Never make a paid fal/ElevenLabs call without Minh's explicit approval of model, scope and estimate.
+- Never make a paid fal call (ElevenLabs models included) without Minh's explicit approval of model, scope and estimate.
 
 ## Project-local skills
 
