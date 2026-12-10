@@ -11,7 +11,7 @@ import {
 } from "@shared/video-export";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, FolderOpen, Maximize2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
 import { useAction } from "@/lib/use-action";
@@ -20,9 +20,10 @@ import { useVideoJobs } from "@/lib/video-jobs";
 import { askVideoReveal } from "@/lib/video-reveal";
 import { useSessionBookends } from "@/lib/workspace";
 import { DownloadFullscreen } from "./download-fullscreen";
-import { DownloadPlayer, KeyHints, PickButton, type Playhead, TileTick } from "./download-player";
+import { DownloadPlayer, KeyHints, PickButton, type Playhead, RowTick } from "./download-player";
 import { SharedTempoMenu, TempoMenu } from "./tempo-menu";
 import { Button } from "./ui/button";
+import { NUMBER_CELL, type VideoColumn, VideoRow, VideoTable } from "./video-table";
 
 interface OfferedVideo extends ExportVideo {
   src: string;
@@ -64,6 +65,13 @@ const CONTROL = 'button, a[href], input, select, [role="button"], [role="checkbo
 const OTHER_LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 const OWN_PLAYER = "[data-download-player]";
 
+const STEP_BY_KEY: Record<string, 1 | -1> = {
+  ArrowLeft: -1,
+  ArrowUp: -1,
+  ArrowRight: 1,
+  ArrowDown: 1,
+};
+
 const elementOf = (target: EventTarget | null) => (target instanceof Element ? target : null);
 
 const isTextEntry = (target: Element | null) =>
@@ -80,13 +88,13 @@ function leftToKeyboard(e: KeyboardEvent) {
 
 const isOtherControl = (target: Element | null) => {
   const control = target?.closest(CONTROL);
-  return Boolean(control && !control.closest("[data-download-tile]"));
+  return Boolean(control && !control.closest("[data-download-row]"));
 };
 
-const tileButton = (grid: HTMLElement | null, scriptId: string) =>
+const rowButton = (grid: HTMLElement | null, scriptId: string) =>
   grid?.querySelector<HTMLElement>(`[data-script="${CSS.escape(scriptId)}"] button`) ?? null;
 
-const focusIsOnTile = () => Boolean(document.activeElement?.closest("[data-download-tile]"));
+const focusIsOnRow = () => Boolean(document.activeElement?.closest("[data-download-row]"));
 
 export function DownloadStep({ sessionId }: { sessionId: string }) {
   const videos = useOffered(sessionId);
@@ -101,10 +109,10 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
   const openVideos = useNavigate();
   const playhead = useRef<Playhead | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const grid = useRef<HTMLUListElement>(null);
-  const focusTileOnMove = useRef(false);
+  const grid = useRef<HTMLDivElement>(null);
+  const focusRowOnMove = useRef(false);
   const focusMovedByTab = useRef(false);
-  const fullscreenFromTile = useRef(false);
+  const fullscreenFromRow = useRef(false);
   const anchor = useRef<PickAnchor | null>(null);
   const asked = useRef(new Map<string, boolean>());
 
@@ -123,7 +131,7 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
   const step = (by: 1 | -1) => {
     const next = videos[Math.min(Math.max(index + by, 0), videos.length - 1)];
     if (!next || next === current) return;
-    focusTileOnMove.current = focusIsOnTile();
+    focusRowOnMove.current = focusIsOnRow();
     moveTo(next);
   };
 
@@ -169,7 +177,7 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
   };
 
   const toggleFullscreen = () => {
-    if (!fullscreen) fullscreenFromTile.current = focusIsOnTile();
+    if (!fullscreen) fullscreenFromRow.current = focusIsOnRow();
     setFullscreen(!fullscreen);
   };
 
@@ -181,8 +189,8 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
       if (e.key === "Tab") focusMovedByTab.current = true;
       if (leftToKeyboard(e)) return;
       const target = elementOf(e.target);
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        step(e.key === "ArrowLeft" ? -1 : 1);
+      if (e.key in STEP_BY_KEY) {
+        step(STEP_BY_KEY[e.key] as 1 | -1);
       } else if (e.key === " " || e.key === "Enter") {
         if (focusMovedByTab.current && isOtherControl(target)) return;
         if (!e.repeat) (e.key === " " ? togglePlay : togglePickAndMoveOn)();
@@ -203,11 +211,11 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
 
   const currentId = current.scriptId;
   useEffect(() => {
-    const tile = tileButton(grid.current, currentId);
-    tile?.closest("li")?.scrollIntoView({ block: "nearest" });
-    if (!focusTileOnMove.current) return;
-    focusTileOnMove.current = false;
-    tile?.focus();
+    const row = rowButton(grid.current, currentId);
+    row?.closest("[data-download-row]")?.scrollIntoView({ block: "nearest" });
+    if (!focusRowOnMove.current) return;
+    focusRowOnMove.current = false;
+    row?.focus();
   }, [currentId]);
 
   const player = (className: string) => (
@@ -277,13 +285,10 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
           <KeyHints className="mt-2" />
         </section>
 
-        <div className="-m-1.5 min-w-0 flex-1 overflow-y-auto p-1.5">
-          <ul
-            ref={grid}
-            className="grid grid-cols-[repeat(auto-fill,minmax(min(148px,100%),1fr))] gap-x-1 gap-y-2"
-          >
+        <div ref={grid} className="min-w-0 flex-1 overflow-y-auto">
+          <VideoTable label="Video" grid={ROW_GRID} columns={COLUMNS}>
             {videos.map((video) => (
-              <VideoTile
+              <DownloadRow
                 key={video.scriptId}
                 video={video}
                 current={video === current}
@@ -292,7 +297,7 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
                 onRange={() => pickRangeTo(video)}
               />
             ))}
-          </ul>
+          </VideoTable>
         </div>
       </div>
 
@@ -304,7 +309,7 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
           onStep={step}
           onClose={() => setFullscreen(false)}
           returnFocus={() =>
-            (fullscreenFromTile.current && tileButton(grid.current, currentId)) || true
+            (fullscreenFromRow.current && rowButton(grid.current, currentId)) || true
           }
           player={player("h-full max-w-full")}
           footer={
@@ -425,7 +430,17 @@ function useSaveFolder() {
   return { folder, refresh, choose };
 }
 
-function VideoTile({
+const ROW_GRID = "grid-cols-[2.75rem_minmax(8rem,1fr)_3rem_auto_2rem]";
+
+const COLUMNS: VideoColumn[] = [
+  { key: "length", label: "Độ dài", className: NUMBER_CELL },
+  { key: "saved" },
+];
+
+const onAControl = (target: EventTarget) =>
+  target instanceof Element && Boolean(target.closest("button"));
+
+function DownloadRow({
   video,
   current,
   onOpen,
@@ -439,45 +454,33 @@ function VideoTile({
   onRange: () => void;
 }) {
   const name = `#${video.number} ${video.title}`;
+  const open = (e: MouseEvent) => (e.shiftKey ? onRange : onOpen)();
   return (
-    <li
-      data-download-tile
+    <VideoRow
+      script={{ id: video.scriptId, title: video.title }}
+      number={video.number}
+      onOpen={open}
+      data-download-row
       data-script={video.scriptId}
+      aria-current={current || undefined}
       onMouseDown={(e) => {
         if (e.shiftKey) e.preventDefault();
       }}
-      className="relative scroll-my-2"
+      onClick={(e) => {
+        if (!onAControl(e.target)) open(e);
+      }}
+      className={cn(
+        "scroll-my-2 cursor-pointer transition-colors duration-150",
+        current ? "bg-foreground/8" : "hover:bg-foreground/4",
+      )}
     >
-      <button
-        type="button"
-        tabIndex={current ? 0 : -1}
-        aria-label={video.picked ? `${name}, đã chọn` : name}
-        aria-current={current || undefined}
-        onClick={(e) => (e.shiftKey ? onRange : onOpen)()}
-        className={cn(
-          "block w-full cursor-pointer rounded-xl p-1.5 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring",
-          current ? "bg-foreground/8" : "hover:bg-foreground/4",
-        )}
-      >
-        <video
-          src={video.src}
-          preload="metadata"
-          muted
-          playsInline
-          className="pointer-events-none aspect-[9/16] w-full rounded-md bg-muted object-cover outline-1 -outline-offset-1 outline-foreground/10"
-        />
-        <p className="mt-2 line-clamp-2 px-0.5 text-[13px]/[1.35] font-medium">
-          <span className="mr-1 font-normal text-muted-foreground tabular-nums">
-            #{video.number}
-          </span>
-          {video.title}
-        </p>
-        <div className="mt-0.5 flex items-baseline justify-between gap-2 px-0.5 pb-0.5 text-xs text-muted-foreground tabular-nums">
-          {video.seconds !== null && <span>{formatClock(video.seconds)}</span>}
-          {video.savedAt && <span className="ml-auto">Đã tải</span>}
-        </div>
-      </button>
-      <TileTick picked={video.picked} name={name} onPick={onPick} onRange={onRange} />
-    </li>
+      <span className={cn(NUMBER_CELL, "text-xs text-muted-foreground")}>
+        {video.seconds !== null && formatClock(video.seconds)}
+      </span>
+      <span className="text-xs whitespace-nowrap text-muted-foreground">
+        {video.savedAt && "Đã tải"}
+      </span>
+      <RowTick picked={video.picked} name={name} onPick={onPick} onRange={onRange} />
+    </VideoRow>
   );
 }

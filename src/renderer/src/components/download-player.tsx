@@ -111,7 +111,7 @@ export function PickButton({
   );
 }
 
-export function TileTick({
+export function RowTick({
   picked,
   name,
   onPick,
@@ -127,15 +127,14 @@ export function TileTick({
       type="button"
       aria-pressed={picked}
       aria-label={name}
-      tabIndex={-1}
       onClick={(e) => (e.shiftKey ? onRange : onPick)()}
-      className="group/tick absolute top-1.5 right-1.5 flex size-10 cursor-pointer items-start justify-end p-1.5 outline-none"
+      className="group/tick flex size-7 cursor-pointer items-center justify-center justify-self-end rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span
         className={cn(
           "grid size-5 shrink-0 place-items-center rounded-[5px] border transition-colors duration-150",
           picked
-            ? "border-primary bg-primary text-primary-foreground"
+            ? "border-foreground bg-foreground text-background"
             : "border-foreground/30 bg-background group-hover/tick:border-foreground/60",
         )}
       >

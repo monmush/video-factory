@@ -77,7 +77,7 @@ export function VideoRow({
   className,
   ...row
 }: Omit<ComponentProps<"div">, "title"> & {
-  script: Script;
+  script: Pick<Script, "id" | "title">;
   number: number;
   onOpen?: (e: MouseEvent) => void;
   quiet?: boolean;
