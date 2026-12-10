@@ -81,25 +81,25 @@ describe("a series saved while the budget held the talking-video model", () => {
   const saved = (budget: object) =>
     withoutOldSeriesFields({
       id: "s",
-      models: { image: "nano-banana-pro" },
+      models: { image: "nano-banana-3" },
       budget: budget as SeriesBudget,
     });
 
   it("keeps a model picked in the budget panel as picked in the series' models", () => {
     const series = saved({ usd: 2.5, model: "veo-3-1-lite", auto: false });
-    expect(series.models).toEqual({ image: "nano-banana-pro", speech: "veo-3-1-lite" });
+    expect(series.models).toEqual({ image: "nano-banana-3", speech: "veo-3-1-lite" });
     expect(series.budget?.usd).toBe(2.5);
     expect(seriesPickedModels(series)).toMatchObject({
-      image: "nano-banana-pro",
+      image: "nano-banana-3",
       speech: "veo-3-1-lite",
     });
   });
 
   it("leaves a budget on Tự động with nothing picked, following its last pick until repicked", () => {
     const series = saved({ usd: 2.5, model: "gemini-omni-flash", auto: true });
-    expect(series.models).toEqual({ image: "nano-banana-pro" });
+    expect(series.models).toEqual({ image: "nano-banana-3" });
     expect(seriesPickedModels(series)).toEqual({
-      image: "nano-banana-pro",
+      image: "nano-banana-3",
       speech: "gemini-omni-flash",
       motion: "gemini-omni-flash",
     });

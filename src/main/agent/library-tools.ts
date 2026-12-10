@@ -10,6 +10,7 @@ import {
   type CoreAngle,
   MAX_CHARACTER_IMAGES,
 } from "../../shared/ipc";
+import { groupNote } from "../../shared/model-groups";
 import {
   currentPictureModelId,
   DEFAULT_PICTURE_MODEL,
@@ -75,7 +76,9 @@ const NO_PRODUCT_PICTURES =
 
 const ITEM_ARG = z.string().min(1).describe("id, @handle hoặc tên từ list_library");
 
-const pictureModelsText = PICTURE_MODELS.map((m) => `${m.id} (${m.name})`).join(", ");
+const pictureModelsText = PICTURE_MODELS.map(
+  (m) => `${m.id} (${[m.name, groupNote(m)].join(", ")})`,
+).join("; ");
 const voiceModelsText = VOICE_MODELS.map((m) => `${m.id} (${m.name})`).join(", ");
 
 function inputOf(asset: Readonly<Asset>): AssetInput {

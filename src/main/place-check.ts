@@ -16,7 +16,7 @@ import {
   DEFAULT_IMAGE_MODEL,
   estimateAngles,
   historicalAverageImageCost,
-  MODELS,
+  imageModel,
   stageFromUrl,
 } from "./angles";
 import { askClaudeCode } from "./claude-code";
@@ -207,7 +207,7 @@ export async function cleanPlacePhoto(path: string, finding: PlaceFinding): Prom
   }
 
   const model = DEFAULT_IMAGE_MODEL;
-  const config = MODELS[model];
+  const config = imageModel(model);
   const fal = await falClient();
   const unitCost = await historicalAverageImageCost(model);
   const prompt = cleanPrompt(finding);

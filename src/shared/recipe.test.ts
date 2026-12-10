@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { NANO_BANANA_STILL_USD, STILL_USD } from "./cost/rates";
+import { STILL_USD } from "./cost/rates";
+import { imageModel } from "./image-models";
 import { fitDuration } from "./live-plan";
 import { AUTO_MODELS, MODEL_KINDS } from "./models";
 import { builtinRecipe } from "./recipe";
@@ -24,15 +25,15 @@ describe("builtinRecipe", () => {
     });
 
     const h3 = builtinRecipe({
-      image: "nano-banana-pro",
+      image: "nano-banana-3",
       speech: "minimax-h3-max",
       motion: "minimax-h3-max",
       sound: "sound-effects-v3",
     });
     expect(h3.stills).toMatchObject({
-      endpoint: "fal-ai/nano-banana-pro/edit",
+      endpoint: "google/nano-banana-3/edit",
       input: { prompt: "{{prompt}}", image_urls: ["{{references}}"], aspect_ratio: "9:16" },
-      rate: { usd: NANO_BANANA_STILL_USD },
+      rate: { usd: imageModel("nano-banana-3").fallbackUsd },
     });
     expect(h3.motion).toMatchObject({
       endpoint: "minimax/h3-max/image-to-video",

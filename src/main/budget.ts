@@ -40,10 +40,12 @@ import { formatCost } from "../shared/credits";
 import { editsInPlace } from "../shared/edit-in-place";
 import { type FormatKind, isSpeakerUnseen } from "../shared/formats";
 import type { FitReport, Script, Series, ShortenReport } from "../shared/ipc";
+import { groupNote } from "../shared/model-groups";
 import {
   AUTO_LABEL,
   KIND_LABEL,
   type ModelKind,
+  modelChoice,
   modelName,
   resolvedModels,
   type SeriesModels,
@@ -379,6 +381,12 @@ const lengthPrices = (table: BudgetPrices, picked: SeriesModels | undefined, usd
     (sec) => `${formatSeconds(sec)} ${formatCost(priceInEffect(table, picked, usd, sec))}`,
   ).join(", ");
 
+function groupText(kind: ModelKind, id: string): string {
+  const choice = modelChoice(kind, id);
+  const note = choice && groupNote(choice);
+  return note ? ` [${note}]` : "";
+}
+
 function kindPricesText(
   table: BudgetPrices,
   picked: SeriesModels | undefined,
@@ -389,7 +397,7 @@ function kindPricesText(
   const at = usd ?? Number.POSITIVE_INFINITY;
   const rows = kindRows(table, picked, kind, at, seconds).models.map(
     (row) =>
-      `${modelName(kind, row.id)} ${formatCost(row.priceUsd)} (${unitPriceLabel(kind, row.id)})${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
+      `${modelName(kind, row.id)}${groupText(kind, row.id)} ${formatCost(row.priceUsd)} (${unitPriceLabel(kind, row.id)})${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
   );
   return `- ${KIND_LABEL[kind]} (${kind}): ${rows.join(", ")}`;
 }

@@ -1,6 +1,7 @@
 import type { PixelSize } from "@shared/cost/rates";
 import { formatSmallCost } from "@shared/credits";
 import type { CoreAngle, ImageRef, MadePicture } from "@shared/ipc";
+import { inGroups, RECOMMENDED_LABEL } from "@shared/model-groups";
 import { type DescribeMode, holdBlock, warnsOfNewSubject } from "@shared/picture-composer";
 import {
   DEFAULT_PICTURE_MODEL,
@@ -166,9 +167,15 @@ export function PictureComposer({
   const referenceSize = size ?? undefined;
   const priceOf = (id: PictureModelId) =>
     sizeKnown ? priceText(id, shape, referenceSize) : UNKNOWN_PRICE;
-  const groups: PickerGroup[] = [
-    { models: PICTURE_MODELS.map((m) => ({ id: m.id, name: m.name, price: priceOf(m.id) })) },
-  ];
+  const groups: PickerGroup[] = inGroups(PICTURE_MODELS).map((group) => ({
+    ...group,
+    models: group.models.map((m) => ({
+      id: m.id,
+      name: m.name,
+      price: priceOf(m.id),
+      ...(m.recommended ? { note: RECOMMENDED_LABEL } : {}),
+    })),
+  }));
   const block = holdBlock({ pictures, hasText: description.trim().length > 0, hasReference });
 
   useEffect(() => onBusyChange({ making, picking }), [making, picking, onBusyChange]);

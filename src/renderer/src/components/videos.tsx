@@ -125,7 +125,13 @@ import { type Fact, Facts } from "./facts";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { LivePlanFold } from "./live-plan";
 import { MakeAll, priceOfThisHold, useBatch } from "./make-all";
-import { MODELS_LABEL, ModelsChip, ModelsMenu, PickerRow, SUBMENU_POPUP } from "./models-chip";
+import {
+  MODELS_LABEL,
+  ModelChoiceRows,
+  ModelsChip,
+  ModelsMenu,
+  SUBMENU_POPUP,
+} from "./models-chip";
 import { Page } from "./page";
 import { stagingText, useMakeVideos } from "./ready-check";
 import { PlanningSteps } from "./shot-brief";
@@ -140,7 +146,6 @@ import {
   MenuItem,
   MenuPopup,
   MenuRadioGroup,
-  MenuRadioItem,
   MenuSeparator,
   MenuSub,
   MenuSubTrigger,
@@ -1603,11 +1608,7 @@ function RedoBar({
               />
               <MenuPopup align="start" className={SUBMENU_POPUP}>
                 <MenuRadioGroup value={model} onValueChange={(id) => setModel(String(id))}>
-                  {choices.map((choice) => (
-                    <MenuRadioItem key={choice.id} value={choice.id}>
-                      <PickerRow name={choice.name} price={unitPriceLabel(kind, choice.id)} />
-                    </MenuRadioItem>
-                  ))}
+                  <ModelChoiceRows choices={choices} price={(id) => unitPriceLabel(kind, id)} />
                 </MenuRadioGroup>
               </MenuPopup>
             </Menu>

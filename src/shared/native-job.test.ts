@@ -9,8 +9,9 @@ import {
   inFlightUsd,
   shotEstimateUsd,
 } from "./cost/estimate";
-import { NANO_BANANA_STILL_USD, STILL_USD, VOICE_SAMPLE_USD } from "./cost/rates";
+import { STILL_USD, VOICE_SAMPLE_USD } from "./cost/rates";
 import { costPanel } from "./cost/table";
+import { imageModel } from "./image-models";
 import {
   finished,
   NOW,
@@ -127,12 +128,14 @@ describe("costs", () => {
   it("follow the series' models", () => {
     const wan = plannedJob();
     const h3 = plannedJob({
-      image: "nano-banana-pro",
+      image: "nano-banana-3",
       speech: "minimax-h3-max",
       motion: "minimax-h3-max",
       sound: "sound-effects-v3",
     });
-    expect(costToPreviewUsd(h3)).toBeCloseTo(h3.frames.length * NANO_BANANA_STILL_USD);
+    expect(costToPreviewUsd(h3)).toBeCloseTo(
+      h3.frames.length * imageModel("nano-banana-3").fallbackUsd,
+    );
     expect(costToFinishUsd(h3)).not.toBeCloseTo(costToFinishUsd(wan) ?? Number.NaN);
     expect(costToFinishUsd(followSeriesModels(wan, h3.models))).toBeCloseTo(
       costToFinishUsd(h3) ?? Number.NaN,
@@ -187,12 +190,12 @@ describe("the series' models are taken when the first paid request is sent", () 
   it("a video with its own model ignores the series for that kind until it follows again", () => {
     const own = withOwnModel(plannedJob(), "speech", "minimax-h3-max", undefined);
     const seriesPicksWan = followSeriesModels(own, {
-      image: "nano-banana-pro",
+      image: "nano-banana-3",
       speech: "wan-3",
       motion: "wan-3",
     });
     expect(seriesPicksWan.models).toEqual({
-      image: "nano-banana-pro",
+      image: "nano-banana-3",
       speech: "minimax-h3-max",
       motion: "wan-3",
       sound: "sound-effects-v3",

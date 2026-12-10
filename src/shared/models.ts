@@ -1,6 +1,7 @@
 import { formatSmallCost } from "./credits";
 import {
   DEFAULT_IMAGE_MODEL,
+  type ImageModel,
   type ImageModelId,
   imageModel,
   imageModelIdOf,
@@ -8,6 +9,7 @@ import {
   madeByImageModelName,
   VIDEO_IMAGE_MODELS,
 } from "./image-models";
+import type { Grouped } from "./model-groups";
 import {
   AUTO_SOUND_MODEL,
   isSoundModelId,
@@ -47,7 +49,7 @@ export const AUTO_MODELS: JobModels = {
   sound: AUTO_SOUND_MODEL,
 };
 
-export interface ModelChoice {
+export interface ModelChoice extends Grouped {
   id: string;
   name: string;
 }
@@ -63,7 +65,12 @@ const videoChoices = (role: VideoRole): ModelChoice[] =>
   roleModels(role).map((m) => ({ id: m.id, name: m.name }));
 
 const CHOICES: Record<ModelKind, ModelChoice[]> = {
-  image: Object.entries(VIDEO_IMAGE_MODELS).map(([id, m]) => ({ id, name: m.name })),
+  image: Object.entries(VIDEO_IMAGE_MODELS).map(([id, m]: [string, ImageModel]) => ({
+    id,
+    name: m.name,
+    ...(m.group ? { group: m.group } : {}),
+    ...(m.recommended ? { recommended: true } : {}),
+  })),
   speech: videoChoices("speech"),
   motion: videoChoices("motion"),
   sound: SOUND_MODELS.map((m) => ({ id: m.id, name: m.name })),
@@ -120,10 +127,11 @@ export const ownOrSeriesModels = (series?: SeriesModels, own?: SeriesModels): Jo
 export const sameModels = (a: JobModels | undefined, b: JobModels) =>
   MODEL_KIND_ORDER.every((kind) => a?.[kind] === b[kind]);
 
+export const modelChoice = (kind: ModelKind, id: string): ModelChoice | undefined =>
+  CHOICES[kind].find((m) => m.id === id);
+
 export const modelName = (kind: ModelKind, id: string): string =>
-  CHOICES[kind].find((m) => m.id === id)?.name ??
-  (kind === "image" ? madeByImageModelName(id) : undefined) ??
-  id;
+  modelChoice(kind, id)?.name ?? (kind === "image" ? madeByImageModelName(id) : undefined) ?? id;
 
 export const AUTO_LABEL = "Tự động";
 

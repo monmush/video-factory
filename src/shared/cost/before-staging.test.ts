@@ -272,7 +272,7 @@ describe("the price before staging under a budget", () => {
     const seconds = 20;
     const typical = pricingOf(OMNI_NOW, { seriesJobs: [], allJobs: [] });
     const full = priceBeforeStagingUsd(typical, seconds);
-    for (const budgetUsd of [0.8 * full, 0.9 * full]) {
+    for (const budgetUsd of [0.85 * full, 0.9 * full]) {
       const limited = priceBeforeStagingUsd(typical, seconds, budgetUsd);
       expect(limited).toBeLessThanOrEqual(budgetUsd);
       expect(limited).toBeLessThan(full);

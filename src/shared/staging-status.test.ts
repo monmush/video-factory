@@ -119,7 +119,7 @@ describe("whether a staging still fits its script", () => {
 
   it("stays current when the series' models change", () => {
     const other = followSeriesModels(staged(), {
-      image: "nano-banana-pro",
+      image: "nano-banana-3",
       speech: "minimax-h3-max",
       motion: "minimax-h3-max",
     });

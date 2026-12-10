@@ -35,11 +35,13 @@ import type { Asset, ChatPart, Script, Series } from "../../shared/ipc";
 import { applyLineChanges, type LineChange } from "../../shared/line-changes";
 import { scenesText, waitingDrafts } from "../../shared/line-words";
 import { type LeftOutWhy, orderOpen, unsettledIds, type VideoOrder } from "../../shared/make-order";
+import { groupNote } from "../../shared/model-groups";
 import {
-  isModel,
+  currentModelId,
   KIND_LABEL,
   MODEL_KIND_ORDER,
   MODEL_KINDS,
+  type ModelChoice,
   type ModelKind,
   withModel,
 } from "../../shared/models";
@@ -553,13 +555,18 @@ async function budgetSetText(
 
 const AUTO_ARG = "auto";
 
+const choiceText = (model: ModelChoice) => {
+  const note = groupNote(model);
+  return note ? `${model.id} (${note})` : model.id;
+};
+
 const MODEL_IDS_TEXT = MODEL_KINDS.map(
-  ({ kind, models }) => `${kind}: ${models.map((m) => m.id).join(", ")}`,
+  ({ kind, models }) => `${kind}: ${models.map(choiceText).join(", ")}`,
 ).join("; ");
 
 async function modelsSetText(seriesId: string, kind: ModelKind, model: string): Promise<string> {
-  const id = model === AUTO_ARG ? null : model;
-  if (id !== null && !isModel(kind, id)) {
+  const id = model === AUTO_ARG ? null : (currentModelId(kind, model) ?? null);
+  if (model !== AUTO_ARG && id === null) {
     throw new Error(`Không có mô hình ${model} cho ${KIND_LABEL[kind]}.`);
   }
   const series = await saveSeriesChange(seriesId, (current) => {

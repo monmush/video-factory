@@ -182,7 +182,8 @@ const VIDU_USD_PER_SEC = 0.095;
 const VEO_WITH_SOUND_USD_PER_SEC = 0.4;
 const VEO_FAST_WITH_SOUND_USD_PER_SEC = 0.15;
 const VEO_LITE_WITH_SOUND_USD_PER_SEC = 0.05;
-const OMNI_FLASH_WITH_SOUND_USD_PER_SEC = 0.0273;
+const VEO_LITE_SILENT_USD_PER_SEC = 0.03;
+const OMNI_FLASH_720P_WITH_SOUND_USD_PER_SEC = 0.0819;
 const HAPPY_WAN_USD_PER_SEC = 0.1;
 const HAPPY_WAN_PRIME_USD_PER_SEC = 0.14;
 
@@ -427,7 +428,11 @@ export const VIDEO_MODELS = [
       VEO_LITE_WITH_SOUND_USD_PER_SEC,
       veoSpeech,
     ),
-    motion: { endpoint: "fal-ai/veo3.1/lite/image-to-video", usdPerSec: 0.05, input: veoMotion },
+    motion: {
+      endpoint: "fal-ai/veo3.1/lite/image-to-video",
+      usdPerSec: VEO_LITE_SILENT_USD_PER_SEC,
+      input: veoMotion,
+    },
   },
   {
     id: "gemini-omni-flash",
@@ -436,7 +441,7 @@ export const VIDEO_MODELS = [
     encodeSec: whole,
     speech: swappedSpeech(
       "google/gemini-omni-flash/v1.2/image-to-video",
-      OMNI_FLASH_WITH_SOUND_USD_PER_SEC,
+      OMNI_FLASH_720P_WITH_SOUND_USD_PER_SEC,
       omniInput,
     ),
     motion: {

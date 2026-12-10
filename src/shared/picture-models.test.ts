@@ -15,12 +15,11 @@ const REFERENCE = { width: 3024, height: 4032 };
 describe("picturePriceUsd", () => {
   it.each([
     ["gpt-image", 0.035, 0.045],
-    ["nano-banana-pro", 0.15, 0.15],
     ["nano-banana-3", 0.07, 0.07],
-    ["nano-banana-2-1", 0.07, 0.075],
     ["seedream-5-5", 0.03, 0.042],
     ["flux-2-pro", 0.045, 0.075],
     ["flux-3-1", 0.06, 0.06],
+    ["muse-image", 0.01, 0.01],
   ] as const)(
     "prices %s at its list price in every ratio, from text and with a reference",
     (id, text, withRef) => {
@@ -37,6 +36,20 @@ describe("picturePriceUsd", () => {
       6,
     );
     expect(picturePriceUsd("flux-2-pro", "1:1", { width: 800, height: 600 })).toBeCloseTo(0.06, 6);
+  });
+
+  it("prices MAI-Image by the tokens of the picture made and of the reference as it is sent", () => {
+    const tall = (1088 * 1920) / 1024;
+    const sentReference = (1152 * 1536) / 1024;
+    expect(picturePriceUsd("mai-image-2-7", "9:16")).toBeCloseTo((tall * 34) / 1e6, 9);
+    expect(picturePriceUsd("mai-image-2-7", "9:16", REFERENCE)).toBeCloseTo(
+      (tall * 34 + sentReference * 8) / 1e6,
+      9,
+    );
+    expect(picturePriceUsd("mai-image-2-7-flash", "9:16", REFERENCE)).toBeCloseTo(
+      (tall * 10 + sentReference * 2.5) / 1e6,
+      9,
+    );
   });
 
   it("keeps every Seedream size inside its flat price", () => {

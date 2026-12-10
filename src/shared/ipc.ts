@@ -298,8 +298,6 @@ export const CORE_ANGLES: CoreAngle[] = ["closeup", "three-quarter", "full-body"
 
 export const MAX_CHARACTER_IMAGES = 4;
 
-export type AngleModel = "gpt-image" | "nano-banana-pro";
-
 export interface Asset {
   id: string;
   kind: AssetKind;

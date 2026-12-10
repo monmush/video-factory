@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MODELS } from "../shared/image-models";
-import type { AngleModel } from "../shared/ipc";
+import { type ImageModelId, imageModel } from "../shared/image-models";
 import { stagingDir } from "./media";
 import { getKey } from "./providers";
 
-export { DEFAULT_IMAGE_MODEL, type ImageShape, MODELS } from "../shared/image-models";
+export { DEFAULT_IMAGE_MODEL, type ImageShape, imageModel } from "../shared/image-models";
 
-export async function estimateAngles(model: AngleModel, count: number): Promise<{ cost: number }> {
-  const { endpoint, fallbackUsd } = MODELS[model];
+export async function estimateAngles(
+  model: ImageModelId,
+  count: number,
+): Promise<{ cost: number }> {
+  const { endpoint, fallbackUsd } = imageModel(model);
   const key = await getKey();
   if (!key || count <= 0) return { cost: fallbackUsd * Math.max(count, 0) };
   try {
@@ -29,7 +31,7 @@ export async function estimateAngles(model: AngleModel, count: number): Promise<
   }
 }
 
-export async function historicalAverageImageCost(model: AngleModel): Promise<number> {
+export async function historicalAverageImageCost(model: ImageModelId): Promise<number> {
   return (await estimateAngles(model, 1)).cost;
 }
 

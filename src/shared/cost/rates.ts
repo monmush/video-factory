@@ -30,6 +30,13 @@ const FLUX_3_1_TEXT = "blackforestlabs/flux-3.1/text-to-image";
 const FLUX_3_1_EDIT = "blackforestlabs/flux-3.1/edit-image";
 const NANO_BANANA_3_TEXT = "google/nano-banana-3";
 const NANO_BANANA_3_EDIT = "google/nano-banana-3/edit";
+const FLUX_3_1_FAST_EDIT = "blackforestlabs/flux-3.1/fast/edit-image";
+const MUSE_TEXT = "meta/muse-image/text-to-image";
+const MUSE_EDIT = "meta/muse-image/edit";
+const MAI_IMAGE_TEXT = "microsoft/mai-image-2.7/text-to-image";
+const MAI_IMAGE_EDIT = "microsoft/mai-image-2.7/edit";
+const MAI_IMAGE_FLASH_TEXT = "microsoft/mai-image-2.7/flash/text-to-image";
+const MAI_IMAGE_FLASH_EDIT = "microsoft/mai-image-2.7/flash/edit";
 export const VOICE_SWAP_ENDPOINT = "bytedance/seed-audio-1.5/video-dubbing";
 
 export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
@@ -63,6 +70,13 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [FLUX_3_EDIT]: 0.048,
   [FLUX_3_1_TEXT]: 0.03,
   [FLUX_3_1_EDIT]: 0.03,
+  [FLUX_3_1_FAST_EDIT]: 0.015,
+  [MUSE_TEXT]: 0.01,
+  [MUSE_EDIT]: 0.01,
+  [MAI_IMAGE_TEXT]: 1,
+  [MAI_IMAGE_EDIT]: 1,
+  [MAI_IMAGE_FLASH_TEXT]: 1,
+  [MAI_IMAGE_FLASH_EDIT]: 1,
   [VOICE_SWAP_ENDPOINT]: 0.6 / 60,
 };
 
@@ -107,12 +121,16 @@ const MINIMAX_H3_768P_REFERENCES_BILLED_UNITS_PER_SEC_UNMEASURED = 1.6;
 const MINIMAX_H3_768P_BILLED_UNITS_PER_SEC_UNMEASURED = 1.6;
 const SPEECH_BILLED_UNITS_PER_SPOKEN_CHAR = 1 / 1000;
 const GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_ROUNDED_UP = 0.07;
-const NANO_BANANA_BILLED_UNITS_PER_STILL_UNMEASURED = 1;
 const GPT_IMAGE_TEXT_BILLED_UNITS_PER_PICTURE_ROUNDED_UP = 0.035;
 const GPT_IMAGE_EDIT_BILLED_UNITS_PER_PICTURE_UNMEASURED = 0.045;
-const NANO_BANANA_TEXT_BILLED_UNITS_PER_PICTURE = 1;
-const NANO_BANANA_2_1_TEXT_2K_BILLED_UNITS_PER_PICTURE_ROUNDED_UP = 0.07;
-const NANO_BANANA_2_1_BILLED_UNITS_PER_REFERENCE_ROUNDED_UP = 0.005;
+const FLUX_3_1_FAST_1K_BILLED_UNITS_PER_STILL_UNMEASURED = 1;
+const MUSE_BILLED_UNITS_PER_PICTURE_UNMEASURED = 1;
+const MAI_IMAGE_PIXELS_PER_IMAGE_TOKEN = 1024;
+const TOKENS_PER_MILLION = 1_000_000;
+const MAI_IMAGE_BILLED_UNITS_PER_OUTPUT_TOKEN_UNMEASURED = 34 / TOKENS_PER_MILLION;
+const MAI_IMAGE_BILLED_UNITS_PER_INPUT_IMAGE_TOKEN_UNMEASURED = 8 / TOKENS_PER_MILLION;
+const MAI_IMAGE_FLASH_BILLED_UNITS_PER_OUTPUT_TOKEN_UNMEASURED = 10 / TOKENS_PER_MILLION;
+const MAI_IMAGE_FLASH_BILLED_UNITS_PER_INPUT_IMAGE_TOKEN_UNMEASURED = 2.5 / TOKENS_PER_MILLION;
 const SEEDREAM_BILLED_UNITS_PER_PICTURE = 1;
 const SEEDREAM_BILLED_UNITS_PER_REFERENCE = 0.4;
 export const SEEDREAM_FLAT_PRICE_MAX_PIXELS = 2_601_123;
@@ -124,25 +142,20 @@ const MEGAPIXEL = 1024 * 1024;
 
 export const STILL_USD =
   GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_ROUNDED_UP * unitPrice(GPT_IMAGE_EDIT);
-export const NANO_BANANA_STILL_USD =
-  NANO_BANANA_BILLED_UNITS_PER_STILL_UNMEASURED * unitPrice(NANO_BANANA_EDIT);
+
+export const SCENE_PICTURE_USD = {
+  flux31Fast: FLUX_3_1_FAST_1K_BILLED_UNITS_PER_STILL_UNMEASURED * unitPrice(FLUX_3_1_FAST_EDIT),
+  muse: MUSE_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(MUSE_EDIT),
+} as const;
 
 export const PICTURE_USD = {
   gptImage: {
     text: GPT_IMAGE_TEXT_BILLED_UNITS_PER_PICTURE_ROUNDED_UP * unitPrice(GPT_IMAGE_TEXT),
     reference: GPT_IMAGE_EDIT_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(GPT_IMAGE_EDIT),
   },
-  nanoBananaPro: {
-    text: NANO_BANANA_TEXT_BILLED_UNITS_PER_PICTURE * unitPrice(NANO_BANANA_TEXT),
-    reference: NANO_BANANA_STILL_USD,
-  },
-  nanoBanana21: {
-    text:
-      NANO_BANANA_2_1_TEXT_2K_BILLED_UNITS_PER_PICTURE_ROUNDED_UP * unitPrice(NANO_BANANA_2_1_TEXT),
-    reference:
-      (NANO_BANANA_2_1_TEXT_2K_BILLED_UNITS_PER_PICTURE_ROUNDED_UP +
-        NANO_BANANA_2_1_BILLED_UNITS_PER_REFERENCE_ROUNDED_UP) *
-      unitPrice(NANO_BANANA_2_1_EDIT),
+  muse: {
+    text: MUSE_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(MUSE_TEXT),
+    reference: MUSE_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(MUSE_EDIT),
   },
   seedream: {
     text: SEEDREAM_BILLED_UNITS_PER_PICTURE * unitPrice(SEEDREAM_TEXT),
@@ -177,6 +190,43 @@ export function flux2ProBilledUnits(output: PixelSize, inputs: readonly PixelSiz
 export const flux2ProUsd = (output: PixelSize, inputs: readonly PixelSize[]) =>
   flux2ProBilledUnits(output, inputs) *
   unitPrice(inputs.length ? FLUX_2_PRO_EDIT : FLUX_2_PRO_TEXT);
+
+export type MaiImageTier = "full" | "flash";
+
+const MAI_IMAGE_TIERS: Readonly<
+  Record<
+    MaiImageTier,
+    { text: string; edit: string; perOutputToken: number; perInputImageToken: number }
+  >
+> = {
+  full: {
+    text: MAI_IMAGE_TEXT,
+    edit: MAI_IMAGE_EDIT,
+    perOutputToken: MAI_IMAGE_BILLED_UNITS_PER_OUTPUT_TOKEN_UNMEASURED,
+    perInputImageToken: MAI_IMAGE_BILLED_UNITS_PER_INPUT_IMAGE_TOKEN_UNMEASURED,
+  },
+  flash: {
+    text: MAI_IMAGE_FLASH_TEXT,
+    edit: MAI_IMAGE_FLASH_EDIT,
+    perOutputToken: MAI_IMAGE_FLASH_BILLED_UNITS_PER_OUTPUT_TOKEN_UNMEASURED,
+    perInputImageToken: MAI_IMAGE_FLASH_BILLED_UNITS_PER_INPUT_IMAGE_TOKEN_UNMEASURED,
+  },
+};
+
+const imageTokens = (size: PixelSize) =>
+  (size.width * size.height) / MAI_IMAGE_PIXELS_PER_IMAGE_TOKEN;
+
+export function maiImageUsd(
+  tier: MaiImageTier,
+  output: PixelSize,
+  reference: PixelSize | undefined,
+): number {
+  const rates = MAI_IMAGE_TIERS[tier];
+  const units =
+    imageTokens(output) * rates.perOutputToken +
+    (reference ? imageTokens(reference) * rates.perInputImageToken : 0);
+  return units * unitPrice(reference ? rates.edit : rates.text);
+}
 
 export const VIDEO_USD_PER_SEC = {
   wan: {

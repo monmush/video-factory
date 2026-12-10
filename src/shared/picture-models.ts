@@ -1,4 +1,11 @@
-import { flux2ProUsd, PICTURE_USD, type PixelSize } from "./cost/rates";
+import {
+  flux2ProUsd,
+  type MaiImageTier,
+  maiImageUsd,
+  PICTURE_USD,
+  type PixelSize,
+} from "./cost/rates";
+import type { ModelGroup } from "./model-groups";
 
 export const PICTURE_SHAPES = ["9:16", "1:1", "16:9"] as const;
 export type PictureShape = (typeof PICTURE_SHAPES)[number];
@@ -9,12 +16,13 @@ export const isPictureShape = (shape: unknown): shape is PictureShape =>
 
 export const PICTURE_MODEL_IDS = [
   "gpt-image",
-  "nano-banana-pro",
+  "mai-image-2-7",
   "nano-banana-3",
-  "nano-banana-2-1",
   "seedream-5-5",
-  "flux-2-pro",
   "flux-3-1",
+  "flux-2-pro",
+  "mai-image-2-7-flash",
+  "muse-image",
 ] as const;
 
 export type PictureModelId = (typeof PICTURE_MODEL_IDS)[number];
@@ -26,6 +34,8 @@ export const isPictureModelId = (id: unknown): id is PictureModelId =>
 
 export const REPLACED_PICTURE_MODELS = {
   "flux-3": { name: "FLUX 3", replacedBy: "flux-3-1" },
+  "nano-banana-pro": { name: "Nano Banana Pro", replacedBy: "nano-banana-3" },
+  "nano-banana-2-1": { name: "Nano Banana 2.1", replacedBy: "nano-banana-3" },
 } as const satisfies Record<string, { name: string; replacedBy: PictureModelId }>;
 
 export type ReplacedPictureModelId = keyof typeof REPLACED_PICTURE_MODELS;
@@ -60,6 +70,8 @@ interface PictureModel {
   shapes: ShapeInputs;
   usd: Price;
   billedByTokens: boolean;
+  group: ModelGroup;
+  recommended?: true;
 }
 
 const flat =
@@ -88,10 +100,23 @@ export const SEEDREAM_OUTPUT: Readonly<Record<PictureShape, PixelSize>> = {
   "16:9": { width: 2048, height: 1152 },
 };
 
+const MAI_IMAGE_SHAPES = byShape((shape) => ({
+  image_size: FLUX_2_PRO_OUTPUT[shape],
+  background: "opaque",
+  output_format: "png",
+}));
+
+const maiImagePrice =
+  (tier: MaiImageTier): Price =>
+  (shape, reference) =>
+    maiImageUsd(tier, FLUX_2_PRO_OUTPUT[shape], reference && sentSize(reference));
+
 export const PICTURE_MODELS: readonly PictureModel[] = [
   {
     id: "gpt-image",
     name: "GPT Image 2.6",
+    group: "standard",
+    recommended: true,
     billedByTokens: true,
     textEndpoint: "openai/gpt-image-2.6/sunburst/text-to-image",
     referenceEndpoint: "openai/gpt-image-2.6/sunburst/edit",
@@ -106,22 +131,19 @@ export const PICTURE_MODELS: readonly PictureModel[] = [
     usd: flat(PICTURE_USD.gptImage),
   },
   {
-    id: "nano-banana-pro",
-    name: "Nano Banana Pro",
-    billedByTokens: false,
-    textEndpoint: "fal-ai/nano-banana-pro",
-    referenceEndpoint: "fal-ai/nano-banana-pro/edit",
-    shapes: byShape((shape) => ({
-      aspect_ratio: shape,
-      resolution: "2K",
-      num_images: 1,
-      output_format: "png",
-    })),
-    usd: flat(PICTURE_USD.nanoBananaPro),
+    id: "mai-image-2-7",
+    name: "MAI-Image 2.7",
+    group: "standard",
+    billedByTokens: true,
+    textEndpoint: "microsoft/mai-image-2.7/text-to-image",
+    referenceEndpoint: "microsoft/mai-image-2.7/edit",
+    shapes: MAI_IMAGE_SHAPES,
+    usd: maiImagePrice("full"),
   },
   {
     id: "nano-banana-3",
     name: "Nano Banana 3",
+    group: "standard",
     billedByTokens: true,
     textEndpoint: "google/nano-banana-3",
     referenceEndpoint: "google/nano-banana-3/edit",
@@ -134,22 +156,9 @@ export const PICTURE_MODELS: readonly PictureModel[] = [
     usd: flat(PICTURE_USD.nanoBanana3),
   },
   {
-    id: "nano-banana-2-1",
-    name: "Nano Banana 2.1",
-    billedByTokens: true,
-    textEndpoint: "google/nano-banana-2.1",
-    referenceEndpoint: "google/nano-banana-2.1/edit",
-    shapes: byShape((shape) => ({
-      aspect_ratio: shape,
-      resolution: "2K",
-      num_images: 1,
-      output_format: "png",
-    })),
-    usd: flat(PICTURE_USD.nanoBanana21),
-  },
-  {
     id: "seedream-5-5",
     name: "Seedream 5.5",
+    group: "standard",
     billedByTokens: false,
     textEndpoint: "bytedance/seedream/v5.5/text-to-image",
     referenceEndpoint: "bytedance/seedream/v5.5/edit",
@@ -161,18 +170,9 @@ export const PICTURE_MODELS: readonly PictureModel[] = [
     usd: flat(PICTURE_USD.seedream),
   },
   {
-    id: "flux-2-pro",
-    name: "FLUX.2 Pro",
-    billedByTokens: false,
-    textEndpoint: "fal-ai/flux-2-pro",
-    referenceEndpoint: "fal-ai/flux-2-pro/edit",
-    shapes: byShape((shape) => ({ image_size: FLUX_2_PRO_OUTPUT[shape], output_format: "png" })),
-    usd: (shape, reference) =>
-      flux2ProUsd(FLUX_2_PRO_OUTPUT[shape], reference ? [sentSize(reference)] : []),
-  },
-  {
     id: "flux-3-1",
     name: "FLUX 3.1",
+    group: "standard",
     billedByTokens: false,
     textEndpoint: "blackforestlabs/flux-3.1/text-to-image",
     referenceEndpoint: "blackforestlabs/flux-3.1/edit-image",
@@ -182,6 +182,42 @@ export const PICTURE_MODELS: readonly PictureModel[] = [
       output_format: "png",
     })),
     usd: flat(PICTURE_USD.flux31),
+  },
+  {
+    id: "flux-2-pro",
+    name: "FLUX.2 Pro",
+    group: "standard",
+    billedByTokens: false,
+    textEndpoint: "fal-ai/flux-2-pro",
+    referenceEndpoint: "fal-ai/flux-2-pro/edit",
+    shapes: byShape((shape) => ({ image_size: FLUX_2_PRO_OUTPUT[shape], output_format: "png" })),
+    usd: (shape, reference) =>
+      flux2ProUsd(FLUX_2_PRO_OUTPUT[shape], reference ? [sentSize(reference)] : []),
+  },
+  {
+    id: "mai-image-2-7-flash",
+    name: "MAI-Image 2.7 Flash",
+    group: "budget",
+    recommended: true,
+    billedByTokens: true,
+    textEndpoint: "microsoft/mai-image-2.7/flash/text-to-image",
+    referenceEndpoint: "microsoft/mai-image-2.7/flash/edit",
+    shapes: MAI_IMAGE_SHAPES,
+    usd: maiImagePrice("flash"),
+  },
+  {
+    id: "muse-image",
+    name: "Muse Image",
+    group: "budget",
+    billedByTokens: false,
+    textEndpoint: "meta/muse-image/text-to-image",
+    referenceEndpoint: "meta/muse-image/edit",
+    shapes: byShape((shape) => ({
+      aspect_ratio: shape,
+      num_images: 1,
+      output_format: "png",
+    })),
+    usd: flat(PICTURE_USD.muse),
   },
 ];
 

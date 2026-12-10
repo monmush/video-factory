@@ -1,9 +1,11 @@
+import { inGroups, RECOMMENDED_LABEL } from "@shared/model-groups";
 import {
   AUTO_LABEL,
   AUTO_MODELS,
   type JobModels,
   MODEL_KIND_ORDER,
   MODEL_KINDS,
+  type ModelChoice,
   type ModelKind,
   modelName,
   type SeriesModels,
@@ -15,6 +17,8 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuRadioGroup,
@@ -57,6 +61,31 @@ export function PickerRow({ name, note, price }: { name: string; note?: string; 
   );
 }
 
+export function ModelChoiceRows({
+  choices,
+  price,
+  disabled,
+}: {
+  choices: readonly ModelChoice[];
+  price: (id: string) => string;
+  disabled?: (id: string) => boolean;
+}) {
+  return inGroups(choices).map((group, index) => (
+    <MenuGroup key={group.label ?? index}>
+      {group.label && <MenuGroupLabel>{group.label}</MenuGroupLabel>}
+      {group.models.map((model) => (
+        <MenuRadioItem key={model.id} value={model.id} disabled={disabled?.(model.id) ?? false}>
+          <PickerRow
+            name={model.name}
+            {...(model.recommended ? { note: RECOMMENDED_LABEL } : {})}
+            price={price(model.id)}
+          />
+        </MenuRadioItem>
+      ))}
+    </MenuGroup>
+  ));
+}
+
 export const SUBMENU_POPUP = "max-h-(--available-height) min-w-72 overflow-y-auto";
 
 export function KindChoices({
@@ -88,18 +117,11 @@ export function KindChoices({
           price={unitPriceLabel(kind, auto)}
         />
       </MenuRadioItem>
-      {models.map((model) => (
-        <MenuRadioItem
-          key={model.id}
-          value={model.id}
-          disabled={pricing ? !pricing.allowed(kind, model.id) : false}
-        >
-          <PickerRow
-            name={model.name}
-            price={pricing?.overBudget(kind, model.id) ?? unitPriceLabel(kind, model.id)}
-          />
-        </MenuRadioItem>
-      ))}
+      <ModelChoiceRows
+        choices={models}
+        disabled={(id) => (pricing ? !pricing.allowed(kind, id) : false)}
+        price={(id) => pricing?.overBudget(kind, id) ?? unitPriceLabel(kind, id)}
+      />
     </MenuRadioGroup>
   );
 }

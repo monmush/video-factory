@@ -41,9 +41,9 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 | Veo 3.1 | 4, 6 or 8 s | $0.43 |
 | Veo 3.1 Fast | 4, 6 or 8 s | $0.18 |
 | Veo 3.1 Lite | 4, 6 or 8 s | $0.08 |
-| Gemini Omni Flash 1.2 | 4–15 s | $0.06 |
+| Gemini Omni Flash 1.2 | 4–15 s | $0.09 |
 
-Since 7 December 2026 the last four speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and $0.0273 a second) plus $0.01 a second for the replacement (`VOICE_SWAP_USD_PER_CLIP_SEC`, measured on 15 billed replacements on 9 December 2026; it was estimated at $0.03 before). They are never asked for less than 4 seconds, the shortest video the replacement takes. "Tự động" and the fallback models do not change.
+Since 7 December 2026 the last four speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and, since 10 December 2026, $0.0819 a second at 720p) plus $0.01 a second for the replacement (`VOICE_SWAP_USD_PER_CLIP_SEC`, measured on 15 billed replacements on 9 December 2026; it was estimated at $0.03 before). They are never asked for less than 4 seconds, the shortest video the replacement takes. "Tự động" and the fallback models do not change.
 
 **Video cảnh quay.** The nine above (MiniMax H3 Max Turbo costs $0.04 here), and:
 
@@ -53,15 +53,15 @@ Since 7 December 2026 the last four speak in a voice of their own and the voice 
 | Kling 2.5 Turbo | 5 or 10 s | $0.07 |
 | Veo 3.1 | 4, 6 or 8 s | $0.20 |
 | Veo 3.1 Fast | 4, 6 or 8 s | $0.10 |
-| Veo 3.1 Lite | 4, 6 or 8 s | $0.05 |
+| Veo 3.1 Lite | 4, 6 or 8 s | $0.03 |
 | Gemini Omni Flash 1.2 | 3–15 s | $0.08 |
 | FLUX 3 Video | 5–20 s | $0.17 |
 | PixVerse V6 | 1–15 s | $0.05 |
 | Grok Imagine Video 1.5 | 1–15 s | $0.14 |
 
-Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot's operator on 4 December 2026 as models that gave him good results in his own tools. All three are hosted; Veo 3.1 Lite was added on his word. Its price is the provider's base price, and whether a silent clip costs less is not confirmed.
+Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot's operator on 4 December 2026 as models that gave him good results in his own tools. All three are hosted; Veo 3.1 Lite was added on his word. Its price was the provider's base price until 10 December 2026; the provider now lists a silent clip at $0.03 a second, which the app uses for scenes without speech.
 
-**Hình ảnh.** GPT Image 2.6 (Tự động), Nano Banana Pro, Nano Banana 3, Nano Banana 2.1, Seedream 5.5, FLUX 3.1. All take up to 8 reference photos, which a scene with two people in a place needs. Since 7 December 2026 a picture that shows a product also gets up to four of the product's photos, and the eight are shared between the people, the product and the scene ([directing rules](DIRECTING_RULES.md), "Products drawn in the scene"). The background removal model used for product cut-outs (Bria Guided Remove Background) is no longer called.
+**Hình ảnh.** Since 10 December 2026 in two groups. "Tiêu chuẩn": GPT Image 2.6 (Tự động, "Đề xuất"), Nano Banana 3, Seedream 5.5, FLUX 3.1. "Tiết kiệm": FLUX 3.1 Fast ("Đề xuất"), Muse Image. All take up to 8 reference photos, which a scene with two people in a place needs. Since 7 December 2026 a picture that shows a product also gets up to four of the product's photos, and the eight are shared between the people, the product and the scene ([directing rules](DIRECTING_RULES.md), "Products drawn in the scene"). The background removal model used for product cut-outs (Bria Guided Remove Background) is no longer called.
 
 **Added 9 December 2026.** The owner approved three changes. Every request was checked against the provider's live schemas that day.
 
@@ -70,6 +70,15 @@ Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot'
 - **Nano Banana 3** for pictures: about $0.07 a picture, in a video (1K) and in the library (2K). It is billed by tokens, like Nano Banana 2.1.
 
 None of them has run in the app. The only paid call was one Nano Banana 3 price check outside the app, with 8 references at 1K; it worked. On the same day the owner made Happy Wan the "Tự động" model for both kinds of video, without a paid test first, because it costs the same as Wan 3.0 and is newer. A video already paying keeps the model it started with. The fallbacks stay Wan 3.0 then MiniMax H3 Max, the two models that have run live, so a scene Happy Wan refuses is still made. Whether Happy Wan speaks Vietnamese well and keeps the voice of the sample is not yet known.
+
+**Changed 10 December 2026.** On the owner's request:
+
+- **Nano Banana Pro and Nano Banana 2.1 are retired into Nano Banana 3**, in a video's pictures and in the library, the same way FLUX 3 went to FLUX 3.1: a series, video, scene or library choice saved on either now uses Nano Banana 3, and outside agents that name either get Nano Banana 3. A picture they already made keeps their name, and a request still under way is polled and cancelled at its own endpoint; their list prices stay in `LIST_UNIT_PRICE_USD` for that.
+- **Groups.** Every picture menu (series, "Series mới", the Video page chip, one video's "Mô hình", a scene's redo bar, the library's "Mô hình") lists "Tự động" (and "Theo series" where it exists) first, then "Tiêu chuẩn" and "Tiết kiệm", each with one model marked "Đề xuất" in muted text. Video and sound menus are not grouped; the model data carries an optional group and "recommended" so they can be later. Outside agents read the group and the recommendation in the model ids of `set_series_model`, in `read_prices` and in `make_library_picture`.
+- **New cheaper pictures for a video's scenes.** FLUX 3.1 Fast (`blackforestlabs/flux-3.1/fast/edit-image`, 1K, $0.015 a picture) and Muse Image (`meta/muse-image/edit`, $0.01 a picture; it renders about 2.5 MP whatever the ratio). Both take up to 10 references; the app sends up to 8.
+- **New pictures for the library** (below, and [series setup](SERIES_SETUP_DECISIONS.md)): MAI-Image 2.7, MAI-Image 2.7 Flash and Muse Image. MAI-Image takes at most 5 references, so it is offered only for library pictures, which send one.
+- The budget models were chosen from the public Arena and Artificial Analysis leaderboards. None of the new models has run live, and the provider's request estimate does not cover any of them yet, so every new price is the list price applied to the request the app sends.
+- **Two prices corrected.** Gemini Omni Flash 1.2 speaking was counted at $0.0273 a second, the provider's 360p price; the app asks for 720p, listed at $0.0819 a second, so a speaking second now shows about $0.09 with the voice replacement. Veo 3.1 Lite scenes without speech ask for no sound and are now counted at $0.03 a second instead of $0.05. With the correction Gemini Omni Flash 1.2 speaks for more a second than Veo 3.1 Lite, though "Tự động" under a budget still tries it after Veo 3.1 Lite.
 
 **Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).
 
