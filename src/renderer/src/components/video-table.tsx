@@ -153,9 +153,15 @@ function useArrowSteps(place: ListPlace) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      if (typingOrChoosing(e.target) || document.querySelector("[role=dialog]")) return;
-      const step = e.key === "ArrowLeft" ? latest.current.previous : latest.current.next;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Escape") return;
+      if (typingOrChoosing(e.target) || document.querySelector("[role=dialog], [role=menu]"))
+        return;
+      const step =
+        e.key === "Escape"
+          ? latest.current.onBack
+          : e.key === "ArrowLeft"
+            ? latest.current.previous
+            : latest.current.next;
       if (!step) return;
       e.preventDefault();
       step();

@@ -71,7 +71,9 @@ const isSetupFailure = (kind: ChatError["kind"] | undefined) =>
 export function SessionChat({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
   const [view, setView] = useBoardView(sessionId);
-  const onStaging = useMatches().some((m) => m.routeId === "/sessions/$sessionId/staging");
+  const steps = useMatches();
+  const onStaging = steps.some((m) => m.routeId === "/sessions/$sessionId/staging");
+  const onScripts = steps.some((m) => m.routeId === "/sessions/$sessionId/scripts");
   const live = useChatLive(sessionId);
   const [info, refreshInfo, setInfoLocal] = useChatInfo();
   const [text, setText, clearText] = useDraft(`session-chat:${sessionId}`, "");
@@ -343,7 +345,9 @@ export function SessionChat({ sessionId }: { sessionId: string }) {
               ? "Bạn muốn làm video về chủ đề gì"
               : onStaging
                 ? "Hỏi hoặc yêu cầu thay đổi dàn dựng"
-                : "Hỏi hoặc yêu cầu thay đổi kịch bản"
+                : onScripts
+                  ? "Hỏi hoặc yêu cầu thay đổi kịch bản"
+                  : "Hỏi hoặc yêu cầu thay đổi video"
           }
           submitLabel={running ? "Gửi sau khi xong" : "Gửi"}
           onDropFiles={info?.mode === "pipeline" ? undefined : stage}

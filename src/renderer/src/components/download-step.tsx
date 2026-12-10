@@ -9,13 +9,15 @@ import {
   pickAllChange,
   pickedVideos,
 } from "@shared/video-export";
-import { FolderOpen, Maximize2 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowRight, FolderOpen, Maximize2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useBoard } from "@/lib/board";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
+import { askVideoReveal } from "@/lib/video-reveal";
 import { useSessionBookends } from "@/lib/workspace";
 import { DownloadFullscreen } from "./download-fullscreen";
 import { DownloadPlayer, KeyHints, PickButton, type Playhead, TileTick } from "./download-player";
@@ -96,6 +98,7 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const action = useAction();
+  const openVideos = useNavigate();
   const playhead = useRef<Playhead | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const grid = useRef<HTMLUListElement>(null);
@@ -258,6 +261,18 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
                 )
               }
             />
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              className="ml-auto"
+              onClick={() => {
+                askVideoReveal(current.scriptId);
+                void openVideos({ to: "/sessions/$sessionId/videos", params: { sessionId } });
+              }}
+            >
+              Sửa video
+              <ArrowRight />
+            </Button>
           </div>
           <KeyHints className="mt-2" />
         </section>

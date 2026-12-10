@@ -9,6 +9,7 @@ import { useAction } from "@/lib/use-action";
 import { Button } from "./ui/button";
 
 const PLAIN_NOTICE_MS = 8000;
+const LINK_NOTICE_MS = 30_000;
 
 export function BoardToast({
   sessionId,
@@ -26,7 +27,7 @@ export function BoardToast({
 
   useEffect(() => {
     if (!notice || notice.undoOf || notice.undoMany) return;
-    const timer = setTimeout(() => setNotice(null), PLAIN_NOTICE_MS);
+    const timer = setTimeout(() => setNotice(null), notice.go ? LINK_NOTICE_MS : PLAIN_NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice, setNotice]);
 

@@ -156,6 +156,22 @@ import { BookendsNote, VideoLength } from "./video-length";
 import { seriesModelsView } from "./video-model-menu";
 
 const STOP_HOLD_MS = 1200;
+const REVEAL_SETTLES_MS = 2000;
+const HAND_TAKES_OVER = ["wheel", "pointerdown", "keydown"] as const;
+
+function keepAtTopWhilePageSettles(card: HTMLElement, page: HTMLElement) {
+  const align = () => card.scrollIntoView({ block: "start" });
+  const settling = new ResizeObserver(align);
+  const stop = () => {
+    settling.disconnect();
+    clearTimeout(timer);
+    for (const event of HAND_TAKES_OVER) window.removeEventListener(event, stop);
+  };
+  const timer = setTimeout(stop, REVEAL_SETTLES_MS);
+  for (const event of HAND_TAKES_OVER) window.addEventListener(event, stop, { passive: true });
+  align();
+  settling.observe(page);
+}
 
 export function VideosList({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
@@ -166,14 +182,22 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const loadError = useVideoJobsError(sessionId);
   const list = useRef<HTMLUListElement>(null);
   const [revealId, setRevealId] = useState<string | null>(null);
+  const [askedId, setAskedId] = useState<string | null>(null);
   const cardOf = (scriptId: string) =>
     list.current?.querySelector<HTMLElement>(`[data-video-card="${CSS.escape(scriptId)}"]`);
   const scrollTo = (card: HTMLElement) =>
     card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   useEffect(() => {
     const asked = takeVideoReveal();
-    if (asked) setRevealId(asked);
+    if (asked) setAskedId(asked);
   }, []);
+  useEffect(() => {
+    if (!askedId) return;
+    const card = cardOf(askedId);
+    if (!card || !list.current) return;
+    setAskedId(null);
+    keepAtTopWhilePageSettles(card, list.current);
+  });
   useEffect(() => {
     if (!revealId) return;
     const card = cardOf(revealId);

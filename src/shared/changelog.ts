@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Nhãn trạng thái trên một kịch bản mở đúng dàn dựng hoặc đúng video của nó; ở Tải xuống có nút về video đang xem; phím Esc đưa kịch bản đang mở về danh sách.",
   "Từ một video có nút sang thẳng dàn dựng của nó, và từ dàn dựng có nút về đúng video đó.",
   'Khi dịch vụ làm hỏng một ảnh hay cảnh, video tự gửi làm lại thay vì chờ mãi, và báo "Dịch vụ đang bận" thay vì "Mất kết nối".',
   "Kịch bản và Dàn dựng hiện cùng một danh sách, cùng thứ tự; video đã tạo vẫn nằm đúng chỗ của nó.",

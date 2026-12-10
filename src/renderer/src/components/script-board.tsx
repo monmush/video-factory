@@ -74,6 +74,7 @@ import {
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
+import { askVideoReveal } from "@/lib/video-reveal";
 import { useWordsOnVideo } from "@/lib/words-on-video";
 import { useWorkspace } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
@@ -670,7 +671,12 @@ function ScriptRow({ entry, number, ...shared }: SharedProps & { entry: Stack; n
           ) : script.changing === "length" || script.notShortened ? (
             <ShortenBadge failed={!script.changing} />
           ) : (
-            <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
+            <CardBadge
+              sessionId={shared.sessionId}
+              scriptId={script.id}
+              job={job}
+              staging={staging}
+            />
           )}
         </span>
         <span className="flex items-center justify-end">
@@ -859,7 +865,12 @@ function ScriptCard({
             {script.changing === "length" || script.notShortened ? (
               <ShortenBadge failed={!script.changing} />
             ) : (
-              <CardBadge sessionId={shared.sessionId} job={job} staging={staging} />
+              <CardBadge
+                sessionId={shared.sessionId}
+                scriptId={script.id}
+                job={job}
+                staging={staging}
+              />
             )}
           </div>
           <StepThrough place={place} previousLabel="Kịch bản trước" nextLabel="Kịch bản sau" />
@@ -1214,12 +1225,16 @@ const STAGING_LINK: Partial<Record<ScriptStaging["status"], string>> = {
   failed: "Lỗi dàn dựng",
 };
 
+const STAGING_OPENS_VIDEO: ReadonlySet<ScriptStaging["status"]> = new Set(["ready", "outdated"]);
+
 function CardBadge({
   sessionId,
+  scriptId,
   job,
   staging,
 }: {
   sessionId: string;
+  scriptId: string;
   job: VideoJob | null | undefined;
   staging: ScriptStaging;
 }) {
@@ -1229,6 +1244,7 @@ function CardBadge({
       <Link
         to="/sessions/$sessionId/staging"
         params={{ sessionId }}
+        search={STAGING_OPENS_VIDEO.has(staging.status) ? { video: scriptId } : {}}
         className={cn(
           "flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-muted-foreground hover:text-foreground",
           staging.status === "failed" && "text-destructive-foreground",
@@ -1239,7 +1255,9 @@ function CardBadge({
       </Link>
     );
   }
-  return job === undefined ? null : <SentBadge sessionId={sessionId} job={job} />;
+  return job === undefined ? null : (
+    <SentBadge sessionId={sessionId} scriptId={scriptId} job={job} />
+  );
 }
 
 function WorkBadge({ text, failed }: { text: string; failed?: boolean }) {
@@ -1260,7 +1278,15 @@ function ShortenBadge({ failed }: { failed: boolean }) {
   return <WorkBadge text={failed ? "Chưa rút gọn được" : "Đang rút gọn"} failed={failed} />;
 }
 
-function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null }) {
+function SentBadge({
+  sessionId,
+  scriptId,
+  job,
+}: {
+  sessionId: string;
+  scriptId: string;
+  job: VideoJob | null;
+}) {
   const label =
     !job || job.status === "idle"
       ? "Chờ tạo"
@@ -1277,6 +1303,7 @@ function SentBadge({ sessionId, job }: { sessionId: string; job: VideoJob | null
     <Link
       to="/sessions/$sessionId/videos"
       params={{ sessionId }}
+      onClick={() => askVideoReveal(scriptId)}
       className={cn(
         "flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-2xs font-medium whitespace-nowrap text-muted-foreground hover:text-foreground",
         job?.status === "failed" && "text-destructive-foreground",
