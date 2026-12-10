@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Ô nhập yêu cầu video của series nằm ngay dưới tên series và luôn hiện khi cuộn trang.",
   "Mỗi video có ba ô Kịch bản, Dàn dựng, Video ngay trên đầu để chuyển giữa các phần của nó; nút ← đưa về danh sách.",
   "Các nút cho cả loạt chỉ hiện ở danh sách; khi mở một video chỉ còn nút của video đó.",
   "Series có thể để AI tự thêm bối cảnh hợp với từng kịch bản khi dàn dựng.",

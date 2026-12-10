@@ -92,8 +92,8 @@ function SeriesView({ seriesId }: { seriesId: string }) {
   };
 
   return (
-    <Page className="@container flex min-h-full max-w-6xl flex-col pb-0">
-      <div className="mb-6 flex items-center gap-2">
+    <Page className="@container max-w-6xl">
+      <div className="mb-3 flex items-center gap-2">
         <SeriesNameField series={series} save={saver.save} />
         <Menu>
           <MenuTrigger
@@ -110,12 +110,8 @@ function SeriesView({ seriesId }: { seriesId: string }) {
         </Menu>
       </div>
 
-      <RecentSessions seriesId={series.id} sessions={sessions} />
-
-      <SeriesSections series={series} saver={saver} material={material} tab={tab} onTab={setTab} />
-
-      <div className="pointer-events-none sticky bottom-0 z-10 mt-auto bg-linear-to-t from-background from-60% to-transparent pt-8 pb-4">
-        <div className="pointer-events-auto relative mx-auto w-full max-w-3xl">
+      <div className="sticky top-0 z-10 -mx-3 mb-8 bg-background px-3 pt-3 pb-4">
+        <div className="relative w-full max-w-3xl">
           <Composer
             textareaRef={input}
             onCaret={setCaret}
@@ -128,14 +124,18 @@ function SeriesView({ seriesId }: { seriesId: string }) {
             autoFocus
             placeholder="Hôm nay làm video gì? Ví dụ: 5 video về sự kiên nhẫn"
             submitLabel="Tạo video"
-            className="border-foreground/20 shadow-xl/15 dark:border-foreground/25"
+            className="border-foreground/20 dark:border-foreground/25"
           >
             <ProductChoiceChip series={series} onError={setError} />
           </Composer>
-          {mention.popup("inset-x-0")}
+          {mention.popup("inset-x-0", true)}
           {error && <p className="mt-2 px-1 text-destructive-foreground">{error}</p>}
         </div>
       </div>
+
+      <RecentSessions seriesId={series.id} sessions={sessions} />
+
+      <SeriesSections series={series} saver={saver} material={material} tab={tab} onTab={setTab} />
 
       <DeleteSeriesDialog series={series} open={deleting} onOpenChange={setDeleting} />
     </Page>
