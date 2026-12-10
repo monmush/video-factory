@@ -42,8 +42,9 @@ Checked against the provider's live catalogue on 4 December 2026. Prices are lis
 | Veo 3.1 Fast | 4, 6 or 8 s | $0.18 |
 | Veo 3.1 Lite | 4, 6 or 8 s | $0.08 |
 | Gemini Omni Flash 1.2 | 4–15 s | $0.09 |
+| HeyGen Video | 5–30 s | $0.045 |
 
-Since 7 December 2026 the last four speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and, since 10 December 2026, $0.0819 a second at 720p) plus $0.01 a second for the replacement (`VOICE_SWAP_USD_PER_CLIP_SEC`, measured on 15 billed replacements on 9 December 2026; it was estimated at $0.03 before). They are never asked for less than 4 seconds, the shortest video the replacement takes. "Tự động" and the fallback models do not change.
+Since 7 December 2026 the four Veo and Gemini models speak in a voice of their own and the voice is then replaced by the character's ("Thay giọng", [video generation](VIDEO_GENERATION_DECISIONS.md)). Their price is the clip with sound (list prices read 7 December 2026: $0.40, $0.15, $0.05 and, since 10 December 2026, $0.0819 a second at 720p) plus $0.01 a second for the replacement (`VOICE_SWAP_USD_PER_CLIP_SEC`, measured on 15 billed replacements on 9 December 2026; it was estimated at $0.03 before). They are never asked for less than 4 seconds, the shortest video the replacement takes. HeyGen Video, added 10 December 2026, speaks the same way: $0.035 a second for the clip (billed), at least 5 seconds a clip. "Tự động" and the fallback models do not change.
 
 **Video cảnh quay.** The nine above (MiniMax H3 Max Turbo costs $0.04 here), and:
 
@@ -58,6 +59,7 @@ Since 7 December 2026 the last four speak in a voice of their own and the voice 
 | FLUX 3 Video | 5–20 s | $0.17 |
 | PixVerse V6 | 1–15 s | $0.05 |
 | Grok Imagine Video 1.5 | 1–15 s | $0.14 |
+| HeyGen Video | 5–30 s | $0.035 |
 
 Veo 3.1 Lite, Gemini Omni Flash 1.2 and Nano Banana Pro were named by the pilot's operator on 4 December 2026 as models that gave him good results in his own tools. All three are hosted; Veo 3.1 Lite was added on his word. Its price was the provider's base price until 10 December 2026; the provider now lists a silent clip at $0.03 a second, which the app uses for scenes without speech.
 
@@ -74,7 +76,7 @@ None of them has run in the app. The only paid call was one Nano Banana 3 price 
 **Changed 10 December 2026.** On the owner's request:
 
 - **Nano Banana Pro and Nano Banana 2.1 are retired into Nano Banana 3**, in a video's pictures and in the library, the same way FLUX 3 went to FLUX 3.1: a series, video, scene or library choice saved on either now uses Nano Banana 3, and outside agents that name either get Nano Banana 3. A picture they already made keeps their name, and a request still under way is polled and cancelled at its own endpoint; their list prices stay in `LIST_UNIT_PRICE_USD` for that.
-- **Groups.** Every picture menu (series, "Series mới", the Video page chip, one video's "Mô hình", a scene's redo bar, the library's "Mô hình") lists "Tự động" (and "Theo series" where it exists) first, then "Tiêu chuẩn" and "Tiết kiệm", each with one model marked "Đề xuất" in muted text. Video and sound menus are not grouped; the model data carries an optional group and "recommended" so they can be later. Outside agents read the group and the recommendation in the model ids of `set_series_model`, in `read_prices` and in `make_library_picture`.
+- **Groups.** Every picture menu (series, "Series mới", the Video page chip, one video's "Mô hình", a scene's redo bar, the library's "Mô hình") lists "Tự động" (and "Theo series" where it exists) first, then "Tiêu chuẩn" and "Tiết kiệm", each with one model marked "Đề xuất" in muted text. Sound menus are not grouped; video menus are since later the same day (below). Outside agents read the group and the recommendation in the model ids of `set_series_model`, in `read_prices` and in `make_library_picture`.
 - **New cheaper pictures for a video's scenes.** FLUX 3.1 Fast (`blackforestlabs/flux-3.1/fast/edit-image`, 1K, $0.015 a picture) and Muse Image (`meta/muse-image/edit`, $0.01 a picture; it renders about 2.5 MP whatever the ratio). Both take up to 10 references; the app sends up to 8.
 - **New pictures for the library** (below, and [series setup](SERIES_SETUP_DECISIONS.md)): MAI-Image 2.7, MAI-Image 2.7 Flash and Muse Image. MAI-Image takes at most 5 references, so it is offered only for library pictures, which send one.
 - The budget models were chosen from the public Arena and Artificial Analysis leaderboards. The provider's request estimate does not cover any of them, so on the same day the owner approved one paid test of the exact requests the app sends (12 pictures, $0.49 at list price, real photos from a dev profile, read from the billed units of each result):
@@ -91,6 +93,24 @@ None of them has run in the app. The only paid call was one Nano Banana 3 price 
   A scene picture on GPT Image 2.6 stays counted at $0.07. Its reference photos are billed by size (about $0.011 each at 1536 px), so the test's eight-reference pictures cost $0.115, but most scenes send about three: the 499 scene pictures billed on this Mac up to 10 December 2026 average $0.059 (median $0.056, nine in ten under $0.09, highest $0.124). The price was raised to $0.115 for an hour on the test alone and put back after review. FLUX 3.1 Fast and Muse Image cost the same with any number of references. All three scene models kept both faces, the place and the product's box. FLUX 3.1 Fast at 1K returns 768×1360 and Muse 1152×2048; GPT Image 2.6's `portrait_16_9` returns 608×1088, below the 720p video, which is not changed here.
 - **Two prices corrected.** Gemini Omni Flash 1.2 speaking was counted at $0.0273 a second, the provider's 360p price; the app asks for 720p, listed at $0.0819 a second, so a speaking second now shows about $0.09 with the voice replacement. Veo 3.1 Lite scenes without speech ask for no sound and are now counted at $0.03 a second instead of $0.05. With the correction Gemini Omni Flash 1.2 speaks for more a second than Veo 3.1 Lite, though "Tự động" under a budget still tries it after Veo 3.1 Lite.
 
+**Video menus grouped, HeyGen Video added (10 December 2026).** On the owner's request:
+
+- **Groups.** Every video menu (both kinds, and "Tạo bản khác") is grouped like the picture menus. "Tiêu chuẩn": Happy Wan ("Đề xuất"), Happy Wan Prime, Wan 3.0, Wan 3.0 Prime, Seedance 2.5, Seedance 2.5 Flash, Vidu Q4, Kling 4.0, Kling 2.5 Turbo, Veo 3.1, Veo 3.1 Fast, Gemini Omni Flash 1.2, FLUX 3 Video, Grok Imagine Video 1.5, MiniMax H3 Max. "Tiết kiệm": HeyGen Video ("Đề xuất"), Veo 3.1 Lite, PixVerse V6, MiniMax H3 Max Turbo. MiniMax H3 Max and H3 Max Turbo are listed last in their groups because their Vietnamese speech is the weakest we have heard; they stay for videos in other languages. "Tự động" and the fallback models do not change. Outside agents read the group and the recommendation as they do for pictures.
+- **HeyGen Video** (`heygen/heygen-video/image-to-video`), for both kinds of video: 5–30 s a clip, 768p (768×1344, the shape follows the picture), $0.035 a second with or without speech. It takes no voice sample, so it speaks in its own voice and the voice is then replaced, like Veo 3.1 Lite.
+- **Paid test, 10 December 2026.** 720p or 768p, vertical, real scenes, two Vietnamese lines and one silent scene. Real bills per second:
+
+  | Model | Speaking | Silent |
+  | --- | --- | --- |
+  | Happy Wan | $0.05 | $0.05 |
+  | MiniMax H3 Max Turbo | $0.08 | $0.04 |
+  | HeyGen Video (at least 5 s a clip) | $0.035 | $0.035 |
+  | Veo 3.1 Lite | $0.05 (with sound) | $0.03 |
+  | Gemini Omni Flash 1.2 | $0.084 (with sound) | |
+  | Voice replacement | about $0.01 per second of clip | |
+
+  Happy Wan's $0.05 is a provider discount until 14 December 2026; the app keeps the list price, $0.10.
+- **What was heard.** Veo 3.1 Lite and HeyGen Video, with the voice replaced, say the Vietnamese lines with correct tones. Happy Wan and H3 Max Turbo were the weakest on tones in this test (Happy Wan does better in real videos, the owner reports). H3 Max Turbo also spoke part of the voice description after the line in both clips; this is not fixed.
+
 **Hiệu ứng âm thanh.** Sound Effects v3 (Tự động, $0.002 a second) and Stable Audio 2.5 ($0.20 a clip).
 
 ### Names on the marketing page that are not offered, and why
@@ -101,13 +121,13 @@ None of them has run in the app. The only paid call was one Nano Banana 3 price 
 - **FLUX.2 Pro for a video's pictures.** It limits all reference photos together to 9 megapixels and bills by megapixel, which does not fit eight references. It stays in the library, where a picture has one reference.
 - **Music models.** No music in a video yet.
 
-Looked at and left out: HeyGen Video (five times cheaper than Wan 3.0, at least 5 seconds a clip; a candidate when cost is worked on), Happy Horse 1.1, LTX 2.5 and Luma Ray 3.2 (prices not confirmed). Sora 2 and Hunyuan Video are retired at the provider; Runway is not hosted there.
+Looked at and left out: Happy Horse 1.1, LTX 2.5 and Luma Ray 3.2 (prices not confirmed). Sora 2 and Hunyuan Video are retired at the provider; Runway is not hosted there.
 
 ## Where a model is chosen
 
 1. **The series.** With or without a budget, models are chosen only in "Mô hình"; the budget panel sets the amount and the length ([budget](BUDGET_DECISIONS.md), since 9 December 2026). The menu lists only the kinds the series' format makes: a format whose speaker is never seen has no "Video nhân vật nói". Each row shows the model's own unit price (below); under a budget a model that breaks the budget is dimmed, cannot be picked and shows "$P / $B" instead. "Series mới", the "Mô hình" chip in the series page's settings panel (no longer on the prompt box) and the "Mô hình" chip beside "Phụ đề" on the Video page all change the same setting. A video follows its series until its first paid request, then keeps what it was made with. So a change applies to every video made after it and never to a video already made. The Video-page chip edits the series, not one batch: a choice that silently went back to the default in the next batch would make paid videos on a model the operator did not want.
 2. **One video**, before it starts paying: "Mô hình" on its card, per kind "Theo series" or a model, each with its unit price. The video's own price ("Giữ để tạo video", "Chi phí dự kiến") changes as soon as a model is picked.
-3. **Another take**: "Tạo bản khác" lists the speaking models and makes a copy of the script on the chosen one, beside the first video.
+3. **Another take**: "Tạo bản khác" lists the speaking models, in the same groups as the other menus, and makes a copy of the script on the chosen one, beside the first video.
 4. **One scene**: the redo bar chooses what to make again, "Video" (the clip, from the same picture) or "Hình ảnh" (the picture and what is made from it), and a model for it, each with its unit price; the price of that redo is on its hold button. A failed scene's "Thử lại" goes through the same bar. The choice is for that scene only and never changes the video's models. Since 7 December 2026 the bar starts with the muted word "Làm lại", and a scene whose line is read by a voice model offers "Giọng" first: it reads the line again with the character's voice, with no model choice and no wish field; a failed reading's "Thử lại" has neither either. A scene whose voice was replaced offers "Giọng" too: it replaces the voice again from the clip the model made, without making the clip again; "Video" makes the clip and then its replacement again.
 
 A speaking clip of a finished video can be made again since this change; before, anything that touched speech was refused. Only that clip is paid. The rest of the video is kept, the dialogue track is rebuilt around the new clip, and "Bản trước" switches back.
@@ -157,14 +177,14 @@ What this change does so that none of the three is closed off:
 - **Every made thing records its maker and can carry its own choice**: pictures, clips, speaking clips, sounds, the voice. A narration track is one more such thing, so "make this again on another model" and "Bản trước" apply to it unchanged.
 - **A saved voice already records the model and the preset that made it**, so the same voice can read any text later. An uploaded voice has only a recording and would need a model that copies a voice.
 
-### Letting a model speak that takes no voice sample (looked up 4 December 2026; "Voice after" built 7 December 2026 for Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite and Gemini Omni Flash 1.2)
+### Letting a model speak that takes no voice sample (looked up 4 December 2026; "Voice after" built 7 December 2026 for Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite and Gemini Omni Flash 1.2, and on 10 December 2026 for HeyGen Video)
 
 Today this cannot go wrong: "Video nhân vật nói" lists only models that take the voice sample, and a scene without speech needs no sound from its model (the clip's own sound is dropped; room and spot sounds come from the sound model). To offer more models for speaking, the step "make a speaking clip" gets more than one way to do its job. The operator still only picks a model; the app knows which way that model needs, prices the extra call, and lists both models under what the video used. Every way hands back the same thing, a clip in which the character says the line in their voice, so nothing after that step changes.
 
 | Way | For which models | Extra call, found at the provider |
 | --- | --- | --- |
 | Voice sample in the request (built) | the seven speaking models | none |
-| **Voice after**: the model speaks in a voice of its own, then a voice model performs the lines again in the characters' voices, timed to the picture | models that speak but take no sample: Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite, Gemini Omni Flash 1.2, Kling 4.0, Grok Imagine Video, PixVerse V6 | `bytedance/seed-audio-1.5/video-dubbing`: a video of 4 to 360 seconds, the full spoken text, up to 6 voice samples; $0.60 a minute. Long enough to take a whole finished video in one call. |
+| **Voice after**: the model speaks in a voice of its own, then a voice model performs the lines again in the characters' voices, timed to the picture | models that speak but take no sample: Veo 3.1, Veo 3.1 Fast, Veo 3.1 Lite, Gemini Omni Flash 1.2, HeyGen Video, Kling 4.0, Grok Imagine Video, PixVerse V6 | `bytedance/seed-audio-1.5/video-dubbing`: a video of 4 to 360 seconds, the full spoken text, up to 6 voice samples; $0.60 a minute. Long enough to take a whole finished video in one call. |
 | **Voice first**: a voice model reads the line in the character's voice, then a model moves the face to that recording | models that only move a face: OmniHuman v2 ($0.105 a second, recording of at least 4 s), MiniMax H3 Max lip-sync (at least 5 s), Kling AI Avatar ($0.115 a second) | `heygen/heygen-voice` copies a voice from a sample ($0.03 per 1000 characters); it is already one of the app's voice models |
 
 A model with no sound and no face-moving input (Kling 2.5 Turbo) stays a scene model.

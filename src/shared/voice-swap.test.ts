@@ -120,8 +120,14 @@ function finishedOnLite(): VideoJob {
 }
 
 describe("which speaking models have their voice replaced", () => {
-  it("the four models that take no voice sample, and only them", () => {
-    const swapping = ["veo-3-1", "veo-3-1-fast", "veo-3-1-lite", "gemini-omni-flash"];
+  it("the models that take no voice sample, and only them", () => {
+    const swapping = [
+      "veo-3-1",
+      "veo-3-1-fast",
+      "veo-3-1-lite",
+      "gemini-omni-flash",
+      "heygen-video",
+    ];
     for (const id of swapping) expect(swapsVoice(videoModel(id))).toBe(true);
     expect(swapsVoice(videoModel("wan-3"))).toBe(false);
     expect(swapsVoice(videoModel("seedance-2-5"))).toBe(false);
@@ -130,6 +136,7 @@ describe("which speaking models have their voice replaced", () => {
   it("is never asked for a clip shorter than the replacement takes", () => {
     expect(speechAskedSec(videoModel("gemini-omni-flash"), 3)).toBe(4);
     expect(speechAskedSec(videoModel("wan-3"), 3)).toBe(3);
+    expect(speechAskedSec(videoModel("heygen-video"), 3)).toBe(5);
   });
 
   it("is listed at its clip price plus the replacement, and moving shots keep their price", () => {

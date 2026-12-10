@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MODEL_GROUPS } from "./model-groups";
 import { pickedLabel } from "./models";
 import { soundModel, soundUsd } from "./sound-models";
 import {
@@ -42,6 +43,14 @@ describe("each video model is asked with its own fields and lengths", () => {
         expect(body.prompt).toBe("p");
         expect(Object.values(body)).not.toContain(undefined);
       }
+    }
+  });
+
+  it("every model sits in a menu group, with one recommended model per group", () => {
+    const models = VIDEO_MODELS as readonly VideoModel[];
+    expect(models.filter((m) => !m.group)).toEqual([]);
+    for (const group of MODEL_GROUPS) {
+      expect(models.filter((m) => m.group === group && m.recommended)).toHaveLength(1);
     }
   });
 

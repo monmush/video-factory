@@ -104,6 +104,7 @@ export const UNVERIFIED_UNIT_PRICE_ENDPOINTS: ReadonlySet<string> = new Set([
   "blackforestlabs/flux-3-max/image-to-video",
   "fal-ai/pixverse/v6/image-to-video",
   "xai/grok-imagine-video/v1.5/image-to-video",
+  "heygen/heygen-video/image-to-video",
   "fal-ai/stable-audio-25/text-to-audio",
 ]);
 

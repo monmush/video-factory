@@ -61,16 +61,18 @@ export const KIND_LABEL: Record<ModelKind, string> = {
   sound: "Hiệu ứng âm thanh",
 };
 
+const choiceOf = (id: string, model: Grouped & { name: string }): ModelChoice => ({
+  id,
+  name: model.name,
+  ...(model.group ? { group: model.group } : {}),
+  ...(model.recommended ? { recommended: true } : {}),
+});
+
 const videoChoices = (role: VideoRole): ModelChoice[] =>
-  roleModels(role).map((m) => ({ id: m.id, name: m.name }));
+  roleModels(role).map((m) => choiceOf(m.id, m));
 
 const CHOICES: Record<ModelKind, ModelChoice[]> = {
-  image: Object.entries(VIDEO_IMAGE_MODELS).map(([id, m]: [string, ImageModel]) => ({
-    id,
-    name: m.name,
-    ...(m.group ? { group: m.group } : {}),
-    ...(m.recommended ? { recommended: true } : {}),
-  })),
+  image: Object.entries(VIDEO_IMAGE_MODELS).map(([id, m]: [string, ImageModel]) => choiceOf(id, m)),
   speech: videoChoices("speech"),
   motion: videoChoices("motion"),
   sound: SOUND_MODELS.map((m) => ({ id: m.id, name: m.name })),

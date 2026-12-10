@@ -1,4 +1,5 @@
 import { VIDEO_USD_PER_SEC, VOICE_SWAP_USD_PER_CLIP_SEC } from "./cost/rates";
+import type { Grouped } from "./model-groups";
 
 export interface VideoRequest {
   prompt: string;
@@ -49,7 +50,7 @@ export interface PromptLimit {
   bytes?: number;
 }
 
-export interface VideoModel {
+export interface VideoModel extends Grouped {
   id: string;
   name: string;
   lengths: Lengths;
@@ -168,6 +169,14 @@ const omniInput = (r: VideoRequest) => ({
   duration: r.seconds,
 });
 
+const heygenInput = (r: VideoRequest) => ({
+  prompt: r.prompt,
+  image_url: r.imageUrl,
+  duration: r.seconds,
+  resolution: "768p",
+  prompt_enhancement: "disabled",
+});
+
 const WAN_VOICE = { min: 0, max: 15 };
 const HAPPY_WAN_VOICE = { min: 2, max: 45 };
 const MINIMAX_VOICE = { min: 2, max: 15 };
@@ -186,6 +195,9 @@ const VEO_LITE_SILENT_USD_PER_SEC = 0.03;
 const OMNI_FLASH_720P_WITH_SOUND_USD_PER_SEC = 0.0819;
 const HAPPY_WAN_USD_PER_SEC = 0.1;
 const HAPPY_WAN_PRIME_USD_PER_SEC = 0.14;
+const HEYGEN_VIDEO_ENDPOINT = "heygen/heygen-video/image-to-video";
+const HEYGEN_VIDEO_WITH_SOUND_USD_PER_SEC = 0.035;
+const HEYGEN_VIDEO_SILENT_USD_PER_SEC = 0.035;
 
 const swappedSpeech = (
   endpoint: string,
@@ -204,6 +216,8 @@ export const VIDEO_MODELS = [
   {
     id: "happy-wan",
     name: "Happy Wan",
+    group: "standard",
+    recommended: true,
     lengths: { min: 2, max: 45 },
     encodeSec: whole,
     speech: {
@@ -222,6 +236,7 @@ export const VIDEO_MODELS = [
   {
     id: "happy-wan-prime",
     name: "Happy Wan Prime",
+    group: "standard",
     lengths: { min: 2, max: 45 },
     encodeSec: whole,
     speech: {
@@ -240,6 +255,7 @@ export const VIDEO_MODELS = [
   {
     id: "wan-3",
     name: "Wan 3.0",
+    group: "standard",
     lengths: { min: 2, max: 30 },
     encodeSec: whole,
     speech: {
@@ -258,6 +274,7 @@ export const VIDEO_MODELS = [
   {
     id: "wan-3-prime",
     name: "Wan 3.0 Prime",
+    group: "standard",
     lengths: { min: 2, max: 30 },
     encodeSec: whole,
     speech: {
@@ -274,46 +291,9 @@ export const VIDEO_MODELS = [
     },
   },
   {
-    id: "minimax-h3-max",
-    name: "MiniMax H3 Max",
-    lengths: { min: 1, max: 15 },
-    encodeSec: whole,
-    runsLongerSec: 0.7,
-    speech: {
-      endpoint: "minimax/h3-max/reference-to-video",
-      usdPerSec: VIDEO_USD_PER_SEC.minimaxH3.speech,
-      voiceSec: MINIMAX_VOICE,
-      names: NUMBERED,
-      input: minimaxSpeech,
-    },
-    motion: {
-      endpoint: "minimax/h3-max/image-to-video",
-      usdPerSec: VIDEO_USD_PER_SEC.minimaxH3.motion,
-      input: minimaxMotion,
-    },
-  },
-  {
-    id: "minimax-h3-max-turbo",
-    name: "MiniMax H3 Max Turbo",
-    lengths: { min: 1, max: 15 },
-    encodeSec: whole,
-    runsLongerSec: 0.7,
-    speech: {
-      endpoint: "minimax/h3-max-turbo/reference-to-video",
-      usdPerSec: 0.08,
-      voiceSec: MINIMAX_VOICE,
-      names: NUMBERED,
-      input: minimaxTurboSpeech,
-    },
-    motion: {
-      endpoint: "minimax/h3-max-turbo/image-to-video",
-      usdPerSec: 0.04,
-      input: minimaxMotion,
-    },
-  },
-  {
     id: "seedance-2-5",
     name: "Seedance 2.5",
+    group: "standard",
     lengths: { min: 4, max: 30 },
     encodeSec: asText,
     speech: {
@@ -332,6 +312,7 @@ export const VIDEO_MODELS = [
   {
     id: "seedance-2-5-flash",
     name: "Seedance 2.5 Flash",
+    group: "standard",
     lengths: { min: 4, max: 30 },
     encodeSec: asText,
     speech: {
@@ -350,6 +331,7 @@ export const VIDEO_MODELS = [
   {
     id: "vidu-q4",
     name: "Vidu Q4",
+    group: "standard",
     lengths: { min: 3, max: 16 },
     encodeSec: whole,
     promptLimit: { chars: 5000 },
@@ -369,6 +351,7 @@ export const VIDEO_MODELS = [
   {
     id: "kling-4",
     name: "Kling 4.0",
+    group: "standard",
     lengths: { min: 3, max: 30 },
     encodeSec: whole,
     motion: {
@@ -385,6 +368,7 @@ export const VIDEO_MODELS = [
   {
     id: "kling-2-5-turbo",
     name: "Kling 2.5 Turbo",
+    group: "standard",
     lengths: { values: [5, 10] },
     encodeSec: asText,
     promptLimit: { chars: 2500 },
@@ -401,6 +385,7 @@ export const VIDEO_MODELS = [
   {
     id: "veo-3-1",
     name: "Veo 3.1",
+    group: "standard",
     lengths: { values: [4, 6, 8] },
     encodeSec: withS,
     speech: swappedSpeech("fal-ai/veo3.1/image-to-video", VEO_WITH_SOUND_USD_PER_SEC, veoSpeech),
@@ -409,6 +394,7 @@ export const VIDEO_MODELS = [
   {
     id: "veo-3-1-fast",
     name: "Veo 3.1 Fast",
+    group: "standard",
     lengths: { values: [4, 6, 8] },
     encodeSec: withS,
     speech: swappedSpeech(
@@ -419,24 +405,9 @@ export const VIDEO_MODELS = [
     motion: { endpoint: "fal-ai/veo3.1/fast/image-to-video", usdPerSec: 0.1, input: veoMotion },
   },
   {
-    id: "veo-3-1-lite",
-    name: "Veo 3.1 Lite",
-    lengths: { values: [4, 6, 8] },
-    encodeSec: withS,
-    speech: swappedSpeech(
-      "fal-ai/veo3.1/lite/image-to-video",
-      VEO_LITE_WITH_SOUND_USD_PER_SEC,
-      veoSpeech,
-    ),
-    motion: {
-      endpoint: "fal-ai/veo3.1/lite/image-to-video",
-      usdPerSec: VEO_LITE_SILENT_USD_PER_SEC,
-      input: veoMotion,
-    },
-  },
-  {
     id: "gemini-omni-flash",
     name: "Gemini Omni Flash 1.2",
+    group: "standard",
     lengths: { min: 3, max: 15 },
     encodeSec: whole,
     speech: swappedSpeech(
@@ -453,6 +424,7 @@ export const VIDEO_MODELS = [
   {
     id: "flux-3-video",
     name: "FLUX 3 Video",
+    group: "standard",
     lengths: { min: 5, max: 20 },
     encodeSec: whole,
     motion: {
@@ -469,8 +441,79 @@ export const VIDEO_MODELS = [
     },
   },
   {
+    id: "grok-imagine-video",
+    name: "Grok Imagine Video 1.5",
+    group: "standard",
+    lengths: { min: 1, max: 15 },
+    encodeSec: whole,
+    promptLimit: { chars: 4096 },
+    motion: {
+      endpoint: "xai/grok-imagine-video/v1.5/image-to-video",
+      usdPerSec: 0.14,
+      input: (r: VideoRequest) => ({
+        prompt: r.prompt,
+        image_url: r.imageUrl,
+        duration: r.seconds,
+        resolution: HD,
+        generate_audio: false,
+      }),
+    },
+  },
+  {
+    id: "minimax-h3-max",
+    name: "MiniMax H3 Max",
+    group: "standard",
+    lengths: { min: 1, max: 15 },
+    encodeSec: whole,
+    runsLongerSec: 0.7,
+    speech: {
+      endpoint: "minimax/h3-max/reference-to-video",
+      usdPerSec: VIDEO_USD_PER_SEC.minimaxH3.speech,
+      voiceSec: MINIMAX_VOICE,
+      names: NUMBERED,
+      input: minimaxSpeech,
+    },
+    motion: {
+      endpoint: "minimax/h3-max/image-to-video",
+      usdPerSec: VIDEO_USD_PER_SEC.minimaxH3.motion,
+      input: minimaxMotion,
+    },
+  },
+  {
+    id: "heygen-video",
+    name: "HeyGen Video",
+    group: "budget",
+    recommended: true,
+    lengths: { min: 5, max: 30 },
+    encodeSec: whole,
+    speech: swappedSpeech(HEYGEN_VIDEO_ENDPOINT, HEYGEN_VIDEO_WITH_SOUND_USD_PER_SEC, heygenInput),
+    motion: {
+      endpoint: HEYGEN_VIDEO_ENDPOINT,
+      usdPerSec: HEYGEN_VIDEO_SILENT_USD_PER_SEC,
+      input: heygenInput,
+    },
+  },
+  {
+    id: "veo-3-1-lite",
+    name: "Veo 3.1 Lite",
+    group: "budget",
+    lengths: { values: [4, 6, 8] },
+    encodeSec: withS,
+    speech: swappedSpeech(
+      "fal-ai/veo3.1/lite/image-to-video",
+      VEO_LITE_WITH_SOUND_USD_PER_SEC,
+      veoSpeech,
+    ),
+    motion: {
+      endpoint: "fal-ai/veo3.1/lite/image-to-video",
+      usdPerSec: VEO_LITE_SILENT_USD_PER_SEC,
+      input: veoMotion,
+    },
+  },
+  {
     id: "pixverse-v6",
     name: "PixVerse V6",
+    group: "budget",
     lengths: { min: 1, max: 15 },
     encodeSec: whole,
     promptLimit: { bytes: 2048 },
@@ -487,21 +530,23 @@ export const VIDEO_MODELS = [
     },
   },
   {
-    id: "grok-imagine-video",
-    name: "Grok Imagine Video 1.5",
+    id: "minimax-h3-max-turbo",
+    name: "MiniMax H3 Max Turbo",
+    group: "budget",
     lengths: { min: 1, max: 15 },
     encodeSec: whole,
-    promptLimit: { chars: 4096 },
+    runsLongerSec: 0.7,
+    speech: {
+      endpoint: "minimax/h3-max-turbo/reference-to-video",
+      usdPerSec: 0.08,
+      voiceSec: MINIMAX_VOICE,
+      names: NUMBERED,
+      input: minimaxTurboSpeech,
+    },
     motion: {
-      endpoint: "xai/grok-imagine-video/v1.5/image-to-video",
-      usdPerSec: 0.14,
-      input: (r: VideoRequest) => ({
-        prompt: r.prompt,
-        image_url: r.imageUrl,
-        duration: r.seconds,
-        resolution: HD,
-        generate_audio: false,
-      }),
+      endpoint: "minimax/h3-max-turbo/image-to-video",
+      usdPerSec: 0.04,
+      input: minimaxMotion,
     },
   },
 ] as const satisfies readonly VideoModel[];

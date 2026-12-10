@@ -10,6 +10,7 @@ import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/e
 import { mediaUrl, type Script, type Session } from "@shared/ipc";
 import { cleanWords, draftOf, scenesText } from "@shared/line-words";
 import { orderOpen, unsettledIds, usedUsd, type VideoOrder } from "@shared/make-order";
+import { inGroups, RECOMMENDED_LABEL } from "@shared/model-groups";
 import { shotModelId } from "@shared/model-requests";
 import {
   MODEL_KIND_ORDER,
@@ -77,7 +78,7 @@ import {
   type VideoJob,
   waitLine,
 } from "@shared/video-job";
-import { roleModels, type VideoModelId } from "@shared/video-models";
+import type { VideoModelId } from "@shared/video-models";
 import { SWAP_LABEL } from "@shared/voice-swap";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -910,6 +911,7 @@ function VideoCard({
   const restorable = Boolean(job && canRestore(job));
   const anotherTake = Boolean(job && !oldWay && job.status !== "idle");
   const usedSpeech = job ? modelsOf(job).speech : null;
+  const speechChoices = MODEL_KINDS.find((k) => k.kind === "speech")?.models ?? [];
   const makeAnother = (speech: VideoModelId) =>
     run(async () => onAnother(await api.invoke("video:another", { ...ids, speech })));
   const menu = (
@@ -965,13 +967,26 @@ function VideoCard({
                 <span className="flex-1 pr-3">Tạo bản khác</span>
               </MenuSubTrigger>
               <MenuPopup side="inline-end" align="start" className={SUBMENU_POPUP}>
-                {roleModels("speech").map((model) => (
-                  <MenuItem key={model.id} onClick={() => makeAnother(model.id as VideoModelId)}>
-                    {model.name}
-                    {model.id === usedSpeech && (
-                      <span className="ml-auto pl-4 text-xs text-muted-foreground">đang dùng</span>
-                    )}
-                  </MenuItem>
+                {inGroups(speechChoices).map((group, index) => (
+                  <MenuGroup key={group.label ?? index}>
+                    {group.label && <MenuGroupLabel>{group.label}</MenuGroupLabel>}
+                    {group.models.map((model) => (
+                      <MenuItem
+                        key={model.id}
+                        onClick={() => makeAnother(model.id as VideoModelId)}
+                      >
+                        {model.name}
+                        {model.recommended && (
+                          <span className="text-xs text-muted-foreground">{RECOMMENDED_LABEL}</span>
+                        )}
+                        {model.id === usedSpeech && (
+                          <span className="ml-auto pl-4 text-xs text-muted-foreground">
+                            đang dùng
+                          </span>
+                        )}
+                      </MenuItem>
+                    ))}
+                  </MenuGroup>
                 ))}
               </MenuPopup>
             </MenuSub>
