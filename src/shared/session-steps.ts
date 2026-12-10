@@ -1,6 +1,7 @@
 import { beingShortened, boardOrder, inPlay } from "./board";
 import type { Script, Session } from "./ipc";
 import { committedIds } from "./ready-check";
+import type { SeriesPlaces } from "./series-place";
 import { needsStaging, stageable, stagingStatus } from "./staging-status";
 import type { VideoJob } from "./video-job";
 
@@ -31,7 +32,7 @@ export function sessionSteps(
   session: Session,
   scripts: Script[],
   jobs: ReadonlyMap<string, VideoJob> | null,
-  seriesPlaceId: string | null,
+  places: SeriesPlaces,
   hiddenVersions: ReadonlySet<string> = new Set(),
 ): SessionSteps {
   const committed = committedIds(session, scripts);
@@ -46,7 +47,7 @@ export function sessionSteps(
   const statuses = jobs
     ? finished
         .filter((s) => stageable(s) || beingShortened(s))
-        .map((s) => ({ id: s.id, status: stagingStatus(jobs.get(s.id), s, seriesPlaceId) }))
+        .map((s) => ({ id: s.id, status: stagingStatus(jobs.get(s.id), s, places) }))
         .filter(({ id }) => !hiddenVersions.has(id))
         .map(({ status }) => status)
     : [];

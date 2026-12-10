@@ -22,6 +22,7 @@ import { motionSide } from "../video-models";
 import { STEP } from "./charges";
 import { SCENE_PICTURES, SPEAKING_SCENES } from "./group-names";
 import { COST_PARTS } from "./parts";
+import { placePictureToMake, placePictureUsd } from "./place-picture-cost";
 import { VOICE_SAMPLE_USD } from "./rates";
 import { voiceFilesToMake, voicesToMakeUsd } from "./voice-cost";
 
@@ -125,9 +126,12 @@ export function batchToMake(jobs: readonly (VideoJob | null | undefined)[]): {
   const staged = jobs.filter(stagedToMake);
   const voiceFiles = staged.flatMap(voiceFilesToMake);
   const sharedVoicesUsd = (voiceFiles.length - new Set(voiceFiles).size) * VOICE_SAMPLE_USD;
+  const newPlaces = staged.filter(placePictureToMake).map((j) => j.placeId);
+  const sharedPlacesUsd = (newPlaces.length - new Set(newPlaces).size) * placePictureUsd();
   return {
     count: staged.length,
-    usd: staged.reduce((n, j) => n + (costToFinishUsd(j) ?? 0), 0) - sharedVoicesUsd,
+    usd:
+      staged.reduce((n, j) => n + (costToFinishUsd(j) ?? 0), 0) - sharedVoicesUsd - sharedPlacesUsd,
   };
 }
 

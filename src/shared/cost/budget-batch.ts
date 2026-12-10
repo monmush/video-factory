@@ -2,6 +2,7 @@ import { formatCost } from "../credits";
 import { videoUntouched } from "../edit-in-place";
 import type { Script } from "../ipc";
 import { scriptSeconds } from "../pace";
+import type { SeriesPlaces } from "../series-place";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
 import { overBudget } from "./budget";
@@ -56,13 +57,13 @@ export interface BatchLinesInput {
   jobOf: (scriptId: string) => VideoJob | null | undefined;
   usdOfSeconds: (seconds: number) => number;
   seriesTargetSec: number;
-  seriesPlaceId: string | null;
+  places: SeriesPlaces;
   budgetUsd: number;
 }
 
 function priceOf(input: BatchLinesInput, script: Script): { usd: number; exact: boolean } {
   const job = input.jobOf(script.id);
-  if (readyToMake(job, script, input.seriesPlaceId)) {
+  if (readyToMake(job, script, input.places)) {
     return { usd: costToFinishUsd(job) ?? 0, exact: true };
   }
   return { usd: input.usdOfSeconds(scriptSeconds(script, input.seriesTargetSec)), exact: false };

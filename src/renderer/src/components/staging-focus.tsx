@@ -1,7 +1,7 @@
 import type { BatchBudget } from "@shared/cost/budget-batch";
 import { directionAt } from "@shared/direction";
 import { unstarted } from "@shared/edit-in-place";
-import { mediaUrl, type Script } from "@shared/ipc";
+import { type Asset, mediaUrl, type Script } from "@shared/ipc";
 import { cleanWords, draftOf, scriptLineOf } from "@shared/line-words";
 import { ROUTE_LABEL, type Route } from "@shared/live-plan";
 import { sceneBrief, sceneFraming, sceneMoves, sceneSeconds } from "@shared/scene";
@@ -205,6 +205,7 @@ export function StagingFocus({
   const inventory = planned ? frameInventory(planned) : [];
   const whole = (planned?.direction ?? []).filter((d) => !d.words);
   const summary = script.staging?.trim() ?? "";
+  const stagedPlace = useAddedPlace(sessionId, planned);
   const [selection, setSelection] = useState<Selection>(() =>
     single(Math.max(0, Math.min((scene ?? 1) - 1, (planned?.shots.length ?? 1) - 1)), planned),
   );
@@ -267,8 +268,9 @@ export function StagingFocus({
           onRestage={() => card.stage(true)}
         />
       </header>
-      {planned && (summary || whole.length > 0) && (
+      {planned && (summary || whole.length > 0 || stagedPlace) && (
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+          {stagedPlace && <PlaceName place={stagedPlace} />}
           {summary && (
             <Button
               variant="ghost-muted"
@@ -333,6 +335,23 @@ export function StagingFocus({
       ) : null}
       <BoardToast sessionId={sessionId} />
     </section>
+  );
+}
+
+function useAddedPlace(sessionId: string, job: VideoJob | null): Asset | null {
+  const { sessions, series, assets } = useWorkspace();
+  const seriesId = sessions.find((s) => s.id === sessionId)?.seriesId;
+  if (!job?.useEnvironment || !series.find((s) => s.id === seriesId)?.inventPlaces) return null;
+  return assets.find((a) => a.id === job.placeId) ?? null;
+}
+
+function PlaceName({ place }: { place: Asset }) {
+  return (
+    <span className="mr-2 flex min-w-0 items-center gap-1.5 text-xs">
+      <span className="text-muted-foreground">Bối cảnh</span>
+      <span className="truncate">{place.name}</span>
+      {place.images.length === 0 && <Badge variant="outline">Mới</Badge>}
+    </span>
   );
 }
 

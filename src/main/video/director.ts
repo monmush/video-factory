@@ -18,7 +18,7 @@ import { promisedSec } from "../../shared/pace";
 import { productPhotos } from "../../shared/product-photos";
 import { builtinRecipe } from "../../shared/recipe";
 import { restagePlan } from "../../shared/restage";
-import { NO_PLACE, placeOfVideo } from "../../shared/series-place";
+import { NO_PLACE, placeOfVideo, placePhotosOnceMade } from "../../shared/series-place";
 import {
   readShotList,
   rulesShotList,
@@ -83,7 +83,7 @@ export interface Direction {
 
 function liveRefs(place: Asset, cast: Asset[]): string[] {
   return [
-    ...place.images.map((_, i) => `place-${i + 1}`),
+    ...Array.from({ length: placePhotosOnceMade(place) }, (_, i) => `place-${i + 1}`),
     ...cast.flatMap((c, ci) => c.images.slice(0, 3).map((_, i) => `cast${ci + 1}-${i + 1}`)),
   ];
 }
@@ -215,7 +215,7 @@ export async function directJob(
         recipe,
         cast: cast.map((c) => ({ id: c.id, name: c.name, photos: c.images.length })),
         products: await productsToDraw(list, products, job.sessionId),
-        placePhotos: place.images.length,
+        placePhotos: placePhotosOnceMade(place),
         pace,
         ...(run ? { run } : {}),
       }),

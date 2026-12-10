@@ -27,7 +27,7 @@ import { resolvedModels } from "../shared/models";
 import { makingVideo } from "../shared/paid-work";
 import { committedIds, finishedScripts, readyCheck, type ScriptCheck } from "../shared/ready-check";
 import { seriesTargetSec } from "../shared/series-guide";
-import { placeNeededButGone, seriesPlaceId } from "../shared/series-place";
+import { placeNeededButGone, type SeriesPlaces, seriesPlaces } from "../shared/series-place";
 import { stageable, stagingStatus } from "../shared/staging-status";
 import { followSeriesModels, type VideoJob } from "../shared/video-job";
 import { spendGuard } from "./agent/agent-spending";
@@ -90,7 +90,7 @@ export async function planOrder(
     jobOf: (id) => jobs.get(id),
     usdOfSeconds: (sec) => priceBeforeStagingUsd(pricing, sec, series?.budget?.usd),
     seriesTargetSec: targetSec,
-    seriesPlaceId: seriesPlaceId(series, ws.assets),
+    places: seriesPlaces(series, ws.assets),
   });
   return {
     session,
@@ -210,20 +210,20 @@ interface OrderSurroundings {
   budgetUsd: number | undefined;
   scripts: readonly Script[];
   jobs: ReadonlyMap<string, VideoJob>;
-  placeId: string | null;
+  places: SeriesPlaces;
   assets: readonly Asset[];
 }
 
 function stateOf(
   sessionId: string,
-  { budgetUsd, scripts, jobs, placeId, assets }: OrderSurroundings,
+  { budgetUsd, scripts, jobs, places, assets }: OrderSurroundings,
 ): (scriptId: string) => OrderScript {
   return (scriptId) => {
     const script = scripts.find((s) => s.id === scriptId && !s.deletedAt);
     if (!script) return { kind: "gone" };
     const job = jobs.get(scriptId);
     if (job && !videoUntouched(job)) return { kind: "started", usd: job.firstPass?.usd ?? 0 };
-    const status = stagingStatus(job, script, placeId);
+    const status = stagingStatus(job, script, places);
     if (status === "failed") return { kind: "failed" };
     if (status === "ready" && job) {
       if (placeNeededButGone(job, assets)) return { kind: "placeGone" };
@@ -252,7 +252,7 @@ async function statesNow(sessionId: string) {
     budgetUsd: series?.budget?.usd,
     scripts,
     jobs,
-    placeId: seriesPlaceId(series, ws.assets),
+    places: seriesPlaces(series, ws.assets),
     assets: ws.assets,
   });
 }

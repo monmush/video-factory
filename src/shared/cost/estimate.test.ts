@@ -14,6 +14,7 @@ import {
   stepEstimates,
   withFirstPass,
 } from "./estimate";
+import { placePictureUsd } from "./place-picture-cost";
 import { costPanel } from "./table";
 
 const NOW = "2026-11-20T10:00:00.000Z";
@@ -52,6 +53,23 @@ describe("a price needs a staging", () => {
       count: 1,
       usd: costToFinishUsd(ready),
     });
+  });
+});
+
+describe("a place added for its script", () => {
+  const inNewPlace = (placeId: string): VideoJob => ({ ...staged(), placeId, placePicture: {} });
+
+  it("adds its picture to the price until the picture is made", () => {
+    const plain = costToFinishUsd(staged()) ?? 0;
+    expect(costToFinishUsd(inNewPlace("market"))).toBeCloseTo(plain + placePictureUsd());
+    const drawn = { ...inNewPlace("market"), placePicture: { made: true as const } };
+    expect(costToFinishUsd(drawn)).toBeCloseTo(plain);
+  });
+
+  it("counts one picture for videos that share the new place", () => {
+    const plain = costToFinishUsd(staged()) ?? 0;
+    const batch = batchToMake([inNewPlace("market"), inNewPlace("market"), inNewPlace("pier")]);
+    expect(batch.usd).toBeCloseTo(3 * plain + 2 * placePictureUsd());
   });
 });
 

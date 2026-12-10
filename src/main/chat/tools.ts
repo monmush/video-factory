@@ -25,6 +25,7 @@ import {
   inFlightUsd,
   unknownPriceSteps,
 } from "../../shared/cost/estimate";
+import { placePictureToMake, placePictureUsd } from "../../shared/cost/place-picture-cost";
 import { moneyText, paidSoFar } from "../../shared/cost/table";
 import { formatCost } from "../../shared/credits";
 import { directionAt } from "../../shared/direction";
@@ -66,7 +67,8 @@ import {
 import {
   PLACE_GONE,
   placeNeededButGone,
-  seriesPlaceId,
+  type SeriesPlaces,
+  seriesPlaces,
   stagedWithoutPlace,
 } from "../../shared/series-place";
 import type { PlannedShot } from "../../shared/shot-plan";
@@ -308,6 +310,13 @@ function stagingLine({ status, reasons }: Staging): string {
   }
 }
 
+function placeLine(job: VideoJob, assets: Asset[]): string {
+  const place = job.useEnvironment ? assets.find((a) => a.id === job.placeId) : undefined;
+  if (!place) return "";
+  const waiting = placePictureToMake(job) && !place.images.length;
+  return `Bối cảnh: ${place.name}${waiting ? ` (bối cảnh mới, ảnh được tạo ở bước Video, khoảng ${formatCost(placePictureUsd())}, đã tính vào giá video)` : ""}`;
+}
+
 function describeVideo(
   number: number,
   job: VideoJob,
@@ -355,6 +364,7 @@ function describeVideo(
   return [
     `Video #${number}: ${STATUS[job.status]}; ${job.shots.length} cảnh; đã dùng ${moneyText(paidSoFar(job))}.`,
     stagingLine(staging),
+    placeLine(job, assets),
     whole.length ? `Ý người dùng cho cả video:\n${whole.map((d) => `- ${d.want}`).join("\n")}` : "",
     job.previous?.final
       ? 'Có bản trước lần sửa gần nhất (người dùng tự bấm "Bản trước" để quay lại).'
@@ -731,7 +741,7 @@ function startRefusal(
   script: Script,
   staging: Staging,
   blockers: string[],
-  placeId: string | null,
+  places: SeriesPlaces,
   assets: readonly Asset[],
   budgetUsd: number | undefined,
 ): string | null {
@@ -743,7 +753,7 @@ function startRefusal(
     return overBudgetText(job, budgetUsd);
   }
   if (!job || job.status === "idle") {
-    return readyToMake(job, script, placeId)
+    return readyToMake(job, script, places)
       ? null
       : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
   }
@@ -777,9 +787,9 @@ function readyWarnings(check: ReadyCheck, numberOf: (id: string) => number): str
   ];
 }
 
-async function seriesPlaceOf(sessionId: string): Promise<string | null> {
+async function seriesPlaceOf(sessionId: string): Promise<SeriesPlaces> {
   const { ws, session } = await board.findSession(sessionId);
-  return seriesPlaceId(
+  return seriesPlaces(
     ws.series.find((s) => s.id === session.seriesId),
     ws.assets,
   );
@@ -790,7 +800,7 @@ async function videoStarts(sessionId: string, numbers: number[]) {
   const { ordered, scripts } = await pick(sessionId, asked);
   const { ws, session } = await board.findSession(sessionId);
   const series = ws.series.find((s) => s.id === session.seriesId);
-  const placeId = seriesPlaceId(series, ws.assets);
+  const places = seriesPlaces(series, ws.assets);
   const committed = committedIds(session, ordered);
   const check = readyCheck(
     ordered,
@@ -816,7 +826,7 @@ async function videoStarts(sessionId: string, numbers: number[]) {
       script,
       await video.stagingOf(sessionId, script.id),
       blockers,
-      placeId,
+      places,
       ws.assets,
       series?.budget?.usd,
     );
@@ -861,7 +871,7 @@ function videoStateLine(
   job: VideoJob,
   script: Script,
   staging: Staging,
-  placeId: string | null,
+  places: SeriesPlaces,
   budgetUsd?: number,
 ): string {
   const waiting = job.status === "done" ? null : atCeilingText(job);
@@ -873,7 +883,7 @@ function videoStateLine(
   }
   switch (job.status) {
     case "idle":
-      return readyToMake(job, script, placeId)
+      return readyToMake(job, script, places)
         ? stopsForPreview(job)
           ? `đã dàn dựng, chưa tạo; tạo các cảnh chính khoảng ${formatCost(holdPriceUsd(job))}, cả video khoảng ${formatCost(costToFinishUsd(job) ?? 0)}`
           : `đã dàn dựng, chưa tạo; tạo khoảng ${formatCost(holdPriceUsd(job))}`
@@ -1957,7 +1967,7 @@ export const TOOLS = [
     readOnly: true,
     async run(_args, host) {
       const ordered = await board.orderedScripts(host.sessionId);
-      const placeId = await seriesPlaceOf(host.sessionId);
+      const places = await seriesPlaceOf(host.sessionId);
       const { series } = await seriesOf(host.sessionId);
       const picked = seriesPickedModels(series);
       const rows = await Promise.all(
@@ -1971,7 +1981,7 @@ export const TOOLS = [
                   followSeriesModels(job, picked),
                   script,
                   staging,
-                  placeId,
+                  places,
                   series.budget?.usd,
                 )
               : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");

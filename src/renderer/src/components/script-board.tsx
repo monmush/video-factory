@@ -68,7 +68,7 @@ import {
   type ScriptStaging,
   stagingOf,
   useHasPlace,
-  useSeriesPlaceId,
+  useSeriesPlaces,
   useStaging,
 } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
@@ -1210,11 +1210,11 @@ function RefMark() {
 function useStageable(sessionId: string, ids: string[]): string[] {
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
-  const placeId = useSeriesPlaceId(sessionId);
+  const places = useSeriesPlaces(sessionId);
   if (!board || !jobs) return [];
   return ids.filter((id) => {
     const script = board.scripts.find((s) => s.id === id);
-    return script && stagingOf(jobs.jobs.get(id), script, placeId).canStage;
+    return script && stagingOf(jobs.jobs.get(id), script, places).canStage;
   });
 }
 

@@ -33,6 +33,20 @@ describe("the place of a video", () => {
     expect(placeOfVideo({}, ASSETS)).toBeUndefined();
   });
 
+  it("may still wait for its picture when the place was added for its script", () => {
+    expect(placeOfVideo({ placeId: "bare", placePicture: {} }, ASSETS)?.id).toBe("bare");
+    expect(placeGone({ useEnvironment: true, placeId: "bare", placePicture: {} }, ASSETS)).toBe(
+      false,
+    );
+    const drawn = { made: true as const };
+    expect(placeGone({ useEnvironment: true, placeId: "bare", placePicture: drawn }, ASSETS)).toBe(
+      true,
+    );
+    expect(placeGone({ useEnvironment: true, placeId: "gone", placePicture: {} }, ASSETS)).toBe(
+      true,
+    );
+  });
+
   it("is given once to an old video, from the series, and never overwritten", () => {
     const { placeId: _, ...old } = plannedJob();
     expect(withPlaceOfOldVideo(old, "garden").placeId).toBe("garden");

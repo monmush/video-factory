@@ -7,6 +7,7 @@ export const followVoices = () =>
 export function afterAssetSaved<T extends { id: string; kind: string }>(asset: T): T {
   if (asset.kind === "environment") {
     void checkPlace(asset.id).catch((e) => console.warn("[place] check failed:", e));
+    void video.followPlacePictures().catch((e) => console.warn("[video] places:", e.message));
   }
   if (asset.kind === "character") followVoices();
   return asset;

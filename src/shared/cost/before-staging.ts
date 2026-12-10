@@ -1,6 +1,7 @@
 import type { Script } from "../ipc";
 import { type JobModels, MODEL_KIND_ORDER, type ModelKind, unitPrice } from "../models";
 import { promisedSec, scriptSeconds } from "../pace";
+import type { SeriesPlaces } from "../series-place";
 import { soundModel, soundUsd } from "../sound-models";
 import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
@@ -240,7 +241,7 @@ export interface OrderPriceInput {
   jobOf: (scriptId: string) => VideoJob | null | undefined;
   usdOfSeconds: (seconds: number) => number;
   seriesTargetSec: number;
-  seriesPlaceId: string | null;
+  places: SeriesPlaces;
 }
 
 export function orderPrice({
@@ -248,17 +249,17 @@ export function orderPrice({
   jobOf,
   usdOfSeconds,
   seriesTargetSec,
-  seriesPlaceId,
+  places,
 }: OrderPriceInput): OrderPrice {
   const unpricedNow = (script: Script) => {
     const job = jobOf(script.id);
-    return readyToMake(job, script, seriesPlaceId) && unknownPriceSteps(job) > 0;
+    return readyToMake(job, script, places) && unknownPriceSteps(job) > 0;
   };
   const lines = scripts
     .filter((s) => !unpricedNow(s))
     .map((script): OrderLine => {
       const job = jobOf(script.id);
-      return readyToMake(job, script, seriesPlaceId)
+      return readyToMake(job, script, places)
         ? { scriptId: script.id, usd: costToFinishUsd(job) ?? 0, staged: true }
         : {
             scriptId: script.id,

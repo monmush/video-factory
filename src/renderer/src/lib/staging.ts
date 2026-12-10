@@ -1,5 +1,5 @@
 import type { Script } from "@shared/ipc";
-import { seriesPlaceId } from "@shared/series-place";
+import { type SeriesPlaces, seriesPlaces } from "@shared/series-place";
 import {
   needsStaging,
   type OutdatedReason,
@@ -8,19 +8,19 @@ import {
   stageable,
   stagingStatus,
 } from "@shared/staging-status";
+import { useMemo } from "react";
 import { useVideoJobs } from "./video-jobs";
 import { useWorkspace } from "./workspace";
 
-export function useSeriesPlaceId(sessionId: string): string | null {
+export function useSeriesPlaces(sessionId: string): SeriesPlaces {
   const { sessions, series, assets } = useWorkspace();
   const session = sessions.find((s) => s.id === sessionId);
-  return seriesPlaceId(
-    series.find((s) => s.id === session?.seriesId),
-    assets,
-  );
+  const ofSession = series.find((s) => s.id === session?.seriesId);
+  return useMemo(() => seriesPlaces(ofSession, assets), [ofSession, assets]);
 }
 
-export const useHasPlace = (sessionId: string): boolean => useSeriesPlaceId(sessionId) !== null;
+export const useHasPlace = (sessionId: string): boolean =>
+  useSeriesPlaces(sessionId).reference !== null;
 
 export interface ScriptStaging {
   status: StagingStatus;
@@ -31,21 +31,21 @@ export interface ScriptStaging {
 export function stagingOf(
   job: Parameters<typeof stagingStatus>[0],
   script: Script,
-  placeId: string | null,
+  places: SeriesPlaces,
 ): ScriptStaging {
-  const status = stagingStatus(job, script, placeId);
+  const status = stagingStatus(job, script, places);
   return {
     status,
-    reasons: outdatedReasons(job, script, placeId),
+    reasons: outdatedReasons(job, script, places),
     canStage: stageable(script) && needsStaging(status),
   };
 }
 
 export function useStaging(sessionId: string, script: Script): ScriptStaging {
   const jobs = useVideoJobs(sessionId);
-  const placeId = useSeriesPlaceId(sessionId);
+  const places = useSeriesPlaces(sessionId);
   if (!jobs) return { status: "none", reasons: [], canStage: false };
-  return stagingOf(jobs.jobs.get(script.id), script, placeId);
+  return stagingOf(jobs.jobs.get(script.id), script, places);
 }
 
 export const STAGE_LABEL: Partial<Record<StagingStatus, string>> = {

@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { VideosList, VideosToolbar } from "@/components/videos";
 import { api } from "@/lib/api";
 import { requestChatFocus, useBoard, useBoardView, useStacks } from "@/lib/board";
-import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
+import { stagingOf, useSeriesPlaces } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
@@ -43,7 +43,7 @@ export function SessionLayout() {
   const board = useBoard(sessionId);
   const jobs = useVideoJobs(sessionId);
   const downloads = useHasDownloads(sessionId);
-  const seriesPlace = useSeriesPlaceId(sessionId);
+  const seriesPlace = useSeriesPlaces(sessionId);
   const { hidden } = useStacks(sessionId);
   const matches = useMatches();
   const onStep = (step: string) =>
@@ -185,8 +185,8 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const navigate = useNavigate();
   const [view] = useBoardView(sessionId);
   const opened = Boolean(useSearch({ from: "/sessions/$sessionId/scripts" }).script);
-  const placeId = useSeriesPlaceId(sessionId);
-  const placeReady = placeId !== null;
+  const places = useSeriesPlaces(sessionId);
+  const placeReady = places.reference !== null;
   const placeIds = useSeriesPlaceIds(sessionId);
   const make = useMakeVideos({ sessionId });
   const { hidden, stacked, canStack } = useStacks(sessionId);
@@ -198,7 +198,7 @@ function ScriptsToolbar({ sessionId, approved }: { sessionId: string; approved: 
   const chatting = board.messages.some((m) => m.pending);
   const staging = finishedScripts(board.scripts).map((s) => ({
     id: s.id,
-    ...stagingOf(jobs?.jobs.get(s.id), s, placeId),
+    ...stagingOf(jobs?.jobs.get(s.id), s, places),
   }));
   const toStage = staging.filter((s) => s.canStage && !hidden.has(s.id)).map((s) => s.id);
   const staged = staging.some((s) => s.status === "ready" || s.status === "staging");

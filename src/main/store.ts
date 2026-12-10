@@ -164,6 +164,7 @@ export function createSeries(
       environmentIds: assetIds(ws, input.environmentIds ?? [], "environment"),
       ...(chosenModels ? { models: chosenModels } : {}),
       ...(input.reuseMaterial === false ? { reuseMaterial: false } : {}),
+      ...(input.inventPlaces ? { inventPlaces: true } : {}),
       ...(budget ? { budget } : {}),
       createdAt: now(),
       updatedAt: now(),
@@ -224,6 +225,8 @@ export function changeSeries(
       else delete series.models;
     }
     if (input.reuseMaterial !== undefined) series.reuseMaterial = input.reuseMaterial !== false;
+    if (input.inventPlaces === true) series.inventPlaces = true;
+    if (input.inventPlaces === false) delete series.inventPlaces;
     if (input.budget !== undefined) {
       const budget = seriesBudget(input.budget);
       if (budget) series.budget = budget;

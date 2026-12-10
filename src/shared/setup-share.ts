@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { HANDLE_PATTERN } from "./handle";
+import { freeHandle, HANDLE_PATTERN, MAX_HANDLE_LENGTH } from "./handle";
 import { type Asset, type AssetKind, SERIES_ASSET_FIELD, type Series, type Workspace } from "./ipc";
 import { type SavedPictures, withMadePictures } from "./made-picture";
 import { NOTE_AREAS, type Note } from "./notes";
@@ -15,7 +15,6 @@ export const SHARE_FILE = "share.json";
 export const NEWER_SHARE_MESSAGE =
   "Tệp này được tạo bằng phiên bản mới hơn. Hãy cập nhật ứng dụng.";
 export const INVALID_SHARE_MESSAGE = "Tệp không hợp lệ.";
-const MAX_HANDLE_LENGTH = 40;
 
 export interface ShareFile {
   format: typeof SHARE_FORMAT;
@@ -113,16 +112,6 @@ export function parseShare(raw: unknown): ShareFile {
     ).map(withCleanTakes),
     notes: share.notes ?? [],
   };
-}
-
-function freeHandle(handle: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(handle)) return handle;
-  for (let n = 2; ; n++) {
-    const suffix = `-${n}`;
-    const stem = handle.slice(0, MAX_HANDLE_LENGTH - suffix.length).replace(/-+$/, "");
-    const candidate = `${stem}${suffix}`;
-    if (!taken.has(candidate)) return candidate;
-  }
 }
 
 export interface ShareMerge {

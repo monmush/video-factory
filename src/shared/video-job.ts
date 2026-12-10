@@ -287,6 +287,8 @@ export interface VideoJob {
   useEnvironment: boolean;
   placeId?: string;
   placeUnknown?: true;
+  placeChosen?: true;
+  placePicture?: JobPlacePicture;
   frames: JobFrame[];
   shots: JobShot[];
   sounds?: JobSound[];
@@ -325,6 +327,12 @@ export interface VideoJob {
   fitToBudget?: true;
 }
 
+export interface JobPlacePicture {
+  made?: true;
+  costUsd?: number;
+  costBilled?: true;
+}
+
 export interface AtCeiling {
   neededUsd: number;
   at: string;
@@ -348,6 +356,7 @@ export interface JobCut {
   sounds?: JobSound[];
   segments?: JobSegment[];
   voices?: JobVoice[];
+  placePicture?: JobPlacePicture;
   routes?: PlannedRoute[];
   final?: string;
   finalSec?: number;
@@ -370,6 +379,7 @@ export const cutOf = (job: Omit<VideoJob, "version">): JobCut => ({
   shots: job.shots,
   ...(job.sounds ? { sounds: job.sounds } : {}),
   ...(job.segments ? { segments: job.segments } : {}),
+  ...(job.placePicture ? { placePicture: job.placePicture } : {}),
   ...(job.live ? { routes: job.live.plan.routes } : {}),
   final: job.final,
   finalSec: job.finalSec,

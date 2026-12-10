@@ -71,6 +71,7 @@ import {
   stagedToMake,
   withFirstPass,
 } from "../../shared/cost/estimate";
+import { PLACE_PICTURE_STEP, placePictureToMake } from "../../shared/cost/place-picture-cost";
 import { type ResultCost, VOICE_SAMPLE_USD } from "../../shared/cost/rates";
 import { segmentChargeKind, segmentStep } from "../../shared/cost/speech-cost";
 import { swapEstimateUsd, swapStep } from "../../shared/cost/swap-cost";
@@ -91,7 +92,15 @@ import {
   videoUntouched,
 } from "../../shared/edit-in-place";
 import { isSpeakerUnseen } from "../../shared/formats";
-import type { Asset, Script, Series, Session, TurnChange, Workspace } from "../../shared/ipc";
+import type {
+  Asset,
+  PictureMade,
+  Script,
+  Series,
+  Session,
+  TurnChange,
+  Workspace,
+} from "../../shared/ipc";
 import { withWordDraft } from "../../shared/line-words";
 import type { LiveDirection } from "../../shared/live-plan";
 import { finishedVideo, plannedMotion } from "../../shared/material";
@@ -198,10 +207,13 @@ import {
   hasPlace,
   NO_PLACE,
   PLACE_GONE,
+  placeFits,
   placeGone,
   placeNeededButGone,
   placeOfVideo,
+  type SeriesPlaces,
   seriesPlaceId,
+  seriesPlaces,
   stagedWithoutPlace,
   withPlaceOfOldVideo,
 } from "../../shared/series-place";
@@ -429,6 +441,8 @@ import {
   storedClip,
   storedPicture,
 } from "./material-staging";
+import { choosePlace } from "./place-choice";
+import { pictureForPlace } from "./place-picture";
 import { soundMaker } from "./sounds";
 import {
   cancelSegment,
@@ -1095,7 +1109,10 @@ async function createJob(
   if (!script) throw new Error("Không tìm thấy kịch bản");
   const series = ws.series.find((s) => s.id === session.seriesId);
   const ownModels = carried.ownModels ?? jobs.get(keyOf(sessionId, scriptId))?.ownModels;
-  const placeId = seriesPlaceId(series, ws.assets);
+  const places = seriesPlaces(series, ws.assets);
+  const restageFrom = basisInPlace(carried.restageFrom, places);
+  const kept = keptPlace(places, restageFrom, jobs.get(keyOf(sessionId, scriptId)));
+  const placeId = kept ?? places.reference;
   const job = newJob({
     sessionId,
     seriesId: session.seriesId,
@@ -1113,11 +1130,11 @@ async function createJob(
     now: nowIso(),
   });
   if (ownModels) job.ownModels = ownModels;
+  if (kept) job.placeChosen = true;
   if (job.lines.length === 0) throw new Error("Kịch bản không có lời thoại");
   if (status) job.status = status;
   job.productIds = [...script.productIds];
   if (direction?.length) job.direction = direction;
-  const restageFrom = basisInPlace(carried.restageFrom, placeId);
   if (restageFrom) job.restageFrom = restageFrom;
   if (carried.rewordedFrom) job.rewordedFrom = carried.rewordedFrom;
   if (carried.budgetLimits) job.budgetLimits = carried.budgetLimits;
@@ -1138,6 +1155,18 @@ async function createJob(
   return job;
 }
 
+function keptPlace(
+  places: SeriesPlaces,
+  basis: RestageBasis | undefined,
+  current: VideoJob | undefined,
+): string | undefined {
+  if (!places.pool) return undefined;
+  if (basis) return basis.placeId;
+  return current?.placeChosen && current.useEnvironment && placeFits(current.placeId, places)
+    ? current.placeId
+    : undefined;
+}
+
 class JobInUse extends Error {
   constructor() {
     super("Video đã bắt đầu tạo");
@@ -1153,7 +1182,7 @@ async function boardNow(sessionId: string) {
   const series = ws.series.find((s) => s.id === session?.seriesId);
   const board = await getBoard(sessionId);
   const find = (id: string) => board.scripts.find((s) => s.id === id && !s.deletedAt);
-  return { ws, session, series, board, find, placeId: seriesPlaceId(series, ws.assets) };
+  return { ws, session, series, board, find, places: seriesPlaces(series, ws.assets) };
 }
 
 const STAGING_BEHIND = "Dàn dựng chưa theo thay đổi mới";
@@ -1163,12 +1192,12 @@ const WAITS_AT_CEILING = "Video đang chờ ở trần ngân sách: chọn Tiế
 function assertStagedToMake(
   job: VideoJob | undefined,
   script: Script | undefined,
-  placeId: string | null,
+  places: SeriesPlaces,
 ) {
   if (job?.dubbed) throw new Error(MADE_THE_OLD_WAY);
   if (job && !videoUntouched(job)) return;
   if (!stagedToMake(job) || !script) throw new Error(NOT_STAGED);
-  if (!readyToMake(job, script, placeId)) throw new Error(STAGING_BEHIND);
+  if (!readyToMake(job, script, places)) throw new Error(STAGING_BEHIND);
 }
 
 export async function start(sessionId: string, scriptId: string): Promise<null> {
@@ -1182,9 +1211,9 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
     return null;
   }
   assertNotOnlyRefusedLines(current);
-  const { find, series, placeId } = await boardNow(sessionId);
+  const { find, series, places } = await boardNow(sessionId);
   const script = find(scriptId);
-  assertStagedToMake(current, script, placeId);
+  assertStagedToMake(current, script, places);
   assertWithinBudget(current, series);
   if (current?.atCeiling) throw new Error(WAITS_AT_CEILING);
   if (current?.status !== "running" && current?.status !== "waiting") await assertRoomFor(1);
@@ -1230,12 +1259,12 @@ function assertNotOnlyRefusedLines(job: VideoJob | undefined) {
 }
 
 const seriesPlaceIn = (ws: Workspace, sessionId: string) =>
-  seriesPlaceId(
+  seriesPlaces(
     ws.series.find((s) => s.id === ws.sessions.find((x) => x.id === sessionId)?.seriesId),
     ws.assets,
   );
 
-const inCurrentPlace = <T>(sessionId: string, work: (placeId: string | null) => Promise<T>) =>
+const inCurrentPlace = <T>(sessionId: string, work: (places: SeriesPlaces) => Promise<T>) =>
   afterPendingChanges((ws) => work(seriesPlaceIn(ws, sessionId)));
 
 function narrationUnreadText(job: VideoJob, all: readonly Asset[]): string | null {
@@ -1333,13 +1362,13 @@ export async function carryToCopy(
   ownModels?: SeriesModels,
 ): Promise<void> {
   await ensureLoaded();
-  const { find, placeId } = await boardNow(sessionId);
+  const { find, places } = await boardNow(sessionId);
   const copy = find(copyId);
   const source = jobs.get(keyOf(sessionId, sourceId));
   if (!copy) return;
   const basis =
-    source?.plan && !source.planning && placeId !== null
-      ? await restageBasis(source, copy, placeId)
+    source?.plan && !source.planning && places.reference !== null
+      ? await restageBasis(source, copy, places)
       : undefined;
   const carried = copyCarries(source, copy.lines, basis, ownModels);
   if (!carried) return;
@@ -1352,7 +1381,7 @@ export async function carryToCopy(
     if (made.restageFrom) await beginStaging(key);
     return;
   }
-  if (source && stagingCarriesAsIs(source, copy, placeId, modelsOf(made))) {
+  if (source && stagingCarriesAsIs(source, copy, places, modelsOf(made))) {
     await carryStaging(key, made, source);
   }
 }
@@ -1360,6 +1389,12 @@ export async function carryToCopy(
 async function carryStaging(key: string, copy: VideoJob, source: VideoJob): Promise<void> {
   if (!source.plan) return;
   await shareIfThere(join(jobDir(source), "shot-list.json"), join(jobDir(copy), "shot-list.json"));
+  const all = await assets();
+  await update(key, (j) =>
+    j.createdAt === copy.createdAt && source.placeId
+      ? withPlacePicture({ ...j, placeId: source.placeId, placeChosen: true }, all)
+      : j,
+  );
   await settleStaged(key, copy, source.plan, source.live);
   await followVoicesOf(key, await assets());
   await noteOverBudget(key, "after-staging");
@@ -1447,7 +1482,7 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
   if (!scriptIds.length) return null;
   await ensureLoaded();
   await assertHasPlace(sessionId);
-  const { find, placeId } = await boardNow(sessionId);
+  const { find, places } = await boardNow(sessionId);
   for (const scriptId of new Set(scriptIds)) {
     const key = keyOf(sessionId, scriptId);
     const script = find(scriptId);
@@ -1457,7 +1492,7 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
       continue;
     }
     const job = jobs.get(key);
-    const status = stagingStatus(job, script, placeId);
+    const status = stagingStatus(job, script, places);
     if (!stageable(script) || status === "started" || status === "staging") continue;
     if (status === "ready" && !again) continue;
     preparing.add(key);
@@ -1469,8 +1504,8 @@ export async function stage(sessionId: string, scriptIds: string[], again = fals
             sessionId,
             script,
             seen,
-            stagingStatus(seen, script, placeId) === "ready",
-            placeId,
+            stagingStatus(seen, script, places) === "ready",
+            places,
           ),
       );
       await beginStaging(key);
@@ -1489,7 +1524,7 @@ async function jobForStaging(
   script: Script,
   job: VideoJob | undefined,
   fromScratch: boolean,
-  placeId: string | null,
+  places: SeriesPlaces,
 ) {
   const direction = anchoredDirection(job?.direction, script.lines);
   const replaces = unchangedSince(job, freeToReplace);
@@ -1503,7 +1538,7 @@ async function jobForStaging(
   }
   const restageFrom = wishesChanged(job, direction)
     ? undefined
-    : await restageBasis(job, script, placeId);
+    : await restageBasis(job, script, places);
   const wordsChanged = !sameSpokenLines(job.lines, script.lines);
   const rewordedBasis = wordsChanged
     ? rewordedFrom(job, direction)
@@ -1633,12 +1668,12 @@ export async function stagingOf(
 ): Promise<{ status: StagingStatus; reasons: OutdatedReason[] }> {
   await ensureLoaded();
   const job = jobs.get(keyOf(sessionId, scriptId));
-  const { find, placeId } = await boardNow(sessionId);
+  const { find, places } = await boardNow(sessionId);
   const script = find(scriptId);
   if (!script) return { status: job && !videoUntouched(job) ? "started" : "none", reasons: [] };
   return {
-    status: stagingStatus(job, script, placeId),
-    reasons: outdatedReasons(job, script, placeId),
+    status: stagingStatus(job, script, places),
+    reasons: outdatedReasons(job, script, places),
   };
 }
 
@@ -1810,10 +1845,10 @@ async function plannedBasis(job: VideoJob): Promise<RestageBasis | undefined> {
 async function restageBasis(
   job: VideoJob,
   script: Script,
-  placeId: string | null,
+  places: SeriesPlaces,
 ): Promise<RestageBasis | undefined> {
   const basis = job.plan ? await plannedBasis(job) : job.restageFrom;
-  if (!basis || !basisFits(basis, script, placeId)) return undefined;
+  if (!basis || !basisFits(basis, script, places)) return undefined;
   const edit = classifyScriptEdit(basis.lines, spokenLines(script.lines));
   if (edit.kind === "full") {
     console.log(`[video] script edit stages again in full (${edit.why})`);
@@ -1850,10 +1885,10 @@ export async function runAll(sessionId: string, only?: readonly string[]): Promi
   const ws = await getWorkspace();
   const session = ws.sessions.find((s) => s.id === sessionId);
   if (!session) throw new Error("Không tìm thấy phiên này");
-  const { board, series, find, placeId } = await boardNow(sessionId);
+  const { board, series, find, places } = await boardNow(sessionId);
   const available = await availabilityIn(session.seriesId);
   const all = await assets();
-  const toMake = (scriptId: string, job: VideoJob | undefined, placeNow: string | null) => {
+  const toMake = (scriptId: string, job: VideoJob | undefined, placeNow: SeriesPlaces) => {
     const script = find(scriptId);
     return Boolean(
       job &&
@@ -1870,18 +1905,18 @@ export async function runAll(sessionId: string, only?: readonly string[]): Promi
     const job = jobs.get(keyOf(sessionId, scriptId));
     const script = find(scriptId);
     return Boolean(
-      job && script && readyToMake(job, script, placeId) && placeNeededButGone(job, all),
+      job && script && readyToMake(job, script, places) && placeNeededButGone(job, all),
     );
   });
   const starting = committed.filter((scriptId) =>
-    toMake(scriptId, jobs.get(keyOf(sessionId, scriptId)), placeId),
+    toMake(scriptId, jobs.get(keyOf(sessionId, scriptId)), places),
   );
   if (starting.length) await assertRoomFor(starting.length);
   const refusals = new Set<string>(placeLost ? [PLACE_GONE] : []);
   for (const scriptId of starting) {
     const key = keyOf(sessionId, scriptId);
     const current = jobs.get(key);
-    if (!current || !toMake(scriptId, current, placeId)) continue;
+    if (!current || !toMake(scriptId, current, places)) continue;
     const voiced = await voiceChoicesOf(current, all);
     const refused = narrationUnreadText(withVoicesChosen(available(current), voiced), all);
     if (refused) {
@@ -2640,11 +2675,34 @@ const seriesStaged = (job: VideoJob) => () =>
     (j) => j.seriesId === job.seriesId && j.plan && jobKey(j) !== jobKey(job),
   );
 
-async function runPlan(key: string, job: VideoJob, signal: AbortSignal) {
+async function placedForStaging(key: string, job: VideoJob): Promise<VideoJob> {
+  const ws = await getWorkspace();
+  const series = ws.series.find((s) => s.id === job.seriesId);
+  const choosing = Boolean(series?.inventPlaces && job.useEnvironment && !job.placeChosen);
+  const placeId = choosing ? await choosePlace(job, jobDir(job)) : job.placeId;
+  const all = await assets();
+  const placed = await update(key, (j) => {
+    if (j.createdAt !== job.createdAt) return j;
+    const chosen = choosing && placeId ? { ...j, placeId, placeChosen: true as const } : j;
+    return withPlacePicture(chosen, all);
+  });
+  return placed && placed.createdAt === job.createdAt ? placed : job;
+}
+
+function withPlacePicture(job: VideoJob, all: readonly Asset[]): VideoJob {
+  const place = job.useEnvironment ? all.find((a) => a.id === job.placeId) : undefined;
+  if (place && !place.images.length) return job.placePicture ? job : { ...job, placePicture: {} };
+  if (!job.placePicture) return job;
+  const { placePicture: _, ...rest } = job;
+  return rest;
+}
+
+async function runPlan(key: string, given: VideoJob, signal: AbortSignal) {
   const startedAt = Date.now();
   let releaseScene: () => void = () => undefined;
   try {
-    await mkdir(jobDir(job), { recursive: true });
+    await mkdir(jobDir(given), { recursive: true });
+    const job = await placedForStaging(key, given);
     const { material, release } = await stagingMaterial(job, seriesStaged(job), signal);
     releaseScene = release;
     let shown = "";
@@ -2893,7 +2951,11 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
       return;
     }
     if (jobs.get(key)?.status !== "running") return;
-    if (await sendMarked(key, frameId, inputs)) await online(key);
+    const drawn = placePictureToMake(job)
+      ? await frameInputs(await placeDrawnFor(key, job))
+      : inputs;
+    if (!drawn) throw new Error(PLACE_GONE);
+    if (await sendMarked(key, frameId, drawn)) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { frame: frameId }, error)) return;
     if (providerBusy(error)) {
@@ -2909,6 +2971,53 @@ async function runFrame(key: string, job: VideoJob, frameId: string) {
 }
 
 const planned = plannedFrame;
+
+const PLACE_PICTURE_FAILED = "Không tạo được ảnh bối cảnh";
+
+async function placeDrawnFor(key: string, job: VideoJob): Promise<VideoJob> {
+  if (!job.placeId) return job;
+  let made: PictureMade | null;
+  try {
+    made = await pictureForPlace(job.placeId);
+  } catch (error) {
+    if (error instanceof UncertainSubmission || isNetworkError(error) || providerBusy(error)) {
+      throw error;
+    }
+    throw new Error(`${PLACE_PICTURE_FAILED}: ${(error as Error).message}`);
+  }
+  const saved = await update(key, (j) => withPlaceDrawn(j, made));
+  await followPlacePictures();
+  return saved ?? job;
+}
+
+function withPlaceDrawn(job: VideoJob, made: PictureMade | null): VideoJob {
+  if (!job.placePicture) return job;
+  const cost = typeof made?.costUsd === "number" ? made.costUsd : undefined;
+  const drawn: VideoJob = {
+    ...job,
+    placePicture: {
+      ...job.placePicture,
+      made: true,
+      ...(cost === undefined ? {} : { costUsd: cost }),
+      ...(cost !== undefined && made?.costBilled ? { costBilled: true as const } : {}),
+    },
+  };
+  return cost === undefined
+    ? drawn
+    : charged(drawn, "still", PLACE_PICTURE_STEP, { usd: cost, billed: Boolean(made?.costBilled) });
+}
+
+const placeHasPhotos = (job: VideoJob, all: readonly Asset[]) =>
+  Boolean(all.find((a) => a.id === job.placeId)?.images.length);
+
+export async function followPlacePictures(): Promise<void> {
+  await ensureLoaded();
+  const all = await assets();
+  for (const job of [...jobs.values()]) {
+    if (!placePictureToMake(job) || !placeHasPhotos(job, all)) continue;
+    await update(jobKey(job), (j) => (placePictureToMake(j) ? withPlaceDrawn(j, null) : j));
+  }
+}
 
 const MATERIAL_RECHECK_MS = 2000;
 const actionsHeldUntil = new Map<string, number>();

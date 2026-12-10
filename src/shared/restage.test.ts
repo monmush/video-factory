@@ -7,6 +7,7 @@ import {
   restagePlan,
   untouchedChanged,
 } from "./restage";
+import { onlyPlace } from "./series-place";
 import { readShotList, type ShotListAnswer, shotListAnswer } from "./shot-list";
 import { answer, CTX, LINES } from "./shot-list.fixture";
 import { applyCorrection } from "./shot-list-correction";
@@ -94,18 +95,22 @@ describe("classifyScriptEdit", () => {
 describe("whether an earlier staging may be carried", () => {
   it("fits only the same products in the same place", () => {
     const script = { productIds: ["p"] };
-    expect(basisFits({ productIds: ["p"], placeId: "room" }, script, "room")).toBe(true);
-    expect(basisFits({ productIds: ["p"], placeId: "room" }, script, "garden")).toBe(false);
-    expect(basisFits({ productIds: ["p"] }, script, "room")).toBe(false);
-    expect(basisFits({ productIds: ["q"], placeId: "room" }, script, "room")).toBe(false);
+    expect(basisFits({ productIds: ["p"], placeId: "room" }, script, onlyPlace("room"))).toBe(true);
+    expect(basisFits({ productIds: ["p"], placeId: "room" }, script, onlyPlace("garden"))).toBe(
+      false,
+    );
+    expect(basisFits({ productIds: ["p"] }, script, onlyPlace("room"))).toBe(false);
+    expect(basisFits({ productIds: ["q"], placeId: "room" }, script, onlyPlace("room"))).toBe(
+      false,
+    );
   });
 
   it("is dropped when the place written to the new staging is not the one it was checked against", () => {
     const fromRoom = { ...basis(), productIds: [], placeId: "room" };
-    expect(basisFits(fromRoom, { productIds: [] }, "room")).toBe(true);
-    expect(basisInPlace(fromRoom, "garden")).toBeUndefined();
-    expect(basisInPlace(fromRoom, null)).toBeUndefined();
-    expect(basisInPlace(fromRoom, "room")).toBe(fromRoom);
+    expect(basisFits(fromRoom, { productIds: [] }, onlyPlace("room"))).toBe(true);
+    expect(basisInPlace(fromRoom, onlyPlace("garden"))).toBeUndefined();
+    expect(basisInPlace(fromRoom, onlyPlace(null))).toBeUndefined();
+    expect(basisInPlace(fromRoom, onlyPlace("room"))).toBe(fromRoom);
   });
 });
 

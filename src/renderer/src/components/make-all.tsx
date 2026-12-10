@@ -10,7 +10,7 @@ import { followSeriesModels, type VideoJob } from "@shared/video-job";
 import { stagingRows } from "@shared/video-rows";
 import { api } from "@/lib/api";
 import { useBoard, useStacks } from "@/lib/board";
-import { stagingOf, useSeriesPlaceId } from "@/lib/staging";
+import { stagingOf, useSeriesPlaces } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
@@ -39,7 +39,7 @@ export function useBatch(sessionId: string) {
   const session = sessions.find((s) => s.id === sessionId);
   const state = useVideoJobs(sessionId);
   const make = useMakeVideos({ sessionId });
-  const placeId = useSeriesPlaceId(sessionId);
+  const places = useSeriesPlaces(sessionId);
   const { stacks, stacked } = useStacks(sessionId);
   if (!board || !session || !state) return null;
   const order = boardOrder(board.scripts);
@@ -51,8 +51,8 @@ export function useBatch(sessionId: string) {
     const job = state.jobs.get(scriptId);
     return job && followSeriesModels(job, make.models);
   };
-  const staged = (s: Script) => makeableNow(jobOf(s.id), s, placeId, assets);
-  const stagingOfScript = (s: Script) => stagingOf(jobOf(s.id), s, placeId);
+  const staged = (s: Script) => makeableNow(jobOf(s.id), s, places, assets);
+  const stagingOfScript = (s: Script) => stagingOf(jobOf(s.id), s, places);
   const sum = (list: Script[]) => batchToMake(list.map((s) => jobOf(s.id))).usd;
   const stalled = sentVideosBatchAlsoFinishes(sent, state.jobs);
   return {

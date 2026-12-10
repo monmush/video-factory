@@ -2,7 +2,12 @@ import { stagedToMake } from "./cost/estimate";
 import { productChanged, sameDirection, sameSpokenLines } from "./direction";
 import { failedUnpaid, videoUntouched } from "./edit-in-place";
 import type { Asset, Script } from "./ipc";
-import { placeNeededButGone, stagedInAnotherPlace, stagedWithoutPlace } from "./series-place";
+import {
+  placeNeededButGone,
+  type SeriesPlaces,
+  stagedInAnotherPlace,
+  stagedWithoutPlace,
+} from "./series-place";
 import { spokenLines, type VideoJob } from "./video-job";
 
 export type OutdatedReason = "place" | "words" | "product" | "wishes";
@@ -27,11 +32,11 @@ export const wishesChanged = (
 export function outdatedReasons(
   job: VideoJob | null | undefined,
   script: StagedScript,
-  seriesPlaceId: string | null,
+  places: SeriesPlaces,
 ): OutdatedReason[] {
   if (!job?.plan || !videoUntouched(job) || stagedWithoutPlace(job)) return [];
   const reasons: OutdatedReason[] = [];
-  if (stagedInAnotherPlace(job, seriesPlaceId)) reasons.push("place");
+  if (stagedInAnotherPlace(job, places)) reasons.push("place");
   if (!sameSpokenLines(job.lines, script.lines)) reasons.push("words");
   if (productChanged(job, script)) reasons.push("product");
   if (wishesChanged(job, job.direction)) reasons.push("wishes");
@@ -48,28 +53,28 @@ export const stageable = (script: BoardScript) =>
 export function stagingStatus(
   job: VideoJob | null | undefined,
   script: BoardScript,
-  seriesPlaceId: string | null,
+  places: SeriesPlaces,
 ): StagingStatus {
   if (job && !videoUntouched(job)) return "started";
   if (!job || !stageable(script)) return "none";
   if (job.planning) return "staging";
   if (failedUnpaid(job)) return "failed";
   if (!job.plan || stagedWithoutPlace(job)) return "none";
-  return outdatedReasons(job, script, seriesPlaceId).length ? "outdated" : "ready";
+  return outdatedReasons(job, script, places).length ? "outdated" : "ready";
 }
 
 export const readyToMake = (
   job: VideoJob | null | undefined,
   script: StagedScript,
-  seriesPlaceId: string | null,
-): job is VideoJob => stagedToMake(job) && outdatedReasons(job, script, seriesPlaceId).length === 0;
+  places: SeriesPlaces,
+): job is VideoJob => stagedToMake(job) && outdatedReasons(job, script, places).length === 0;
 
 export const makeableNow = (
   job: VideoJob | null | undefined,
   script: StagedScript,
-  seriesPlaceId: string | null,
+  places: SeriesPlaces,
   assets: readonly Pick<Asset, "id" | "images">[],
-): job is VideoJob => readyToMake(job, script, seriesPlaceId) && !placeNeededButGone(job, assets);
+): job is VideoJob => readyToMake(job, script, places) && !placeNeededButGone(job, assets);
 
 export const stagingOutdated = (
   staged: Pick<VideoJob, "lines">,

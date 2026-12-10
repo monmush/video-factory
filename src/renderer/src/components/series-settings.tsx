@@ -22,6 +22,7 @@ import { ChoiceChip } from "@/components/choice-chip";
 import { FormatSummary } from "@/components/format-card";
 import { SeriesBookendFields } from "@/components/series-bookends";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { Textarea } from "@/components/ui/textarea";
 import { SeriesOutputFields, seriesModelsView } from "@/components/video-model-menu";
@@ -179,6 +180,7 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
           }}
           onChange={saveAssets}
         />
+        {series.environmentIds.length > 0 && <InventPlacesSwitch series={series} saver={saver} />}
         {missing > 0 && (
           <p className="text-muted-foreground">
             Mô tả có {series.guide?.castMentioned ?? 0} nhân vật, mới chọn{" "}
@@ -249,6 +251,28 @@ export function SeriesSettings({ series, saver }: { series: Series; saver: Serie
 
       {saver.error && <p className="col-span-full text-destructive-foreground">{saver.error}</p>}
     </section>
+  );
+}
+
+function InventPlacesSwitch({ series, saver }: { series: Series; saver: SeriesSaver }) {
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const save = async (inventPlaces: boolean) => {
+    setSaving(inventPlaces);
+    await saver.save({ inventPlaces });
+    setSaving(null);
+  };
+  return (
+    <div className="grid w-full grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3">
+      <span />
+      <Checkbox
+        checked={saving ?? series.inventPlaces === true}
+        disabled={saving !== null}
+        className="gap-1.5 text-xs text-muted-foreground"
+        onChange={(event) => void save(event.currentTarget.checked)}
+      >
+        AI thêm bối cảnh theo kịch bản
+      </Checkbox>
+    </div>
   );
 }
 

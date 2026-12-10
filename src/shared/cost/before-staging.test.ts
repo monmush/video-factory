@@ -3,6 +3,7 @@ import type { Script } from "../ipc";
 import { NOW, plannedJob } from "../job.fixture";
 import { AUTO_MODELS } from "../models";
 import { promisedSec, scriptSeconds } from "../pace";
+import { onlyPlace } from "../series-place";
 import { LINES } from "../shot-list.fixture";
 import type { VideoJob } from "../video-job";
 import {
@@ -54,7 +55,7 @@ describe("the price of an order before staging", () => {
       jobOf: () => stagedFor("a"),
       usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      seriesPlaceId: "garage",
+      places: onlyPlace("garage"),
     });
     expect(price.exact).toBe(false);
     expect(price.lines).toEqual([
@@ -76,7 +77,7 @@ describe("the price of an order before staging", () => {
       jobOf: (id) => jobs.get(id),
       usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      seriesPlaceId: PLACE,
+      places: onlyPlace(PLACE),
     });
     expect(price.exact).toBe(true);
     expect(price.maxUsd).toBeCloseTo(
@@ -91,7 +92,7 @@ describe("the price of an order before staging", () => {
       jobOf: (id) => (id === "a" ? staged : undefined),
       usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      seriesPlaceId: PLACE,
+      places: onlyPlace(PLACE),
     });
     const unstaged = scriptSeconds(script("b"), TARGET_SEC) * typicalUsdPerSec(AUTO_MODELS);
     expect(price.exact).toBe(false);
@@ -111,7 +112,7 @@ describe("the price of an order before staging", () => {
       jobOf: (id) => (id === "a" ? unpriced : undefined),
       usdOfSeconds: (sec) => sec * usdPerSec(AUTO_MODELS, { seriesJobs: [], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      seriesPlaceId: PLACE,
+      places: onlyPlace(PLACE),
     });
     expect(price.unpriced).toEqual(["a"]);
     expect(price.lines.map((l) => l.scriptId)).toEqual(["b"]);
@@ -126,7 +127,7 @@ describe("the price of an order before staging", () => {
       usdOfSeconds: (sec) =>
         sec * usdPerSec(AUTO_MODELS, { seriesJobs: [same, other], allJobs: [] }),
       seriesTargetSec: TARGET_SEC,
-      seriesPlaceId: PLACE,
+      places: onlyPlace(PLACE),
     });
     const learned = usdPerSec(AUTO_MODELS, { seriesJobs: [same], allJobs: [] });
     expect(learned).toBeCloseTo(30 / (promisedSec(same) as number));

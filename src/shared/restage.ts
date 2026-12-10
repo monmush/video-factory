@@ -1,5 +1,6 @@
 import type { ScriptLine } from "./ipc";
 import type { LivePlan } from "./live-plan";
+import { placeFits, type SeriesPlaces } from "./series-place";
 import {
   readShotList,
   type ShotList,
@@ -116,15 +117,15 @@ export interface RestageBasis {
 
 export const basisInPlace = (
   basis: RestageBasis | undefined,
-  placeId: string | null,
-): RestageBasis | undefined => (basis && (basis.placeId ?? null) === placeId ? basis : undefined);
+  places: SeriesPlaces,
+): RestageBasis | undefined => (basis && placeFits(basis.placeId, places) ? basis : undefined);
 
 export const basisFits = (
   basis: Pick<RestageBasis, "productIds" | "placeId">,
   script: { productIds: string[] },
-  placeId: string | null,
+  places: SeriesPlaces,
 ): boolean =>
-  basis.productIds.join("|") === script.productIds.join("|") && (basis.placeId ?? null) === placeId;
+  basis.productIds.join("|") === script.productIds.join("|") && placeFits(basis.placeId, places);
 
 export function listFitsPlan(list: ShotList, live: Pick<LivePlan, "keyframes" | "routes">) {
   const ids = (xs: { id: string }[]) =>

@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Series có thể để AI tự thêm bối cảnh hợp với từng kịch bản khi dàn dựng.",
   "Công tắc, ô tích và thanh tiến độ dùng màu trung tính; màu xanh chỉ còn ở nút chính.",
   "Bước Tải xuống hiện các video thành một danh sách như Kịch bản và Dàn dựng: bấm một dòng để xem, tích ô để chọn tải.",
   "Khi mở khung chat, thanh các bước và các nút vẫn nằm trên một dòng.",

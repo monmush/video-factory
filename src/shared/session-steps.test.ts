@@ -4,12 +4,14 @@ import type { Script, Session } from "./ipc";
 import { AUTO_MODELS } from "./models";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import { builtinRecipe } from "./recipe";
+import { onlyPlace } from "./series-place";
 import { jobNeedsYou, sessionSteps } from "./session-steps";
 import { readShotList } from "./shot-list";
 import { answer, CTX, LINES, PRODUCTS } from "./shot-list.fixture";
 import { applyLivePlan, newJob, type VideoJob } from "./video-job";
 
 const ROOM = "room";
+const AT_ROOM = onlyPlace(ROOM);
 const script = (id: string, fields: Partial<Script> = {}): Script => ({
   id,
   title: id,
@@ -94,12 +96,12 @@ describe("sessionSteps", () => {
   const finishedOnly = scripts.filter((s) => s.id !== "c");
 
   it("counts scripts that are not failed or deleted", () => {
-    const steps = sessionSteps(session(), scripts, new Map(), ROOM);
+    const steps = sessionSteps(session(), scripts, new Map(), AT_ROOM);
     expect(steps.scripts).toBe(3);
   });
 
   it("keeps the scripts step open while a finished script waits to be staged", () => {
-    const steps = sessionSteps(session(), finishedOnly, new Map([["a", staged("a")]]), ROOM);
+    const steps = sessionSteps(session(), finishedOnly, new Map([["a", staged("a")]]), AT_ROOM);
     expect(steps).toMatchObject({
       scriptsDone: false,
       stageable: true,
@@ -117,7 +119,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", staged("b")],
       ]),
-      ROOM,
+      AT_ROOM,
     );
     expect(steps).toMatchObject({ scriptsDone: true, toStage: 0, unstarted: 2, staged: 2 });
   });
@@ -130,7 +132,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", staged("b")],
       ]),
-      ROOM,
+      AT_ROOM,
     );
     expect(steps.scriptsDone).toBe(false);
   });
@@ -148,7 +150,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", staged("b")],
       ]),
-      ROOM,
+      AT_ROOM,
     );
     expect(steps).toMatchObject({ scriptsDone: false, toStage: 1, staged: 1 });
   });
@@ -161,7 +163,7 @@ describe("sessionSteps", () => {
         ["a", staged("a")],
         ["b", job("idle", { planning: true })],
       ]),
-      ROOM,
+      AT_ROOM,
     );
     expect(steps).toMatchObject({ toStage: 0, staging: 1, staged: 1 });
   });
@@ -174,7 +176,7 @@ describe("sessionSteps", () => {
         ["a", staged("a", { status: "running" })],
         ["b", staged("b")],
       ]),
-      ROOM,
+      AT_ROOM,
     );
     expect(steps).toMatchObject({ scriptsDone: true, unstarted: 1, staged: 1, sent: 1 });
   });
@@ -184,7 +186,7 @@ describe("sessionSteps", () => {
       session(),
       [...finishedOnly, script("f")],
       new Map([["b", staged("b")]]),
-      ROOM,
+      AT_ROOM,
       new Set(["a", "b"]),
     );
     expect(steps).toMatchObject({
@@ -204,7 +206,7 @@ describe("sessionSteps", () => {
         ["a", job("done")],
         ["b", job("running")],
       ]),
-      ROOM,
+      AT_ROOM,
     );
     expect(steps).toMatchObject({ sent: 2, done: 1, waiting: 0, running: 1 });
   });
@@ -214,7 +216,7 @@ describe("sessionSteps", () => {
       session({ approvedAt: "2026-01-02T00:00:00Z", committedScriptIds: ["a", "b"] }),
       scripts,
       new Map([["a", job("running")]]),
-      ROOM,
+      AT_ROOM,
     );
     expect(steps.waiting).toBe(1);
   });
@@ -224,7 +226,7 @@ describe("sessionSteps", () => {
       session({ approvedAt: "2026-01-02T00:00:00Z", committedScriptIds: ["a"] }),
       scripts,
       null,
-      ROOM,
+      AT_ROOM,
     );
     expect(steps).toMatchObject({
       scriptsDone: false,
@@ -239,12 +241,12 @@ describe("sessionSteps", () => {
 
 describe("sessionSteps while a script is shortened", () => {
   it("keeps the script on the Dàn dựng step and in its count", () => {
-    const before = sessionSteps(session(), [script("a"), script("b")], new Map(), ROOM);
+    const before = sessionSteps(session(), [script("a"), script("b")], new Map(), AT_ROOM);
     const during = sessionSteps(
       session(),
       [script("a"), script("b", { status: "writing", changing: "length" })],
       new Map(),
-      ROOM,
+      AT_ROOM,
     );
     expect(during.unstarted).toBe(before.unstarted);
     expect(during.scriptsDone).toBe(false);

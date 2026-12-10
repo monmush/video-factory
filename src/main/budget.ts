@@ -52,7 +52,7 @@ import {
 import { lengthFit, scriptSeconds } from "../shared/pace";
 import { committedIds, finishedScripts } from "../shared/ready-check";
 import { GUIDE_LENGTH_CHOICES, guideFromText, seriesTargetSec } from "../shared/series-guide";
-import { seriesPlaceId } from "../shared/series-place";
+import { seriesPlaces } from "../shared/series-place";
 import { stageable } from "../shared/staging-status";
 import { followSeriesModels, type VideoJob } from "../shared/video-job";
 import { record } from "./activity";
@@ -278,7 +278,7 @@ async function priceLines(sessionId: string) {
     jobOf: (id) => jobs.get(id),
     usdOfSeconds: (sec) => priceBeforeStagingUsd(pricing, sec, series.budget?.usd),
     seriesTargetSec: seriesTargetSec(series),
-    seriesPlaceId: seriesPlaceId(series, ws.assets),
+    places: seriesPlaces(series, ws.assets),
     budgetUsd,
   });
   return { series, jobs, lines, sent: new Set(committedIds(session, allScripts)) };

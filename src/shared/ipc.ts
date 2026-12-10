@@ -34,6 +34,7 @@ export interface Series {
   models?: SeriesModels;
   budget?: SeriesBudget;
   reuseMaterial?: boolean;
+  inventPlaces?: boolean;
   bookends?: SeriesBookends;
   productChoice?: ProductChoice;
   pinnedAt?: string;
@@ -324,6 +325,7 @@ export interface SeriesInput {
   environmentIds: string[];
   models?: SeriesModels;
   reuseMaterial?: boolean;
+  inventPlaces?: boolean;
 }
 
 export type SeriesUpdate = {

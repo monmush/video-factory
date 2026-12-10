@@ -7,6 +7,7 @@ import {
 import type { Script, ScriptLine } from "./ipc";
 import { type JobModels, type SeriesModels, sameModels } from "./models";
 import type { RestageBasis } from "./restage";
+import { placeFits, type SeriesPlaces } from "./series-place";
 import { wishesChanged } from "./staging-status";
 import { modelsOf, type VideoJob } from "./video-job";
 import { isRoleModelId, type VideoModelId } from "./video-models";
@@ -59,15 +60,14 @@ type StagedSource = Pick<
 export const stagingCarriesAsIs = (
   source: StagedSource,
   copy: Pick<Script, "lines" | "productIds">,
-  placeId: string | null,
+  places: SeriesPlaces,
   copyModels: JobModels,
 ): boolean =>
   Boolean(source.plan) &&
   !source.planning &&
   !source.dubbed &&
   source.useEnvironment &&
-  placeId !== null &&
-  source.placeId === placeId &&
+  placeFits(source.placeId, places) &&
   sameSpokenLines(source.lines, copy.lines) &&
   !productChanged(source, copy) &&
   !wishesChanged(source, anchoredDirection(source.direction, copy.lines)) &&
