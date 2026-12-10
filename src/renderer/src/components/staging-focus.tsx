@@ -1183,7 +1183,7 @@ function References({
       Ảnh tham chiếu
       <ul className="flex flex-wrap gap-3">
         {frames.map((frame) => (
-          <li key={frame.id} className="flex items-center gap-2">
+          <li key={frame.id} className="flex w-32 flex-col gap-1.5">
             <Thumb url={pictureOf(job, frame)} onView={(from) => onView(frame, from)} />
             {describe(frame)}
           </li>
@@ -1196,8 +1196,8 @@ function References({
 function Thumb({ url, onView }: { url: string | null; onView: (from: HTMLElement) => void }) {
   if (!url) {
     return (
-      <span className="flex h-16 w-9 shrink-0 items-center justify-center rounded-md border bg-muted">
-        <ImageIcon className="size-3.5" aria-hidden />
+      <span className="flex aspect-[9/16] w-full items-center justify-center rounded-lg border bg-muted">
+        <ImageIcon className="size-5" aria-hidden />
       </span>
     );
   }
@@ -1205,7 +1205,7 @@ function Thumb({ url, onView }: { url: string | null; onView: (from: HTMLElement
     <button
       type="button"
       aria-label="Xem ảnh"
-      className="h-16 w-9 shrink-0 cursor-zoom-in overflow-hidden rounded-md border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="aspect-[9/16] w-full cursor-zoom-in overflow-hidden rounded-lg border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={(e) => onView(e.currentTarget)}
     >
       <img src={url} alt="" loading="lazy" draggable={false} className="size-full object-cover" />

@@ -12,6 +12,7 @@ export const nextBuildChanges: string[] = [
   "Menu mô hình video cũng chia hai nhóm Tiêu chuẩn và Tiết kiệm, mỗi nhóm có một mô hình Đề xuất.",
   "Có thêm HeyGen Video, mô hình video giá rẻ, được đề xuất trong nhóm Tiết kiệm.",
   "Khi có ngân sách, Tự động chọn Veo 3.1 Lite hoặc HeyGen Video thay cho MiniMax H3 Max Turbo, vì hai mô hình này nói tiếng Việt chuẩn hơn.",
+  "Ảnh tham chiếu trong Dàn dựng hiện to hơn, dễ xem hơn.",
 ];
 
 const RELEASES: Release[] = [
