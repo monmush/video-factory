@@ -5,13 +5,8 @@ import {
   type Asset,
   type AssetKind,
   type CoreAngle,
-  type ImageOrigin,
-  type ImageRef,
   MAX_CHARACTER_IMAGES,
   type MadePicture,
-  mediaUrl,
-  type PictureMade,
-  type PlaceFinding,
   type StagedImage,
 } from "@shared/ipc";
 import {
@@ -21,7 +16,6 @@ import {
   referenceAfterRemove,
   referenceAfterReplace,
 } from "@shared/picture-composer";
-import type { PictureKind } from "@shared/picture-prompt";
 import {
   findingLabel,
   findingReason,
@@ -38,13 +32,18 @@ import {
   voiceKey,
 } from "@shared/voices";
 import { ImagePlus, LoaderCircle, Sparkles, Star, TriangleAlert, Upload, X } from "lucide-react";
-import { type DragEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ANGLE_LABELS, ASSET_KINDS } from "@/lib/asset-kinds";
 import { errorMessage } from "@/lib/errors";
 import { usePaidTextAi } from "@/lib/text-ai";
 import { cn } from "@/lib/utils";
 import { refreshWorkspace, useWorkspace } from "@/lib/workspace";
+import type { DraftImage } from "./asset-dialog/draft-image";
+import { fromAsset, fromStaged, toRef, usesComposer } from "./asset-dialog/draft-image";
+import { Field } from "./asset-dialog/field";
+import type { CleanReview } from "./asset-dialog/review-card";
+import { ReviewCard } from "./asset-dialog/review-card";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { PictureComposer, type PictureReference } from "./picture-composer";
 import { PictureSlots } from "./picture-slots";
@@ -55,62 +54,6 @@ import { Input } from "./ui/input";
 import { Tabs, TabsList, TabsTab } from "./ui/tabs";
 import { Textarea } from "./ui/textarea";
 import { VoiceField } from "./voice-field";
-
-interface DraftImage {
-  key: string;
-  ref: ImageRef;
-  url: string;
-  origin: ImageOrigin;
-  angle?: AngleId;
-  check?: PlaceFinding | null;
-  original?: DraftImage;
-  isCutout?: boolean;
-  made?: PictureMade;
-}
-
-const usesComposer = (kind: AssetKind): kind is PictureKind =>
-  kind === "environment" || kind === "character";
-
-const fromStaged = (
-  s: StagedImage,
-  origin: ImageOrigin = "upload",
-  angle?: AngleId,
-): DraftImage => ({
-  key: s.id,
-  ref: { source: "staged", id: s.id },
-  url: s.url,
-  origin,
-  angle,
-});
-
-const fromAsset = (asset: Asset): DraftImage[] =>
-  asset.images.map((img) => {
-    const isCutout = Boolean(img.cutout) && img.cutout?.file === img.file;
-    return {
-      key: img.id,
-      ref: { source: "asset", assetId: asset.id, id: img.id },
-      url: mediaUrl.asset(asset.id, img.file),
-      origin: img.origin ?? "upload",
-      angle: img.angle,
-      check: img.placeCheck,
-      isCutout,
-      made: img.made,
-      original: img.original && {
-        key: img.id,
-        ref: { source: "asset", assetId: asset.id, id: img.id, restore: true },
-        url: mediaUrl.asset(asset.id, img.original.file),
-        origin: img.original.origin ?? "upload",
-        angle: img.angle,
-        check: img.original.placeCheck ?? null,
-      },
-    };
-  });
-
-const toRef = (image: DraftImage): ImageRef => {
-  if (image.ref.source === "staged")
-    return { ...image.ref, origin: image.origin, angle: image.angle, made: image.made };
-  return { ...image.ref, angle: image.angle };
-};
 
 export function AssetDialog({
   open,
@@ -164,13 +107,6 @@ export function AssetDialog({
 }
 
 type CloseGuard = "work-in-flight" | "unsaved-ai" | null;
-
-type CleanReview = {
-  key: string;
-  image: StagedImage;
-  check: PlaceFinding | null;
-  note: string | null;
-};
 
 type Reference = ReferenceChoice<PictureReference>;
 
@@ -1220,101 +1156,5 @@ function AssetForm({
       {usesComposer(kind) ? composerBody : productBody}
       {rest}
     </>
-  );
-}
-
-function ReviewCard({
-  review,
-  original,
-  thumbRef,
-  onView,
-  onDiscard,
-  onAccept,
-}: {
-  review: CleanReview;
-  original: DraftImage;
-  thumbRef: (id: string) => (el: HTMLImageElement | null) => void;
-  onView: (images: Omit<ViewerImage, "origin">[], index: number) => void;
-  onDiscard: () => void;
-  onAccept: () => void;
-}) {
-  const pair: Omit<ViewerImage, "origin">[] = [
-    { url: original.url, label: "Ảnh gốc" },
-    { url: review.image.url, label: "Ảnh đã làm sạch" },
-  ];
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-background p-2">
-      <div className="grid grid-cols-2 gap-2">
-        {pair.map((image, n) => (
-          <button
-            key={image.url}
-            type="button"
-            aria-label="Xem ảnh lớn"
-            className="relative cursor-zoom-in rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => onView(pair, n)}
-          >
-            <img
-              ref={thumbRef(`review:${image.url}`)}
-              src={image.url}
-              alt=""
-              className="aspect-[4/3] w-full rounded-md bg-muted object-contain"
-              draggable={false}
-            />
-            {n === 1 && (
-              <span className="absolute top-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-2xs font-medium text-white">
-                AI
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="flex min-w-0 flex-1 flex-col text-xs">
-          {findingLabel(review.check) && (
-            <span className="text-warning-foreground">{findingLabel(review.check)}</span>
-          )}
-          {review.note && <span className="text-muted-foreground">{review.note}</span>}
-        </span>
-        <Button variant="ghost-muted" size="sm" onClick={onDiscard}>
-          Bỏ
-        </Button>
-        <Button size="sm" onClick={onAccept}>
-          Dùng ảnh này
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  htmlFor,
-  hint,
-  invalid,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  hint?: string;
-  invalid?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={htmlFor} className="font-medium">
-        {label}
-      </label>
-      {children}
-      {hint && (
-        <p
-          className={cn(
-            "text-xs",
-            invalid ? "text-destructive-foreground" : "text-muted-foreground",
-          )}
-        >
-          {hint}
-        </p>
-      )}
-    </div>
   );
 }
