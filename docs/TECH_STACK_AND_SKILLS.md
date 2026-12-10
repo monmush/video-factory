@@ -40,6 +40,8 @@ Originally recorded 2026-11-09 from the owner's explicit choices. Updated 2026-1
 
 ```
 src/main/       Electron main process: window, IPC handlers, store, providers, settings
+  video/runner/  the video runner, one module per concern (state, store, scheduler, one per paid step, staging, delivery); `video/runner.ts` is its public entry
+  chat/tools/    the assistant's tools by domain; `chat/tools.ts` lists them in order
 src/preload/    contextBridge exposing window.hyan.invoke (allow-listed channels only)
 src/shared/     IPC contract and domain types shared by both sides
 src/renderer/   React app: router.tsx, components/ (shell + ui primitives), screens/, lib/

@@ -85,7 +85,7 @@ Asked after the test round of 28 November: an operator who is not satisfied with
 - **"Tạo bản khác"** in a video card's menu lists the models that can make a speaking clip (the one in use is marked "đang dùng"; picking it gives another take on the same model). It duplicates the script as above, sends the copy to video and sets its models: the source's models with the chosen speaking model. Scenes without speech move to the chosen model too when the source made both kinds of clip on one model; otherwise they keep theirs (`anotherTakeModels` in `src/shared/copy-job.ts`). Nothing is paid until the hold on the new card, at its own full price.
 - A new take is an independent attempt, as with new versions: pictures and clips are made fresh. Reusing the source's pictures when only the video model changes is not built.
 
-Code: `src/shared/copy-job.ts`, `carryToCopy` / `pickModel` in `src/main/video/runner.ts`, channels `board:duplicate`, `video:models`, `video:another`.
+Code: `src/shared/copy-job.ts`, `carryToCopy` / `pickModel` in `src/main/video/runner/`, channels `board:duplicate`, `video:models`, `video:another`.
 
 ## Auto mode on the Video tab (agreed and built 13 November)
 

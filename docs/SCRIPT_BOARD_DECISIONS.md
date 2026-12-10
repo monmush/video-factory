@@ -15,7 +15,7 @@ A content staffer at the pilot client whose main work is the human channel. On t
 
 ## Script card
 
-A script is read and edited by opening it from the table (see "One list for Kịch bản and Dàn dựng" below). The opened script is `ScriptCard` in `src/renderer/src/components/script-board.tsx`.
+A script is read and edited by opening it from the table (see "One list for Kịch bản and Dàn dựng" below). The opened script is `ScriptCard` in `src/renderer/src/components/script-board/card.tsx`.
 
 - It shows the title, the dialogue as speaker turns, the product featured and the estimated length (`43 giây`, neutral, never coloured, no "~").
 - Title: the main idea, at most 8 words. Hook: the opening question or surprise, at most 14 words, never a story summary.

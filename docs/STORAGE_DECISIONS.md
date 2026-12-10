@@ -4,7 +4,7 @@ Owns what the app keeps on the Mac, what it deletes by itself and when, and how 
 
 **Status.** Updated 10 December 2026. Built 4 December 2026 and driven in the built app in fixture mode on a copy of real data; reviewed once and the findings fixed. Part 1 changes nothing the operator can do. Part 2 (archiving a batch) was agreed with the owner the same day. Not yet run on the data folder in use.
 
-Code: `src/shared/video-storage.ts` (which files a finished video no longer needs and which a packed video keeps; pure, tested), `src/main/video/trim.ts`, `src/main/storage.ts` (the pass, the sizes), `src/main/storage-rules.ts` (pure rules, tested), `src/main/share-file.ts`, `src/shared/disk-room.ts` and `src/main/disk-space.ts` (room before paid work), `src/shared/archive.ts` (the 14 days), `src/main/ipc-activity.ts` (what counts as work on a batch), the archive pass in `src/main/video/runner.ts` (`packArchivedVideos`).
+Code: `src/shared/video-storage.ts` (which files a finished video no longer needs and which a packed video keeps; pure, tested), `src/main/video/trim.ts`, `src/main/storage.ts` (the pass, the sizes), `src/main/storage-rules.ts` (pure rules, tested), `src/main/share-file.ts`, `src/shared/disk-room.ts` and `src/main/disk-space.ts` (room before paid work), `src/shared/archive.ts` (the 14 days), `src/main/ipc-activity.ts` (what counts as work on a batch), the archive pass in `src/main/video/runner/` (`packArchivedVideos`).
 
 ## What was measured
 

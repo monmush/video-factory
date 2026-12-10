@@ -1,6 +1,6 @@
 # Video generation — as built, updated 10 December 2026
 
-Owns how an approved script becomes a video: the plan (recipe, shot list, build), the paid steps, what the Video tab shows meanwhile, and the stop, resume and never-pay-twice rules. What happens before committing: [scripts to videos](VIDEO_COMMIT_DECISIONS.md). Directing rules: [directing rules](DIRECTING_RULES.md). Code: `src/shared/video-job.ts` (pure job logic, tested), `src/shared/recipe.ts`, `shot-list.ts`, `build-direction.ts`, `src/main/video/` (director, runner, provider steps, FFmpeg), `src/renderer/src/components/videos.tsx`.
+Owns how an approved script becomes a video: the plan (recipe, shot list, build), the paid steps, what the Video tab shows meanwhile, and the stop, resume and never-pay-twice rules. What happens before committing: [scripts to videos](VIDEO_COMMIT_DECISIONS.md). Directing rules: [directing rules](DIRECTING_RULES.md). Code: `src/shared/video-job.ts` (pure job logic, tested), `src/shared/recipe.ts`, `shot-list.ts`, `build-direction.ts`, `src/main/video/` (director, runner, provider steps, FFmpeg), `src/renderer/src/components/videos/`.
 
 **25 November 2026: one way of making videos.** The video model speaks every line (section "The video model speaks" below, formerly "Native voice", is the only path); the separate voice step, lip-sync models and Quality levels are removed, and a series names its picture and video model ([scripts to videos](VIDEO_COMMIT_DECISIONS.md), "Models, named"). Earlier history below (the status paragraph, measurements) refers to the old way.
 
@@ -42,7 +42,7 @@ Not built: a recipe made by an AI session with read-only planning tools (per ser
 7. **Background sound** (a few cents): unchanged; one ambience for the place and spot sounds on a few shots that do not speak (`src/shared/sound.ts`, `src/main/video/sounds.ts`, generated effects at $0.002/s).
 8. **Assembly** (free, local): each clip cut to its place, joined, the dialogue laid underneath with the holds' silence, the mix levelled, subtitles burned in. Subtitle words are spread across each line by length.
 
-While the series has no downloaded video yet, the first paid step of a planned video stops at a pause after the stills ("Xem cảnh chính"); later videos of the series do not pause (`pause` in `settleStaged`, `src/main/video/runner.ts`). The first hold is "Giữ để tạo các cảnh chính", the second "Giữ để tạo video". A finished video can be fixed in place except for its speech: [reviewing and fixing videos](VIDEO_REVIEW_DECISIONS.md). Files live in the session's media folder under `videos/<scriptId>/`.
+While the series has no downloaded video yet, the first paid step of a planned video stops at a pause after the stills ("Xem cảnh chính"); later videos of the series do not pause (`pause` in `settleStaged`, `src/main/video/runner/`). The first hold is "Giữ để tạo các cảnh chính", the second "Giữ để tạo video". A finished video can be fixed in place except for its speech: [reviewing and fixing videos](VIDEO_REVIEW_DECISIONS.md). Files live in the session's media folder under `videos/<scriptId>/`.
 
 **Jobs saved before 25 November 2026** (`migrateJob`, `src/shared/video-job.ts`, job versions before 3; the current version is 4): a video made by the video model keeps working, with `models.video` from its old level (Nhanh: MiniMax H3 Max, otherwise Wan 3.0; Veo is gone) and `models.image` GPT Image 2.6. A finished video made the old way is kept to watch (`dubbed`). An unfinished one made the old way is reset to a fresh, not-started video (`oldFiles`: its folder is never deleted, new files use a new revision).
 
@@ -99,7 +99,7 @@ What the limit buys, estimated by replaying real step times (a picture 30 s, a s
 
 Seen in the built app in fixture mode (2 December 2026): four videos took 38 s with the first done after 28 s, as fast as a video alone, and stop, failure and shared work behaved as described above. Nothing has run live, so the real speed-up and the scaled polling are unproven.
 
-Code: `src/shared/video-queue.ts`, `src/shared/shared-material.ts`, `pump` / `stopAll` / `pictureFromAnotherVideo` / `clipFromAnotherVideo` in `src/main/video/runner.ts`, channel `video:stop-all`, `BatchProgress` in `src/renderer/src/components/videos.tsx`.
+Code: `src/shared/video-queue.ts`, `src/shared/shared-material.ts`, `pump` / `stopAll` / `pictureFromAnotherVideo` / `clipFromAnotherVideo` in `src/main/video/runner/`, channel `video:stop-all`, `BatchProgress` in `src/renderer/src/components/videos/`.
 
 ## A batch left running (2 December 2026; built, seen in fixture mode only)
 
@@ -124,7 +124,7 @@ Not tried: a real sleep of the Mac (idle or lid), so the wake event and the firs
 
 Not built: a batch that finished while the app was closed is not announced when it reopens; after a restart in the middle of a batch the notice counts only the videos still being made then; holding back on battery or in Low Power Mode; a sound; an estimate of when the whole batch will be done.
 
-Code: `src/main/unattended.ts`, `src/shared/batch-outcome.ts`, `gaveNoAnswerInTime` in `src/shared/request-deadline.ts`, `keepsRunnerBusy` in `src/shared/paid-work.ts`, `noticeMaking` / `wokeUp` and the poll functions in `src/main/video/runner.ts`, `showVideos` in `src/main/index.ts`, event `session:show-videos`.
+Code: `src/main/unattended.ts`, `src/shared/batch-outcome.ts`, `gaveNoAnswerInTime` in `src/shared/request-deadline.ts`, `keepsRunnerBusy` in `src/shared/paid-work.ts`, `noticeMaking` / `wokeUp` and the poll functions in `src/main/video/runner/`, `showVideos` in `src/main/index.ts`, event `session:show-videos`.
 
 ## Video tab
 

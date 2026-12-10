@@ -4,7 +4,7 @@ Updated 10 December 2026 (Tải xuống uses the shared table; the series page s
 
 ## Fixing a video after seeing it — agreed with the owner and built, 13 November 2026
 
-Driven end to end in fixture mode on a copy of the real data, with the real chat on Claude. **No fix has run live yet**, so how a remade shot or still actually looks is unproven. Code: `src/shared/video-fix.ts` (pure, tested), `src/main/video/runner.ts`, `src/main/video/look.ts`, chat tools in `src/main/chat/tools.ts`, `src/renderer/src/components/videos.tsx`.
+Driven end to end in fixture mode on a copy of the real data, with the real chat on Claude. **No fix has run live yet**, so how a remade shot or still actually looks is unproven. Code: `src/shared/video-fix.ts` (pure, tested), `src/main/video/runner/`, `src/main/video/look.ts`, chat tools in `src/main/chat/tools/`, `src/renderer/src/components/videos/`.
 
 ### Who and why
 
@@ -80,7 +80,7 @@ Built and checked in fixture mode only; not yet used by an operator. One paid pr
 
 ## Learned preferences ("Ghi nhớ") — agreed and built, 13 November 2026
 
-Results should improve with use: what an operator says they like or dislike is kept and applied to later scripts and videos. Code: `src/shared/notes.ts` (pure, tested), `src/main/store.ts`, chat tools `list_notes`, `save_note`, `remove_note` in `src/main/chat/tools.ts` (they replace `save_series_direction`; old transcripts keep their saved row labels), rules in `src/main/chat/runtime.ts`, `src/renderer/src/components/notes-list.tsx`. Built and driven in fixture mode only; the chat's judgement (when to offer, area, wording, duplicates) needs the real chat.
+Results should improve with use: what an operator says they like or dislike is kept and applied to later scripts and videos. Code: `src/shared/notes.ts` (pure, tested), `src/main/store.ts`, chat tools `list_notes`, `save_note`, `remove_note` in `src/main/chat/tools/` (they replace `save_series_direction`; old transcripts keep their saved row labels), rules in `src/main/chat/runtime.ts`, `src/renderer/src/components/notes-list.tsx`. Built and driven in fixture mode only; the chat's judgement (when to offer, area, wording, duplicates) needs the real chat.
 
 - **A note** is one short sentence in the operator's language, saying what to do, with an area (`script` wording and story, `picture` look, staging and shots, `voice`, `editing` pacing, holds, subtitles), a scope (this series, or every series), when it was saved, and where from (session, script, the operator's own words).
 - **Storage.** Series notes on the series, all-series notes in the workspace. The series' direction (`guidance`) stays the operator's own text; nothing was migrated.
@@ -111,7 +111,7 @@ Asked after the test round of 28 November.
 
 ## Step 4 "Tải xuống": watch, select, save — built 3 December 2026
 
-Replaces the "Tải video xuống" dialog of 20 November. Code: `src/shared/download.ts` and `src/shared/video-export.ts` (pure, tested), `pickVideos`, `setPickedTempo` and `saveFinals` in `src/main/video/runner.ts`, `src/main/save-folder.ts`, `src/renderer/src/components/download-step.tsx`, `download-player.tsx`, `download-fullscreen.tsx`. Driven in fixture mode on a copy of the data with real key and mouse input; saving was run with the folder picker stubbed. Not seen: a real batch of 30, and a fix clearing the marks in the running app (unit-tested). The faster selection, the batch folder, the remembered folder and the speed for all ticked videos (below) were driven the same way; the real folder picker and Finder opening were not seen.
+Replaces the "Tải video xuống" dialog of 20 November. Code: `src/shared/download.ts` and `src/shared/video-export.ts` (pure, tested), `pickVideos`, `setPickedTempo` and `saveFinals` in `src/main/video/runner/`, `src/main/save-folder.ts`, `src/renderer/src/components/download-step.tsx`, `download-player.tsx`, `download-fullscreen.tsx`. Driven in fixture mode on a copy of the data with real key and mouse input; saving was run with the folder picker stubbed. Not seen: a real batch of 30, and a fix clearing the marks in the running app (unit-tested). The faster selection, the batch folder, the remembered folder and the speed for all ticked videos (below) were driven the same way; the real folder picker and Finder opening were not seen.
 
 ### Why a step of its own
 

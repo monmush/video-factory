@@ -74,14 +74,14 @@ Rebuilt 9 December 2026, late, on branch `t3/format-aware-model-budget`. Before,
   - A length the operator picked is saved once the direction has been drafted (`budgetOnceDrafted` through `setBudget`, or `lengthOnceDrafted` without a budget), because writing a length earlier would stop the drafting. It wins over a length stated in the description; without one, the drafted length stays, even over the budget. If the operator changes the budget in the meantime, the budget step is skipped.
   - From outside, `create_series` takes `budget_usd` (with `target_seconds` as its length) through the same path.
 - **Any amount above zero is accepted.** Until 9 December, night, an amount below the shortest video on the cheapest models was refused (`budgetTooSmall`). Nothing downstream needs that refusal: Tự động takes the cheapest combination, the director gets its floor, and every video waits for a choice or at its ceiling. The "Giá mỗi video" row shows the red price with no action, so the operator raises the amount.
-- **A budget belongs to the series.** `set_budget`, `set_models` and `read_prices` work with a series id alone, from outside and in the chat. Tools that offer this have `withoutSession` in `src/main/chat/tools.ts`; outside, their `session` argument is then optional.
+- **A budget belongs to the series.** `set_budget`, `set_models` and `read_prices` work with a series id alone, from outside and in the chat. Tools that offer this have `withoutSession` in `src/main/chat/tools/`; outside, their `session` argument is then optional.
 - **The lengths** are the series "Độ dài" choices (`GUIDE_LENGTH_CHOICES` and `lengthChoices`), one list for the series page and the home form.
 - **Activity log:** `budget-set` records the amount, the length, the models in effect and the price per video.
 - **A floor under the director limits** (9 December, night). Under a budget the estimate assumed the director gets only the pictures and moving seconds the amount leaves (`limitsFromBudget`), so for a format without talking clips every length "fit": at $1.50 a narrated video of 3 min 30 was priced $1.50 with about seven pictures, not a usable video. Now the limits never go below `SHARE_OF_FULL_VIDEO_KEPT_UNDER_BUDGET` (half) of what the same video gets without a budget: pictures and moving seconds of the typical shape in the limits given to the director, and the picture and moving parts of the learned price in the estimate (`priceBeforeStagingUsd`). The moving-second floor is set aside before the pictures are counted. A length that needs less than that is over the budget, shown with its floor price. Brand-neutral: the same share for every format and series.
 
 ## A video's ceiling
 
-`src/shared/cost/ceiling.ts`; the runner in `src/main/video/runner.ts`.
+`src/shared/cost/ceiling.ts`; the runner in `src/main/video/runner/`.
 
 - **Fixed once, when spending starts or goes on**, and stored as `job.ceilingUsd`. One decision for every start (`startUnderBudget`, `src/shared/cost/budget-start.ts`; the runner's `spendingStarts` for the hold button, "Giữ để tạo hết", orders, `make_videos` and the assistant):
   - normally, the budget × 1.3 (`ceilingOfBudget`, the same 30% room as the batch maximum);
