@@ -80,6 +80,7 @@ import { agentWork } from "@/lib/wow-mode";
 import { BoardToast } from "./board-notice";
 import { LineEditor } from "./line-editor";
 import { ProductPicker } from "./product-picker";
+import { ScriptsToolbar } from "./scripts-toolbar";
 import { Button } from "./ui/button";
 import {
   ContextMenu,
@@ -89,14 +90,12 @@ import {
 } from "./ui/context-menu";
 import { Input } from "./ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
-import { VideoParts } from "./video-parts";
+import { OpenedHeader } from "./video-parts";
 import {
-  BackToList,
   type ListPlace,
   NUMBER_CELL,
   placeIn,
   returnToRow,
-  StepThrough,
   VersionControl,
   type VideoColumn,
   VideoRow,
@@ -485,7 +484,7 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
     <section
       ref={root}
       aria-label="Bảng kịch bản"
-      className="relative min-h-full px-6 pt-2 pb-8"
+      className={cn("relative min-h-full", !openedScript && "px-6 pt-2 pb-8")}
       onPointerDown={onBoardPointerDown}
       onKeyDown={(e) => {
         if (e.key === "Escape" && selected.length) setSelection([]);
@@ -499,7 +498,7 @@ export function ScriptBoard({ sessionId }: { sessionId: string }) {
         />
       )}
       {openedScript ? (
-        <div className="mx-auto max-w-6xl">
+        <div className="min-h-full">
           <ScriptCard
             key={openedScript.id}
             script={openedScript}
@@ -830,22 +829,18 @@ function ScriptCard({
       <article
         data-reader={script.id}
         {...agentWork(`script:${script.id}`, writing && "Viết kịch bản")}
-        className="group relative flex flex-col rounded-xl border bg-card p-4 shadow-xs/5"
+        className="group relative flex min-h-full flex-col"
         {...shared.dragProps(script, number)}
       >
-        <header className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center gap-2 rounded-t-xl border-b bg-card px-4 py-2.5">
-          <BackToList place={place} />
-          <h3 className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-              #{number}
-            </span>
-            {script.title ? (
-              <span className="line-clamp-2 leading-snug font-semibold" data-selectable>
-                {script.title}
-              </span>
-            ) : (
-              <Bars count={1} className="w-40 self-center" />
-            )}
+        <OpenedHeader
+          sessionId={shared.sessionId}
+          script={script}
+          number={number}
+          place={place}
+          current="scripts"
+          previousLabel="Kịch bản trước"
+          nextLabel="Kịch bản sau"
+          marks={
             <span className="flex shrink-0 items-center gap-1.5 self-center text-xs text-muted-foreground">
               <VersionControl
                 sessionId={shared.sessionId}
@@ -857,159 +852,169 @@ function ScriptCard({
               {isRef && <RefMark />}
               {script.pinned && <Pin className="size-3 shrink-0" aria-label="Đã ghim" />}
             </span>
-          </h3>
-          <div className="flex shrink-0 items-center gap-3 text-xs">
-            {writingSibling && <WorkBadge text="Đang viết bản mới" />}
-            <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
-            {(script.changing === "length" || script.notShortened) && (
-              <ShortenBadge failed={!script.changing} />
-            )}
-          </div>
-          <VideoParts sessionId={shared.sessionId} script={script} current="scripts" />
-          <StepThrough place={place} previousLabel="Kịch bản trước" nextLabel="Kịch bản sau" />
-          <ScriptMenu script={script} shared={shared} />
-        </header>
-
-        {script.lines.length > 0 ? (
-          <div className="relative mt-3">
-            <dl
-              key={revealAt ?? "quiet"}
-              className={cn(
-                "grid cursor-text grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 leading-relaxed transition-opacity",
-                writing && "opacity-45",
-              )}
-              data-selectable
-            >
-              {withOccurrenceKeys(shownLines, (line) => line.text).map(({ item: line, key }, i) => {
-                const style: CSSProperties | undefined = reveal
-                  ? { animationDelay: `${i * 70}ms` }
-                  : undefined;
-                return (
-                  <Fragment key={editing?.index === i ? `editing-${i}` : key}>
-                    <dt className={cn("text-muted-foreground", reveal && "line-in")} style={style}>
-                      {speaker(line)}
-                    </dt>
-                    <dd className={cn(reveal && "line-in")} style={style}>
-                      {editing?.index === i && lineEditable ? (
-                        <LineEditor
-                          label={`Lời thoại ${i + 1}`}
-                          initial={editing.text}
-                          note={
-                            inPlace
-                              ? undefined
-                              : "Đã có video nên thay đổi lưu thành bản mới. Video cũ giữ nguyên."
-                          }
-                          onChange={(text) =>
-                            setEditing((current) => current && { ...current, text })
-                          }
-                          onSave={(keyboard) => void saveLine(keyboard)}
-                          onCancel={() => closeLine(true)}
-                          onRemove={script.lines.length > 1 ? () => void removeLine() : undefined}
-                          onVideo={videoLine(i) !== null ? editOnVideo : undefined}
-                        />
-                      ) : (
-                        <>
-                          <LineText
-                            text={line.text}
-                            highlighted={rewrote(i)}
-                            editable={lineEditable && !saving && !removing && !editing}
-                            focusOnMount={refocusLine}
-                            index={i}
-                            onOpen={() => openLine(i)}
-                          />
-                          {draftAt(i) && (
-                            <Button
-                              variant="ghost-muted"
-                              size="xs"
-                              className="-ml-1.5"
-                              onClick={() => words.openScene(script.id, videoLine(i) as number)}
-                            >
-                              Chờ làm lại
-                            </Button>
+          }
+          menu={<ScriptMenu script={script} shared={shared} />}
+        >
+          {writingSibling && <WorkBadge text="Đang viết bản mới" />}
+          <OverBudgetPrice usd={shared.overBudgetUsd(script.id)} />
+          {(script.changing === "length" || script.notShortened) && (
+            <ShortenBadge failed={!script.changing} />
+          )}
+          <ScriptsToolbar sessionId={shared.sessionId} only={script.id} />
+        </OpenedHeader>
+        <div className="flex flex-1 flex-col px-6 pt-1 pb-8">
+          {script.lines.length > 0 ? (
+            <div className="relative mt-3">
+              <dl
+                key={revealAt ?? "quiet"}
+                className={cn(
+                  "grid cursor-text grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 leading-relaxed transition-opacity",
+                  writing && "opacity-45",
+                )}
+                data-selectable
+              >
+                {withOccurrenceKeys(shownLines, (line) => line.text).map(
+                  ({ item: line, key }, i) => {
+                    const style: CSSProperties | undefined = reveal
+                      ? { animationDelay: `${i * 70}ms` }
+                      : undefined;
+                    return (
+                      <Fragment key={editing?.index === i ? `editing-${i}` : key}>
+                        <dt
+                          className={cn("text-muted-foreground", reveal && "line-in")}
+                          style={style}
+                        >
+                          {speaker(line)}
+                        </dt>
+                        <dd className={cn(reveal && "line-in")} style={style}>
+                          {editing?.index === i && lineEditable ? (
+                            <LineEditor
+                              label={`Lời thoại ${i + 1}`}
+                              initial={editing.text}
+                              note={
+                                inPlace
+                                  ? undefined
+                                  : "Đã có video nên thay đổi lưu thành bản mới. Video cũ giữ nguyên."
+                              }
+                              onChange={(text) =>
+                                setEditing((current) => current && { ...current, text })
+                              }
+                              onSave={(keyboard) => void saveLine(keyboard)}
+                              onCancel={() => closeLine(true)}
+                              onRemove={
+                                script.lines.length > 1 ? () => void removeLine() : undefined
+                              }
+                              onVideo={videoLine(i) !== null ? editOnVideo : undefined}
+                            />
+                          ) : (
+                            <>
+                              <LineText
+                                text={line.text}
+                                highlighted={rewrote(i)}
+                                editable={lineEditable && !saving && !removing && !editing}
+                                focusOnMount={refocusLine}
+                                index={i}
+                                onOpen={() => openLine(i)}
+                              />
+                              {draftAt(i) && (
+                                <Button
+                                  variant="ghost-muted"
+                                  size="xs"
+                                  className="-ml-1.5"
+                                  onClick={() => words.openScene(script.id, videoLine(i) as number)}
+                                >
+                                  Chờ làm lại
+                                </Button>
+                              )}
+                            </>
                           )}
-                        </>
-                      )}
-                    </dd>
-                  </Fragment>
-                );
-              })}
-            </dl>
-            {writing && <div className="shimmer pointer-events-none absolute inset-0 rounded-md" />}
-            {videoError && <p className="mt-2 text-xs text-destructive-foreground">{videoError}</p>}
-          </div>
-        ) : writing ? (
-          <Bars count={5} className="mt-4" />
-        ) : (
-          <div className="mt-3 flex items-center gap-2 text-muted-foreground">
-            Chưa viết được.
-            <Button variant="outline" size="xs" onClick={() => actions.retry(script.id)}>
-              <RotateCw />
-              Thử lại
-            </Button>
-          </div>
-        )}
+                        </dd>
+                      </Fragment>
+                    );
+                  },
+                )}
+              </dl>
+              {writing && (
+                <div className="shimmer pointer-events-none absolute inset-0 rounded-md" />
+              )}
+              {videoError && (
+                <p className="mt-2 text-xs text-destructive-foreground">{videoError}</p>
+              )}
+            </div>
+          ) : writing ? (
+            <Bars count={5} className="mt-4" />
+          ) : (
+            <div className="mt-3 flex items-center gap-2 text-muted-foreground">
+              Chưa viết được.
+              <Button variant="outline" size="xs" onClick={() => actions.retry(script.id)}>
+                <RotateCw />
+                Thử lại
+              </Button>
+            </div>
+          )}
 
-        <footer className="mt-auto flex min-h-7 items-end gap-2 pt-3">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-            {(script.lines.length > 0 || script.changing) && (
-              <ProductPicker
-                script={script}
-                seriesProductIds={shared.seriesProductIds}
-                disabled={script.status !== "ready"}
-                onPick={(productId) => actions.setProduct(script.id, productId)}
-              />
-            )}
-            {seconds > 0 && (
-              <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                {formatSeconds(seconds)}
-              </span>
-            )}
-          </div>
-          <div
-            className={cn(
-              "flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100",
-              prompting && "opacity-100",
-            )}
-          >
-            {isSent && (
-              <IconAction label="Sửa" onClick={() => actions.edit(script.id)}>
-                <Pencil />
+          <footer className="mt-auto flex min-h-7 items-end gap-2 pt-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              {(script.lines.length > 0 || script.changing) && (
+                <ProductPicker
+                  script={script}
+                  seriesProductIds={shared.seriesProductIds}
+                  disabled={script.status !== "ready"}
+                  onPick={(productId) => actions.setProduct(script.id, productId)}
+                />
+              )}
+              {seconds > 0 && (
+                <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                  {formatSeconds(seconds)}
+                </span>
+              )}
+            </div>
+            <div
+              className={cn(
+                "flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100",
+                prompting && "opacity-100",
+              )}
+            >
+              {isSent && (
+                <IconAction label="Sửa" onClick={() => actions.edit(script.id)}>
+                  <Pencil />
+                </IconAction>
+              )}
+              {script.status === "ready" && (
+                <>
+                  <IconAction label="Nhân bản" onClick={() => actions.duplicate([script.id])}>
+                    <Copy />
+                  </IconAction>
+                  <IconAction label="Tạo biến thể" onClick={() => actions.variant(script.id)}>
+                    <CopyPlus />
+                  </IconAction>
+                  <IconAction
+                    label="Tùy chỉnh"
+                    pressed={prompting}
+                    onClick={() => setPrompting(!prompting)}
+                  >
+                    <WandSparkles />
+                  </IconAction>
+                </>
+              )}
+              <RefAction script={script} isRef={isRef} actions={actions} />
+              <PinAction script={script} actions={actions} />
+              <IconAction label="Xóa" onClick={() => actions.remove(script.id)}>
+                <Trash2 />
               </IconAction>
-            )}
-            {script.status === "ready" && (
-              <>
-                <IconAction label="Nhân bản" onClick={() => actions.duplicate([script.id])}>
-                  <Copy />
-                </IconAction>
-                <IconAction label="Tạo biến thể" onClick={() => actions.variant(script.id)}>
-                  <CopyPlus />
-                </IconAction>
-                <IconAction
-                  label="Tùy chỉnh"
-                  pressed={prompting}
-                  onClick={() => setPrompting(!prompting)}
-                >
-                  <WandSparkles />
-                </IconAction>
-              </>
-            )}
-            <RefAction script={script} isRef={isRef} actions={actions} />
-            <PinAction script={script} actions={actions} />
-            <IconAction label="Xóa" onClick={() => actions.remove(script.id)}>
-              <Trash2 />
-            </IconAction>
-          </div>
-        </footer>
+            </div>
+          </footer>
 
-        {prompting && (
-          <VariantForm
-            onSubmit={(direction) => {
-              actions.variant(script.id, direction);
-              setPrompting(false);
-            }}
-            onCancel={() => setPrompting(false)}
-          />
-        )}
+          {prompting && (
+            <VariantForm
+              onSubmit={(direction) => {
+                actions.variant(script.id, direction);
+                setPrompting(false);
+              }}
+              onCancel={() => setPrompting(false)}
+            />
+          )}
+        </div>
       </article>
     </ContextCardMenu>
   );

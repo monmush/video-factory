@@ -8,6 +8,7 @@ import { useStaging } from "@/lib/staging";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
+import { BackToList, type ListPlace, StepThrough } from "./video-table";
 
 const PART =
   "inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-[calc(var(--control-radius)-2px)] px-2.5 font-medium text-xs outline-none transition-colors";
@@ -87,5 +88,54 @@ export function VideoParts({
         notYet("Video", "Chưa tạo video")
       )}
     </nav>
+  );
+}
+
+export function OpenedHeader({
+  sessionId,
+  script,
+  number,
+  place,
+  current,
+  previousLabel,
+  nextLabel,
+  marks,
+  menu,
+  children,
+}: {
+  sessionId: string;
+  script: Script;
+  number: number;
+  place: ListPlace;
+  current: VideoPart;
+  previousLabel: string;
+  nextLabel: string;
+  marks?: ReactNode;
+  menu: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header className="@container sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
+      <BackToList place={place} />
+      <h2 className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+          #{number}
+        </span>
+        {script.title ? (
+          <span className="min-w-0 truncate font-semibold" data-selectable>
+            {script.title}
+          </span>
+        ) : (
+          <span className="shimmer h-3 w-40 self-center rounded bg-muted" />
+        )}
+        {marks}
+      </h2>
+      <div className="flex shrink-0 items-center gap-3 text-xs">{children}</div>
+      <VideoParts sessionId={sessionId} script={script} current={current} />
+      <span className="@max-xl:hidden flex items-center">
+        <StepThrough place={place} previousLabel={previousLabel} nextLabel={nextLabel} />
+      </span>
+      {menu}
+    </header>
   );
 }

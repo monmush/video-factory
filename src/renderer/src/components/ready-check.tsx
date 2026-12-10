@@ -85,11 +85,13 @@ export function OrderHold({
   scriptIds,
   onOrder,
   disabled,
+  one,
 }: {
   sessionId: string;
   scriptIds: readonly string[];
   onOrder: OrderVideos;
   disabled?: boolean;
+  one?: boolean;
 }) {
   const quote = useOrderQuote(sessionId, scriptIds);
   const count = quote?.scriptIds.length ?? 0;
@@ -98,7 +100,7 @@ export function OrderHold({
       disabled={disabled || !quote || count === 0}
       onHold={() => quote && onOrder(quote.scriptIds, quote.maxUsd)}
     >
-      {count > 0 ? `Giữ để tạo ${count} video` : "Giữ để tạo video"}
+      {count > 0 && !one ? `Giữ để tạo ${count} video` : "Giữ để tạo video"}
       {quote && count > 0 && (
         <ButtonPrice>
           {!quote.exact && <span className="@max-3xl:hidden">tối đa </span>}

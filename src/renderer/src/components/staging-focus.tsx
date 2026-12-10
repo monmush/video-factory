@@ -27,7 +27,15 @@ import {
 import { wordsChangeable } from "@shared/video-fix";
 import { type JobFrame, type JobShot, jobPace, type VideoJob } from "@shared/video-job";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ImageIcon, MessageSquarePlus, Pencil, PenLine, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ImageIcon,
+  MessageSquarePlus,
+  Pencil,
+  PenLine,
+  X,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -47,6 +55,7 @@ import { BoardToast } from "./board-notice";
 import { ImageViewer } from "./image-viewer";
 import { LineEditor } from "./line-editor";
 import type { Batch } from "./make-all";
+import { ReadyCheckDialog } from "./ready-check";
 import {
   MERGING_TEXT,
   PlanningSteps,
@@ -61,8 +70,8 @@ import { StagingPrice } from "./staging-price";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
-import { VideoParts } from "./video-parts";
-import { BackToList, type ListPlace, StepThrough } from "./video-table";
+import { OpenedHeader } from "./video-parts";
+import type { ListPlace } from "./video-table";
 
 const WIDE_PX = 650;
 const FILTER_FROM_SCENES = 12;
@@ -202,6 +211,21 @@ export function StagingFocus({
     single(Math.max(0, Math.min((scene ?? 1) - 1, (planned?.shots.length ?? 1) - 1)), planned),
   );
   const { error: noteError, run } = useAction();
+  const openVideo = useNavigate();
+  const commit = async (ids: string[]) => {
+    await api.invoke("session:approve", sessionId, ids);
+    await openVideo({
+      to: "/sessions/$sessionId/videos",
+      params: { sessionId },
+      search: { video: script.id },
+    });
+  };
+  const toVideo = placeReady && !batch.committed.includes(script.id);
+  const makeThis = () =>
+    batch.make.needsCheck([script.id])
+      ? batch.make.open([script.id])
+      : run(() => commit([script.id]));
+  const unstaged = staging.status === "none" && placeReady && !script.changing && !planned;
   const editableStatus =
     staging.status === "ready" ||
     (staging.status === "outdated" && staging.reasons.every((r) => r === "wishes"));
@@ -212,42 +236,53 @@ export function StagingFocus({
       className="flex h-full min-h-0 flex-col"
       {...planningWork(script, staging, job)}
     >
-      <header className="flex items-center gap-2 border-b px-4 py-2.5">
-        <BackToList place={place} />
-        <h2 className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span className="text-xs text-muted-foreground tabular-nums">#{number}</span>
-          <span className="line-clamp-2 leading-snug font-semibold">{script.title}</span>
+      <OpenedHeader
+        sessionId={sessionId}
+        script={script}
+        number={number}
+        place={place}
+        current="staging"
+        previousLabel="Video trước"
+        nextLabel="Video sau"
+        marks={
           <Versions
             sessionId={sessionId}
             script={script}
             batch={batch}
             onPick={(member) => place.show(member.id)}
           />
-        </h2>
-        <div className="flex shrink-0 items-center gap-3 text-xs">
-          {card.ready ? (
-            <>
-              {card.price}
-              {card.overBudget}
-            </>
-          ) : started && job ? (
-            <StagingPrice job={job} line={null} budgetUsd={null} />
-          ) : (
+        }
+        menu={
+          <CardMenu
+            sessionId={sessionId}
+            script={script}
+            canRestage={placeReady && staging.status === "ready"}
+            onRestage={() => card.stage(true)}
+          />
+        }
+      >
+        {card.ready ? (
+          <>
+            {card.price}
+            {card.overBudget}
+            {toVideo && (
+              <Button size="sm" onClick={makeThis}>
+                Tạo video
+                <ArrowRight />
+              </Button>
+            )}
+          </>
+        ) : started && job ? (
+          <StagingPrice job={job} line={null} budgetUsd={null} />
+        ) : (
+          !unstaged && (
             <>
               {card.status}
               {card.action}
             </>
-          )}
-        </div>
-        <VideoParts sessionId={sessionId} script={script} current="staging" />
-        <StepThrough place={place} previousLabel="Video trước" nextLabel="Video sau" />
-        <CardMenu
-          sessionId={sessionId}
-          script={script}
-          canRestage={placeReady && staging.status === "ready"}
-          onRestage={() => card.stage(true)}
-        />
-      </header>
+          )
+        )}
+      </OpenedHeader>
       {planned && (summary || whole.length > 0 || stagedPlace) && (
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
           {stagedPlace && <PlaceName place={stagedPlace} />}
@@ -312,9 +347,23 @@ export function StagingFocus({
           }}
           onBack={place.onBack}
         />
+      ) : unstaged ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-16">
+          {card.status}
+          <Button onClick={() => card.stage()}>Dàn dựng</Button>
+        </div>
       ) : (
         !placeReady && <Notice text={NO_PLACE} />
       )}
+      <ReadyCheckDialog
+        sessionId={sessionId}
+        scope={batch.make.scope ?? []}
+        open={batch.make.scope !== null}
+        onOpenChange={(next) => {
+          if (!next) batch.make.close();
+        }}
+        onCommit={commit}
+      />
       <BoardToast sessionId={sessionId} />
     </section>
   );

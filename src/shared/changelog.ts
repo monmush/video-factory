@@ -6,6 +6,7 @@ export interface Release {
 
 export const nextBuildChanges: string[] = [
   "Mỗi video có ba ô Kịch bản, Dàn dựng, Video ngay trên đầu để chuyển giữa các phần của nó; nút ← đưa về danh sách.",
+  "Các nút cho cả loạt chỉ hiện ở danh sách; khi mở một video chỉ còn nút của video đó.",
   "Series có thể để AI tự thêm bối cảnh hợp với từng kịch bản khi dàn dựng.",
   "Công tắc, ô tích và thanh tiến độ dùng màu trung tính; màu xanh chỉ còn ở nút chính.",
   "Bước Tải xuống hiện các video thành một danh sách như Kịch bản và Dàn dựng: bấm một dòng để xem, tích ô để chọn tải.",

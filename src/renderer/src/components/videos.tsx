@@ -153,8 +153,8 @@ import { Textarea } from "./ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
 import { seriesModelsView } from "./video-model-menu";
-import { VideoParts } from "./video-parts";
-import { BackToList, type ListPlace, placeIn, StepThrough } from "./video-table";
+import { OpenedHeader, VideoParts } from "./video-parts";
+import { type ListPlace, placeIn } from "./video-table";
 
 const STOP_HOLD_MS = 1200;
 export function VideosList({ sessionId }: { sessionId: string }) {
@@ -234,23 +234,27 @@ export function VideosList({ sessionId }: { sessionId: string }) {
 
   return (
     <div ref={top}>
-      <Page className="pt-2">
-        <SettingsStrip>
-          <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
-          <SeriesModelsChip sessionId={sessionId} />
-          {progress && <BatchProgress progress={progress} onShowFailed={showFailed} />}
-        </SettingsStrip>
-        <ul ref={list} className="flex flex-col gap-4">
-          {opened
-            ? card(opened, {
-                place: placeIn(sent, opened.id, route.show, back),
-                onAnother: route.show,
-              })
-            : sent.map((script) =>
-                card(script, { onOpen: () => route.open(script.id), onAnother: setRevealId }),
-              )}
+      {opened ? (
+        <ul ref={list}>
+          {card(opened, {
+            place: placeIn(sent, opened.id, route.show, back),
+            onAnother: route.show,
+          })}
         </ul>
-      </Page>
+      ) : (
+        <Page className="pt-2">
+          <SettingsStrip>
+            <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
+            <SeriesModelsChip sessionId={sessionId} />
+            {progress && <BatchProgress progress={progress} onShowFailed={showFailed} />}
+          </SettingsStrip>
+          <ul ref={list} className="flex flex-col gap-4">
+            {sent.map((script) =>
+              card(script, { onOpen: () => route.open(script.id), onAnother: setRevealId }),
+            )}
+          </ul>
+        </Page>
+      )}
     </div>
   );
 }
@@ -903,176 +907,195 @@ function VideoCard({
   const usedSpeech = job ? modelsOf(job).speech : null;
   const makeAnother = (speech: VideoModelId) =>
     run(async () => onAnother(await api.invoke("video:another", { ...ids, speech })));
+  const menu = (
+    <Menu>
+      <MenuTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label="Thêm" />}>
+        <Ellipsis />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem
+          onClick={() =>
+            run(async () => {
+              const copy = await editAsNewVersion(sessionId, script.id);
+              await navigate({
+                to: "/sessions/$sessionId/scripts",
+                params: { sessionId },
+                search: { script: copy },
+              });
+            })
+          }
+        >
+          <Pencil />
+          Sửa kịch bản
+        </MenuItem>
+        {oldWay && (
+          <MenuItem onClick={() => run(() => api.invoke("video:remake", ids))}>
+            <RotateCw />
+            Tạo lại video
+          </MenuItem>
+        )}
+        {fixOrTalk && job && (
+          <MenuItem
+            onClick={() => {
+              addRefs(sessionId, [script.id]);
+              requestChatFocus(sessionId);
+            }}
+          >
+            {canFix(job) ? <WandSparkles /> : <MessageSquarePlus />}
+            {canFix(job) ? "Sửa video" : "Nhắc trong chat"}
+          </MenuItem>
+        )}
+        {restorable && job && (
+          <MenuItem onClick={() => run(() => api.invoke("video:restore", ids))}>
+            <History />
+            {previousIsNewer(job) ? "Bản sau" : "Bản trước"}
+          </MenuItem>
+        )}
+        {anotherTake && (
+          <>
+            <MenuSeparator />
+            <MenuSub>
+              <MenuSubTrigger>
+                <Copy aria-hidden />
+                <span className="flex-1 pr-3">Tạo bản khác</span>
+              </MenuSubTrigger>
+              <MenuPopup side="inline-end" align="start" className={SUBMENU_POPUP}>
+                {roleModels("speech").map((model) => (
+                  <MenuItem key={model.id} onClick={() => makeAnother(model.id as VideoModelId)}>
+                    {model.name}
+                    {model.id === usedSpeech && (
+                      <span className="ml-auto pl-4 text-xs text-muted-foreground">đang dùng</span>
+                    )}
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </MenuSub>
+          </>
+        )}
+      </MenuPopup>
+    </Menu>
+  );
   return (
     <li
       data-video-card={script.id}
-      className="scroll-mt-16 rounded-xl border bg-card p-4"
+      className={cn(!place && "scroll-mt-16 rounded-xl border bg-card p-4")}
       {...agentWork(
         `staging:${script.id}`,
         staging.status === "staging" && (job?.planningSteps?.at(-1) ?? "Đọc kịch bản"),
       )}
     >
-      <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        {place && <BackToList place={place} />}
-        <span className="w-5 text-xs text-muted-foreground tabular-nums">#{number}</span>
-        <h3 className="flex min-w-32 flex-1 items-baseline font-semibold">
-          {onOpen ? (
-            <button
-              type="button"
-              data-video-open={script.id}
-              onClick={onOpen}
-              className="-mx-1 min-w-0 cursor-pointer truncate rounded-md px-1 text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {script.title}
-            </button>
+      {place ? (
+        <OpenedHeader
+          sessionId={sessionId}
+          script={script}
+          number={number}
+          place={place}
+          current="videos"
+          previousLabel="Video trước"
+          nextLabel="Video sau"
+          marks={
+            script.version && (
+              <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                bản {script.version}
+              </span>
+            )
+          }
+          menu={menu}
+        >
+          {action}
+        </OpenedHeader>
+      ) : (
+        <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <span className="w-5 text-xs text-muted-foreground tabular-nums">#{number}</span>
+          <h3 className="flex min-w-32 flex-1 items-baseline font-semibold">
+            {onOpen ? (
+              <button
+                type="button"
+                data-video-open={script.id}
+                onClick={onOpen}
+                className="-mx-1 min-w-0 cursor-pointer truncate rounded-md px-1 text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {script.title}
+              </button>
+            ) : (
+              <span className="min-w-0 truncate">{script.title}</span>
+            )}
+            {script.version && (
+              <span className="ml-1.5 shrink-0 text-xs font-normal text-muted-foreground">
+                bản {script.version}
+              </span>
+            )}
+          </h3>
+          <VideoParts sessionId={sessionId} script={script} current="videos" />
+          {action}
+          {menu}
+        </div>
+      )}
+      <div className={cn(place && "mx-auto max-w-5xl px-12 pt-2 pb-12")}>
+        <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1 pl-7.5 text-xs">
+          {oldWay ? (
+            <span className="text-muted-foreground">{MADE_THE_OLD_WAY}</span>
           ) : (
-            <span className="min-w-0 truncate">{script.title}</span>
+            <ModelsRow
+              job={job}
+              series={make.models}
+              onPick={(kind, id) => run(() => api.invoke("video:models", { ...ids, kind, id }))}
+            />
           )}
-          {script.version && (
-            <span className="ml-1.5 shrink-0 text-xs font-normal text-muted-foreground">
-              bản {script.version}
+          {job?.status === "done" && <MakingTime job={job} subtitles={subtitles} />}
+          {length && <VideoLength length={length} />}
+          {length && <BookendsNote bookends={bookends} />}
+          {(job?.final || job?.previous?.final) && (
+            <TempoMenu
+              value={job.tempo}
+              onChange={(tempo) => run(() => api.invoke("video:tempo", { ...ids, tempo }))}
+            />
+          )}
+          <Facts
+            parts={status}
+            className={cn(
+              "text-muted-foreground tabular-nums",
+              (job?.status === "failed" || (job?.status === "done" && job.recutError)) &&
+                "text-destructive-foreground",
+            )}
+          />
+          {cost && !hasPlanTable(job as VideoJob) && (
+            <Facts
+              parts={[`Đã chi ${cost}`, costLeft]}
+              className="text-muted-foreground tabular-nums"
+            />
+          )}
+          {job?.offline && active && (
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              onClick={() => run(() => api.invoke("video:start", ids))}
+            >
+              <RotateCw />
+              Thử lại
+            </Button>
+          )}
+          {error && <span className="text-destructive-foreground">{error}</span>}
+          {job?.dialogue && (
+            <span className="ml-auto">
+              <DialogueButton key={job.dialogue} job={job} />
             </span>
           )}
-        </h3>
-        <VideoParts sessionId={sessionId} script={script} current="videos" />
-        {action}
-        {place && <StepThrough place={place} previousLabel="Video trước" nextLabel="Video sau" />}
-        <Menu>
-          <MenuTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label="Thêm" />}>
-            <Ellipsis />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem
-              onClick={() =>
-                run(async () => {
-                  const copy = await editAsNewVersion(sessionId, script.id);
-                  await navigate({
-                    to: "/sessions/$sessionId/scripts",
-                    params: { sessionId },
-                    search: { script: copy },
-                  });
-                })
-              }
-            >
-              <Pencil />
-              Sửa kịch bản
-            </MenuItem>
-            {oldWay && (
-              <MenuItem onClick={() => run(() => api.invoke("video:remake", ids))}>
-                <RotateCw />
-                Tạo lại video
-              </MenuItem>
-            )}
-            {fixOrTalk && job && (
-              <MenuItem
-                onClick={() => {
-                  addRefs(sessionId, [script.id]);
-                  requestChatFocus(sessionId);
-                }}
-              >
-                {canFix(job) ? <WandSparkles /> : <MessageSquarePlus />}
-                {canFix(job) ? "Sửa video" : "Nhắc trong chat"}
-              </MenuItem>
-            )}
-            {restorable && job && (
-              <MenuItem onClick={() => run(() => api.invoke("video:restore", ids))}>
-                <History />
-                {previousIsNewer(job) ? "Bản sau" : "Bản trước"}
-              </MenuItem>
-            )}
-            {anotherTake && (
-              <>
-                <MenuSeparator />
-                <MenuSub>
-                  <MenuSubTrigger>
-                    <Copy aria-hidden />
-                    <span className="flex-1 pr-3">Tạo bản khác</span>
-                  </MenuSubTrigger>
-                  <MenuPopup side="inline-end" align="start" className={SUBMENU_POPUP}>
-                    {roleModels("speech").map((model) => (
-                      <MenuItem
-                        key={model.id}
-                        onClick={() => makeAnother(model.id as VideoModelId)}
-                      >
-                        {model.name}
-                        {model.id === usedSpeech && (
-                          <span className="ml-auto pl-4 text-xs text-muted-foreground">
-                            đang dùng
-                          </span>
-                        )}
-                      </MenuItem>
-                    ))}
-                  </MenuPopup>
-                </MenuSub>
-              </>
-            )}
-          </MenuPopup>
-        </Menu>
-      </div>
-
-      <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1 pl-7.5 text-xs">
-        {oldWay ? (
-          <span className="text-muted-foreground">{MADE_THE_OLD_WAY}</span>
-        ) : (
-          <ModelsRow
-            job={job}
-            series={make.models}
-            onPick={(kind, id) => run(() => api.invoke("video:models", { ...ids, kind, id }))}
-          />
+        </div>
+        {job && <RefusedLines job={job} />}
+        {job?.planningSteps && (job.planning || jobPhase(job) === "plan") && (
+          <PlanningSteps steps={job.planningSteps} className="mt-2 ml-7.5" />
         )}
-        {job?.status === "done" && <MakingTime job={job} subtitles={subtitles} />}
-        {length && <VideoLength length={length} />}
-        {length && <BookendsNote bookends={bookends} />}
-        {(job?.final || job?.previous?.final) && (
-          <TempoMenu
-            value={job.tempo}
-            onChange={(tempo) => run(() => api.invoke("video:tempo", { ...ids, tempo }))}
-          />
+        {job &&
+          (((job.status === "running" || job.status === "waiting") && jobPhase(job) !== "plan") ||
+            recutting(job)) && <MakingSteps job={job} now={now} subtitles={subtitles} />}
+        {job && hasPlanTable(job) && (!videoUntouched(job) || staging.status === "ready") && (
+          <LivePlanFold job={job} />
         )}
-        <Facts
-          parts={status}
-          className={cn(
-            "text-muted-foreground tabular-nums",
-            (job?.status === "failed" || (job?.status === "done" && job.recutError)) &&
-              "text-destructive-foreground",
-          )}
-        />
-        {cost && !hasPlanTable(job as VideoJob) && (
-          <Facts
-            parts={[`Đã chi ${cost}`, costLeft]}
-            className="text-muted-foreground tabular-nums"
-          />
-        )}
-        {job?.offline && active && (
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            onClick={() => run(() => api.invoke("video:start", ids))}
-          >
-            <RotateCw />
-            Thử lại
-          </Button>
-        )}
-        {error && <span className="text-destructive-foreground">{error}</span>}
-        {job?.dialogue && (
-          <span className="ml-auto">
-            <DialogueButton key={job.dialogue} job={job} />
-          </span>
+        {job && job.status !== "idle" && (
+          <JobBody job={job} number={number} run={run} playhead={playhead} />
         )}
       </div>
-      {job && <RefusedLines job={job} />}
-      {job?.planningSteps && (job.planning || jobPhase(job) === "plan") && (
-        <PlanningSteps steps={job.planningSteps} className="mt-2 ml-7.5" />
-      )}
-      {job &&
-        (((job.status === "running" || job.status === "waiting") && jobPhase(job) !== "plan") ||
-          recutting(job)) && <MakingSteps job={job} now={now} subtitles={subtitles} />}
-      {job && hasPlanTable(job) && (!videoUntouched(job) || staging.status === "ready") && (
-        <LivePlanFold job={job} />
-      )}
-      {job && job.status !== "idle" && (
-        <JobBody job={job} number={number} run={run} playhead={playhead} />
-      )}
     </li>
   );
 }
