@@ -4,28 +4,30 @@ export interface Release {
   changes: string[];
 }
 
-export const nextBuildChanges: string[] = [];
+export const nextBuildChanges: string[] = [
+  "Bảng Tính năng mới chỉ hiện năm thay đổi chính của bản mới nhất; các bản cũ gập lại, bấm để mở.",
+];
 
 const RELEASES: Release[] = [
   {
     date: "2026-12-10",
     version: "0.6.0",
     changes: [
-      "Ô nhập yêu cầu video của series nằm ngay dưới tên series và luôn hiện khi cuộn trang.",
+      "Đặt ngân sách cho mỗi video trong cài đặt series: ứng dụng chọn mô hình vừa tiền, và video không tự chi quá mức đó.",
       "Mỗi video có ba ô Kịch bản, Dàn dựng, Video ngay trên đầu để chuyển giữa các phần của nó; nút ← đưa về danh sách.",
-      "Các nút cho cả loạt chỉ hiện ở danh sách; khi mở một video chỉ còn nút của video đó.",
+      "Kịch bản và Dàn dựng hiện cùng một danh sách, cùng thứ tự; video đã tạo vẫn nằm đúng chỗ của nó.",
       "Series có thể để AI tự thêm bối cảnh hợp với từng kịch bản khi dàn dựng.",
+      'Khi dịch vụ làm hỏng một ảnh hay cảnh, video tự gửi làm lại thay vì chờ mãi, và báo "Dịch vụ đang bận" thay vì "Mất kết nối".',
+      "Ô nhập yêu cầu video của series nằm ngay dưới tên series và luôn hiện khi cuộn trang.",
+      "Các nút cho cả loạt chỉ hiện ở danh sách; khi mở một video chỉ còn nút của video đó.",
       "Công tắc, ô tích và thanh tiến độ dùng màu trung tính; màu xanh chỉ còn ở nút chính.",
       "Bước Tải xuống hiện các video thành một danh sách như Kịch bản và Dàn dựng: bấm một dòng để xem, tích ô để chọn tải.",
       "Khi mở khung chat, thanh các bước và các nút vẫn nằm trên một dòng.",
       "Nhãn trạng thái trên một kịch bản mở đúng dàn dựng hoặc đúng video của nó; ở Tải xuống có nút về video đang xem; phím Esc đưa kịch bản đang mở về danh sách.",
       "Từ một video có nút sang thẳng dàn dựng của nó, và từ dàn dựng có nút về đúng video đó.",
-      'Khi dịch vụ làm hỏng một ảnh hay cảnh, video tự gửi làm lại thay vì chờ mãi, và báo "Dịch vụ đang bận" thay vì "Mất kết nối".',
-      "Kịch bản và Dàn dựng hiện cùng một danh sách, cùng thứ tự; video đã tạo vẫn nằm đúng chỗ của nó.",
       "Bấm một kịch bản để mở riêng, rồi dùng phím ← → để sang kịch bản hoặc video trước, sau; các bản của một kịch bản chọn ở ô 2/4.",
       "Khi một câu thoại bị từ chối, video báo đúng câu đó, không gửi lại lời cũ và gợi ý lời khác để tạo tiếp.",
       'Trong bảng chi phí, "Ảnh trượt" nay gọi là "Ảnh tĩnh".',
-      "Đặt ngân sách cho mỗi video trong cài đặt series: ứng dụng chọn mô hình vừa tiền, và video không tự chi quá mức đó.",
       "Đặt ngân sách ngay khi tạo series mới ở trang chủ.",
       "Mô hình chỉ chọn ở ô Mô hình; khi có ngân sách, mô hình làm video vượt ngân sách bị làm mờ.",
       "Ô Mô hình hiện giá riêng của từng mô hình, theo giây hoặc theo ảnh, thay cho giá cả video.",
