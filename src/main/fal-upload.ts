@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { nativeImage } from "electron";
 import type { Fal } from "./fal";
 
@@ -20,5 +21,7 @@ export function uploadImages(fal: Fal, paths: string[], maxSide = 1536): Promise
 }
 
 export async function uploadFile(fal: Fal, path: string, type: string): Promise<string> {
-  return fal.storage.upload(new Blob([new Uint8Array(await readFile(path))], { type }));
+  return fal.storage.upload(
+    new File([new Uint8Array(await readFile(path))], basename(path), { type }),
+  );
 }
