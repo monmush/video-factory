@@ -9,6 +9,7 @@ import { AppShell } from "./components/app-shell";
 import { api } from "./lib/api";
 import { scriptsSearch } from "./lib/scripts-route";
 import { stagingSearch } from "./lib/staging-route";
+import { videosSearch } from "./lib/videos-route";
 import { AssetsPage } from "./screens/assets";
 import { HomePage } from "./screens/home";
 import { NotFound } from "./screens/not-found";
@@ -71,12 +72,14 @@ const stagingRoute = createRoute({
 const videosRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: "videos",
+  validateSearch: videosSearch,
   component: VideosPage,
 });
 
 const downloadRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: "download",
+  validateSearch: videosSearch,
   component: DownloadPage,
 });
 

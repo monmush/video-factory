@@ -7,7 +7,7 @@ import { swapsTheVoice } from "@shared/cost/swap-cost";
 import { estimateText, moneyText, paidSoFar } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
 import { failedUnpaid, MODELS_KEPT, modelsOpen, videoUntouched } from "@shared/edit-in-place";
-import { mediaUrl, type Script } from "@shared/ipc";
+import { mediaUrl, type Script, type Session } from "@shared/ipc";
 import { cleanWords, draftOf, scenesText } from "@shared/line-words";
 import { orderOpen, unsettledIds, usedUsd, type VideoOrder } from "@shared/make-order";
 import { shotModelId } from "@shared/model-requests";
@@ -79,7 +79,7 @@ import {
 } from "@shared/video-job";
 import { roleModels, type VideoModelId } from "@shared/video-models";
 import { SWAP_LABEL } from "@shared/voice-swap";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Check,
   Clock,
@@ -112,7 +112,6 @@ import {
   useVideoJobsError,
 } from "@/lib/video-jobs";
 import { PLAYER_FRAME, playAtTempo } from "@/lib/video-playback";
-import { takeVideoReveal } from "@/lib/video-reveal";
 import {
   refreshWorkspace,
   useSeriesTargetSec,
@@ -154,25 +153,9 @@ import { Textarea } from "./ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { BookendsNote, VideoLength } from "./video-length";
 import { seriesModelsView } from "./video-model-menu";
+import { BackToList, type ListPlace, placeIn, StepThrough } from "./video-table";
 
 const STOP_HOLD_MS = 1200;
-const REVEAL_SETTLES_MS = 2000;
-const HAND_TAKES_OVER = ["wheel", "pointerdown", "keydown"] as const;
-
-function keepAtTopWhilePageSettles(card: HTMLElement, page: HTMLElement) {
-  const align = () => card.scrollIntoView({ block: "start" });
-  const settling = new ResizeObserver(align);
-  const stop = () => {
-    settling.disconnect();
-    clearTimeout(timer);
-    for (const event of HAND_TAKES_OVER) window.removeEventListener(event, stop);
-  };
-  const timer = setTimeout(stop, REVEAL_SETTLES_MS);
-  for (const event of HAND_TAKES_OVER) window.addEventListener(event, stop, { passive: true });
-  align();
-  settling.observe(page);
-}
-
 export function VideosList({ sessionId }: { sessionId: string }) {
   const board = useBoard(sessionId);
   const { sessions } = useWorkspace();
@@ -181,30 +164,27 @@ export function VideosList({ sessionId }: { sessionId: string }) {
   const make = useMakeVideos({ sessionId });
   const loadError = useVideoJobsError(sessionId);
   const list = useRef<HTMLUListElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const route = useVideosRoute(sessionId);
   const [revealId, setRevealId] = useState<string | null>(null);
-  const [askedId, setAskedId] = useState<string | null>(null);
   const cardOf = (scriptId: string) =>
     list.current?.querySelector<HTMLElement>(`[data-video-card="${CSS.escape(scriptId)}"]`);
   const scrollTo = (card: HTMLElement) =>
     card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  const sent = sentScripts(board?.scripts, session);
+  const opened = route.video ? sent.find((s) => s.id === route.video) : undefined;
   useEffect(() => {
-    const asked = takeVideoReveal();
-    if (asked) setAskedId(asked);
-  }, []);
-  useEffect(() => {
-    if (!askedId) return;
-    const card = cardOf(askedId);
-    if (!card || !list.current) return;
-    setAskedId(null);
-    keepAtTopWhilePageSettles(card, list.current);
-  });
-  useEffect(() => {
-    if (!revealId) return;
+    if (!revealId || opened) return;
     const card = cardOf(revealId);
     if (!card) return;
     setRevealId(null);
     scrollTo(card);
+    card.querySelector<HTMLElement>("[data-video-open]")?.focus({ preventScroll: true });
   });
+  const openedId = opened?.id ?? null;
+  useEffect(() => {
+    if (openedId) top.current?.scrollIntoView({ block: "start" });
+  }, [openedId]);
   if (!state && loadError) {
     return (
       <Page className="pt-0">
@@ -219,9 +199,6 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     );
   }
   if (!board || !session || !state) return null;
-  const committed = committedIds(session, board.scripts);
-  const finished = finishedScripts(board.scripts);
-  const sent = finished.filter((s) => committed.includes(s.id));
   const subtitles = subtitlesWanted(session.settings);
   const progress = batchProgress(
     sent.map((s) => s.id),
@@ -233,30 +210,67 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     if (card) scrollTo(card);
   };
 
-  return (
-    <Page className="pt-2">
-      <SettingsStrip>
-        <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
-        <SeriesModelsChip sessionId={sessionId} />
-        {progress && <BatchProgress progress={progress} onShowFailed={showFailed} />}
-      </SettingsStrip>
-      <ul ref={list} className="flex flex-col gap-4">
-        {sent.map((script) => (
-          <VideoCard
-            key={script.id}
-            sessionId={sessionId}
-            script={script}
-            number={scriptNumber(script)}
-            job={state.jobs.get(script.id) ?? null}
-            averages={state.averages}
-            make={make}
-            subtitles={subtitles}
-            onAnother={setRevealId}
-          />
-        ))}
-      </ul>
-    </Page>
+  const card = (
+    script: Script,
+    opening: Pick<VideoCardProps, "place" | "onOpen" | "onAnother">,
+  ) => (
+    <VideoCard
+      key={script.id}
+      sessionId={sessionId}
+      script={script}
+      number={scriptNumber(script)}
+      job={state.jobs.get(script.id) ?? null}
+      averages={state.averages}
+      make={make}
+      subtitles={subtitles}
+      {...opening}
+    />
   );
+  const back = () => {
+    if (opened) setRevealId(opened.id);
+    route.back();
+  };
+
+  return (
+    <div ref={top}>
+      <Page className="pt-2">
+        <SettingsStrip>
+          <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
+          <SeriesModelsChip sessionId={sessionId} />
+          {progress && <BatchProgress progress={progress} onShowFailed={showFailed} />}
+        </SettingsStrip>
+        <ul ref={list} className="flex flex-col gap-4">
+          {opened
+            ? card(opened, {
+                place: placeIn(sent, opened.id, route.show, back),
+                onAnother: route.show,
+              })
+            : sent.map((script) =>
+                card(script, { onOpen: () => route.open(script.id), onAnother: setRevealId }),
+              )}
+        </ul>
+      </Page>
+    </div>
+  );
+}
+
+function sentScripts(scripts: Script[] | undefined, session: Session | undefined): Script[] {
+  if (!scripts || !session) return [];
+  const committed = committedIds(session, scripts);
+  return finishedScripts(scripts).filter((s) => committed.includes(s.id));
+}
+
+function useVideosRoute(sessionId: string) {
+  const navigate = useNavigate();
+  const video = useSearch({ from: "/sessions/$sessionId/videos" }).video ?? null;
+  const go = (search: { video?: string }, replace: boolean) =>
+    void navigate({ to: "/sessions/$sessionId/videos", params: { sessionId }, search, replace });
+  return {
+    video,
+    open: (scriptId: string) => go({ video: scriptId }, false),
+    show: (scriptId: string) => go({ video: scriptId }, true),
+    back: () => go({}, false),
+  };
 }
 
 function SeriesModelsChip({ sessionId }: { sessionId: string }) {
@@ -744,6 +758,19 @@ function MakingTime({ job, subtitles }: { job: VideoJob; subtitles: boolean }) {
   );
 }
 
+interface VideoCardProps {
+  sessionId: string;
+  script: Script;
+  number: number;
+  job: VideoJob | null;
+  averages: StepAverages;
+  make: ReturnType<typeof useMakeVideos>;
+  subtitles: boolean;
+  onAnother: (scriptId: string) => void;
+  place?: ListPlace;
+  onOpen?: () => void;
+}
+
 function VideoCard({
   sessionId,
   script,
@@ -753,16 +780,9 @@ function VideoCard({
   make,
   subtitles,
   onAnother,
-}: {
-  sessionId: string;
-  script: Script;
-  number: number;
-  job: VideoJob | null;
-  averages: StepAverages;
-  make: ReturnType<typeof useMakeVideos>;
-  subtitles: boolean;
-  onAnother: (scriptId: string) => void;
-}) {
+  place,
+  onOpen,
+}: VideoCardProps) {
   const { error, run } = useAction();
   const navigate = useNavigate();
   const seriesTargetSec = useSeriesTargetSec(sessionId);
@@ -892,29 +912,44 @@ function VideoCard({
       )}
     >
       <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        {place && <BackToList place={place} />}
         <span className="w-5 text-xs text-muted-foreground tabular-nums">#{number}</span>
-        <h3 className="min-w-32 flex-1 truncate font-semibold">
-          {script.title}
+        <h3 className="flex min-w-32 flex-1 items-baseline font-semibold">
+          {onOpen ? (
+            <button
+              type="button"
+              data-video-open={script.id}
+              onClick={onOpen}
+              className="-mx-1 min-w-0 cursor-pointer truncate rounded-md px-1 text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {script.title}
+            </button>
+          ) : (
+            <span className="min-w-0 truncate">{script.title}</span>
+          )}
           {script.version && (
-            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+            <span className="ml-1.5 shrink-0 text-xs font-normal text-muted-foreground">
               bản {script.version}
             </span>
           )}
         </h3>
-        <Button
-          variant="ghost-muted"
-          size="xs"
-          onClick={() =>
-            void navigate({
-              to: "/sessions/$sessionId/staging",
-              params: { sessionId },
-              search: { video: script.id },
-            })
-          }
-        >
-          Dàn dựng
-        </Button>
+        {!place && (
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            onClick={() =>
+              void navigate({
+                to: "/sessions/$sessionId/staging",
+                params: { sessionId },
+                search: { video: script.id },
+              })
+            }
+          >
+            Dàn dựng
+          </Button>
+        )}
         {action}
+        {place && <StepThrough place={place} previousLabel="Video trước" nextLabel="Video sau" />}
         <Menu>
           <MenuTrigger render={<Button variant="ghost-muted" size="icon-sm" aria-label="Thêm" />}>
             <Ellipsis />

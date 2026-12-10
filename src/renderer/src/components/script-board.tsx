@@ -74,7 +74,6 @@ import {
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
-import { askVideoReveal } from "@/lib/video-reveal";
 import { useWordsOnVideo } from "@/lib/words-on-video";
 import { useWorkspace } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
@@ -834,7 +833,7 @@ function ScriptCard({
         className="group relative flex flex-col rounded-xl border bg-card p-4 shadow-xs/5"
         {...shared.dragProps(script, number)}
       >
-        <header className="flex items-center gap-2">
+        <header className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center gap-2 rounded-t-xl border-b bg-card px-4 py-2.5">
           <BackToList place={place} />
           <h3 className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
@@ -1303,7 +1302,7 @@ function SentBadge({
     <Link
       to="/sessions/$sessionId/videos"
       params={{ sessionId }}
-      onClick={() => askVideoReveal(scriptId)}
+      search={{ video: scriptId }}
       className={cn(
         "flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-2xs font-medium whitespace-nowrap text-muted-foreground hover:text-foreground",
         job?.status === "failed" && "text-destructive-foreground",

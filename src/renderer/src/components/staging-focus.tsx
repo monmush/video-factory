@@ -12,6 +12,7 @@ import {
   type SceneAction,
   sceneAction,
 } from "@shared/scene-actions";
+import { NO_PLACE } from "@shared/series-place";
 import { isRead } from "@shared/speech";
 import {
   type FrameUse,
@@ -48,7 +49,6 @@ import { addRefs, requestChatFocus } from "@/lib/board";
 import { lineSavedNotice, removeScriptLine, showBoardNotice } from "@/lib/board-notice";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
-import { askVideoReveal } from "@/lib/video-reveal";
 import { useWordsOnVideo } from "@/lib/words-on-video";
 import { useWorkspace } from "@/lib/workspace";
 import { BoardToast } from "./board-notice";
@@ -244,10 +244,13 @@ export function StagingFocus({
               <Button
                 variant="ghost-muted"
                 size="xs"
-                onClick={() => {
-                  askVideoReveal(script.id);
-                  void openVideos({ to: "/sessions/$sessionId/videos", params: { sessionId } });
-                }}
+                onClick={() =>
+                  void openVideos({
+                    to: "/sessions/$sessionId/videos",
+                    params: { sessionId },
+                    search: { video: script.id },
+                  })
+                }
               >
                 Xem video
                 <ArrowRight />
@@ -332,7 +335,9 @@ export function StagingFocus({
           }}
           onBack={place.onBack}
         />
-      ) : null}
+      ) : (
+        !placeReady && <Notice text={NO_PLACE} />
+      )}
       <BoardToast sessionId={sessionId} />
     </section>
   );

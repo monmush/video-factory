@@ -159,12 +159,18 @@ interface Shared {
   onOpen: (scriptId: string) => void;
 }
 
-function SeeVideo({ sessionId }: { sessionId: string }) {
+function SeeVideo({ sessionId, scriptId }: { sessionId: string; scriptId: string }) {
   return (
     <Button
       variant="ghost-muted"
       size="sm"
-      render={<Link to="/sessions/$sessionId/videos" params={{ sessionId }} />}
+      render={
+        <Link
+          to="/sessions/$sessionId/videos"
+          params={{ sessionId }}
+          search={{ video: scriptId }}
+        />
+      }
     >
       Xem video
       <ArrowRight />
@@ -199,7 +205,10 @@ function MadeRow({
       quiet
       marks={<Versions sessionId={sessionId} script={script} batch={batch} />}
     >
-      <RowState className={STATE_SPAN} action={<SeeVideo sessionId={sessionId} />}>
+      <RowState
+        className={STATE_SPAN}
+        action={<SeeVideo sessionId={sessionId} scriptId={script.id} />}
+      >
         <span className="hidden text-xs text-muted-foreground @3xl:inline">{MADE}</span>
       </RowState>
       <span className="flex items-center justify-end">

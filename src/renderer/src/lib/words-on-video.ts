@@ -6,7 +6,11 @@ export function useWordsOnVideo(sessionId: string) {
   const navigate = useNavigate();
   const openScene = (scriptId: string, line: number) => {
     requestScene({ scriptId, line });
-    void navigate({ to: "/sessions/$sessionId/videos", params: { sessionId } });
+    void navigate({
+      to: "/sessions/$sessionId/videos",
+      params: { sessionId },
+      search: { video: scriptId },
+    });
   };
   const draftAndOpen = async (scriptId: string, line: number, text: string) => {
     await api.invoke("video:draft-words", { sessionId, scriptId, line, text });

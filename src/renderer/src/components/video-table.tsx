@@ -147,6 +147,10 @@ const typingOrChoosing = (target: EventTarget | null) =>
     ),
   );
 
+const movesItsOwnWay = (target: EventTarget | null) =>
+  target instanceof Element &&
+  Boolean(target.closest("video, audio, [role=tablist], [role=slider]"));
+
 function useArrowSteps(place: ListPlace) {
   const latest = useRef(place);
   latest.current = place;
@@ -156,6 +160,7 @@ function useArrowSteps(place: ListPlace) {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Escape") return;
       if (typingOrChoosing(e.target) || document.querySelector("[role=dialog], [role=menu]"))
         return;
+      if (e.key !== "Escape" && movesItsOwnWay(e.target)) return;
       const step =
         e.key === "Escape"
           ? latest.current.onBack

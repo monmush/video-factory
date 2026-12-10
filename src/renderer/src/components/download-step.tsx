@@ -9,7 +9,7 @@ import {
   pickAllChange,
   pickedVideos,
 } from "@shared/video-export";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, FolderOpen, Maximize2 } from "lucide-react";
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
@@ -17,7 +17,6 @@ import { useBoard } from "@/lib/board";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 import { useVideoJobs } from "@/lib/video-jobs";
-import { askVideoReveal } from "@/lib/video-reveal";
 import { useSessionBookends } from "@/lib/workspace";
 import { DownloadFullscreen } from "./download-fullscreen";
 import { DownloadPlayer, KeyHints, PickButton, type Playhead, RowTick } from "./download-player";
@@ -56,8 +55,8 @@ export function useHasDownloads(sessionId: string) {
   return (useOffered(sessionId)?.length ?? 0) > 0;
 }
 
-const arrivalVideo = (videos: readonly OfferedVideo[]) =>
-  videos.find((v) => v.savedAt === null) ?? videos[0];
+const arrivalVideo = (videos: readonly OfferedVideo[], linked: string | undefined) =>
+  videos.find((v) => v.scriptId === linked) ?? videos.find((v) => v.savedAt === null) ?? videos[0];
 
 const TEXT_ENTRY =
   'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, select';
@@ -103,6 +102,7 @@ export function DownloadStep({ sessionId }: { sessionId: string }) {
 }
 
 function DownloadView({ sessionId, videos }: { sessionId: string; videos: OfferedVideo[] }) {
+  const linked = useSearch({ from: "/sessions/$sessionId/download" }).video;
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const action = useAction();
@@ -118,7 +118,7 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
 
   const current =
     videos.find((v) => v.scriptId === chosenId) ??
-    ((chosenId === null ? arrivalVideo(videos) : videos[0]) as OfferedVideo);
+    ((chosenId === null ? arrivalVideo(videos, linked) : videos[0]) as OfferedVideo);
   if (current.scriptId !== chosenId) setChosenId(current.scriptId);
   const index = videos.indexOf(current);
 
@@ -273,10 +273,13 @@ function DownloadView({ sessionId, videos }: { sessionId: string; videos: Offere
               variant="ghost-muted"
               size="xs"
               className="ml-auto"
-              onClick={() => {
-                askVideoReveal(current.scriptId);
-                void openVideos({ to: "/sessions/$sessionId/videos", params: { sessionId } });
-              }}
+              onClick={() =>
+                void openVideos({
+                  to: "/sessions/$sessionId/videos",
+                  params: { sessionId },
+                  search: { video: current.scriptId },
+                })
+              }
             >
               Sửa video
               <ArrowRight />
