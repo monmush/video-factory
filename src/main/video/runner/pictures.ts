@@ -25,6 +25,7 @@ import {
   type JobFrame,
   type JobShot,
   jobPhase,
+  plannedRequestText,
   stepReportedFailure,
   stepThrew,
   stillKeptWithFlag,
@@ -492,7 +493,14 @@ export async function runPollFrame(key: string, job: VideoJob, frameId: string) 
     await download(url, path, { framePath: await fixtureStill(job, frame) });
     await online(key);
     const check = job.plan
-      ? await checkStill(frame, path, job.plan, job.sessionId, await productsShownIn(job, frame))
+      ? await checkStill(
+          frame,
+          path,
+          job.plan,
+          job.sessionId,
+          await productsShownIn(job, frame),
+          plannedRequestText(job, frame),
+        )
       : NO_PROBLEM;
     problem = check.problem;
     if (stillVerdict(check, Boolean(job.speechReadOnly)) === "refuse") {

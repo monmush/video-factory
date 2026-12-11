@@ -1485,6 +1485,15 @@ export const stillRefused = (frame: JobFrame, message: string): JobFrame => ({
 export const plannedFrame = (job: Pick<VideoJob, "live">, frame: JobFrame) =>
   Boolean(job.live && frame.keyframe && !frame.fallback);
 
+export function plannedRequestText(
+  job: Pick<VideoJob, "live">,
+  frame: JobFrame,
+): string | undefined {
+  if (!plannedFrame(job, frame)) return undefined;
+  const prompt = job.live?.plan.keyframes.find((k) => k.id === frame.keyframe)?.input.prompt;
+  return typeof prompt === "string" ? prompt : undefined;
+}
+
 function frameAttemptFailed(
   job: Pick<VideoJob, "live">,
   frame: JobFrame,

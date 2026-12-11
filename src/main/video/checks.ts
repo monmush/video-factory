@@ -1,7 +1,8 @@
 import { join } from "node:path";
+import { gazeProblem } from "../../shared/gaze-asked";
 import type { Asset } from "../../shared/ipc";
 import { productPhotoFiles } from "../../shared/product-photos";
-import type { ShotPlan } from "../../shared/shot-plan";
+import type { Gaze, ShotPlan } from "../../shared/shot-plan";
 import type { JobFrame } from "../../shared/video-job";
 import { assetDir } from "../media";
 import { providerMode } from "../providers";
@@ -24,7 +25,7 @@ interface SeenProduct {
 interface Seen {
   people?: number;
   faces?: number;
-  looks?: "frame_left" | "frame_right" | "camera";
+  looks?: Gaze;
   text?: string | null;
   packaging?: string | null;
   products?: SeenProduct[];
@@ -99,7 +100,8 @@ export async function checkStill(
   path: string,
   plan: ShotPlan,
   sessionId: string,
-  products: readonly Asset[] = [],
+  products: readonly Asset[],
+  requestText: string | undefined,
 ): Promise<StillCheck> {
   if (!checksEnabled()) return NO_PROBLEM;
   const shown = compared(products);
@@ -130,11 +132,13 @@ export async function checkStill(
     if (frame.kind === "character") {
       const people = characterPeopleProblem(frame, seen.people);
       if (people) problems.push(people);
-      const seat = plan.seats.find((s) => s.characterId === frame.characterId);
-      const expected = plan.seats.length < 2 ? "camera" : seat?.looks;
-      if (expected && expected !== "camera" && seen.looks && seen.looks !== expected) {
-        problems.push(`looks ${seen.looks}, should look ${expected}`);
-      }
+      const gaze = gazeProblem({
+        seen: seen.looks,
+        seatLooks: plan.seats.find((s) => s.characterId === frame.characterId)?.looks,
+        seats: plan.seats.length,
+        requestText,
+      });
+      if (gaze) problems.push(gaze);
     } else {
       const people = scenePeopleProblem(frame, seen, plan.seats.length);
       if (people) problems.push(people);
