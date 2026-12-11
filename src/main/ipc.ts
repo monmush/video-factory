@@ -18,7 +18,6 @@ import {
 import { isPictureShape, pictureModelIdOf } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
 import { isStarterKind } from "../shared/starters";
-import { usageData } from "../shared/usage-stats";
 import { isRoleModelId } from "../shared/video-models";
 import {
   cleanSpoken,
@@ -29,7 +28,7 @@ import {
 import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record } from "./activity";
-import { readCostReport, writeActivityExport } from "./activity-export";
+import { readUsageData, writeActivityExport } from "./activity-export";
 import { agentSpending, setDailyLimit, startSpendingOver } from "./agent/agent-spending";
 import { connectClaude } from "./agent/claude-bundle";
 import { afterAssetSaved, followVoices } from "./asset-saved";
@@ -666,9 +665,7 @@ export function registerIpc() {
 
   handle("usage:balances", balances);
   handle("usage:media-balance", readMediaBalance);
-  handle("usage:stats", async () =>
-    usageData(await readCostReport(dataDir(), await getWorkspace())),
-  );
+  handle("usage:stats", async () => readUsageData(dataDir(), await getWorkspace()));
 
   handle("product-key:status", productKeyStatus);
   handle("product-key:save", async (key) => {

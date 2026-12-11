@@ -1,3 +1,4 @@
+import type { BalanceCheck } from "./balance-check";
 import {
   type CallOutcome,
   COST_KINDS,
@@ -38,6 +39,7 @@ export interface UsageData {
   calls: StatsCall[];
   videos: StatsVideo[];
   series: StatsSeries[];
+  balanceCheck: BalanceCheck | null;
 }
 
 export const PERIODS = ["7d", "30d", "all"] as const;
@@ -122,7 +124,7 @@ const measuredOrNull = (value: unknown) => {
   return seconds !== null && seconds > 0 ? seconds : null;
 };
 
-export function usageData(report: CostReport): UsageData {
+export function usageData(report: CostReport, balanceCheck: BalanceCheck | null): UsageData {
   const calls = rowsOf(report.calls).flatMap((row): StatsCall[] => {
     const usd = numberOrNull(row.paid_usd) ?? 0;
     if (usd <= 0) return [];
@@ -156,7 +158,7 @@ export function usageData(report: CostReport): UsageData {
     const seriesId = text(row.series_id);
     return seriesId ? [{ seriesId, name: text(row.series_name) }] : [];
   });
-  return { calls, videos, series };
+  return { calls, videos, series, balanceCheck };
 }
 
 const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());

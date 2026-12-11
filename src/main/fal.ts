@@ -8,6 +8,7 @@ import {
   resultLinkGone,
 } from "../shared/request-deadline";
 import { SUBMIT_TIMEOUT_MS, type SubmitAttempt, submitOutcome } from "../shared/submit-attempt";
+import { paidCharged, paidFailed, paidNotSent, paidSending, paidSent } from "./balance-watch";
 import { refreshMediaBalanceSoon } from "./balances";
 import {
   billableUnits,
@@ -123,6 +124,15 @@ async function costOf(
   return resultCost(calculatedUsd, billedUnits, await unitPriceUsd(endpoint));
 }
 
+async function recordFailedRequest(requestId: string) {
+  await recordFailed({ provider: "fal", requestId });
+  paidFailed(requestId);
+}
+
+async function logChargeOnce(entry: Parameters<typeof logRequestUsageOnce>[0], cost: ResultCost) {
+  if (await logRequestUsageOnce(entry)) paidCharged(entry.requestId, cost.usd);
+}
+
 const usageCost = (cost: ResultCost, calculatedIsEstimate: boolean) => ({
   cost: cost.usd,
   ...(cost.billed ? { billedUnits: cost.billedUnits } : {}),
@@ -147,20 +157,23 @@ export async function collectResult<T>(
   const final = await fal.queue.subscribeToStatus(endpoint, { requestId });
   const failure = failureInStatus(final);
   if (failure) {
-    await recordFailed({ provider: "fal", requestId });
+    await recordFailedRequest(requestId);
     throw new ResultRejected(failure, FAILED_IN_STATUS, failedBrieflyInStatus(final));
   }
   const result = await fetchResult(endpoint, requestId);
   const data = result.data as T;
   const charged = await costOf(endpoint, cost(data), result.billedUnits);
-  await logRequestUsageOnce({
-    provider: "fal",
-    endpoint,
-    purpose,
-    requestId,
-    ...usageCost(charged, Boolean(costIsEstimate)),
-    ...extra,
-  });
+  await logChargeOnce(
+    {
+      provider: "fal",
+      endpoint,
+      purpose,
+      requestId,
+      ...usageCost(charged, Boolean(costIsEstimate)),
+      ...extra,
+    },
+    charged,
+  );
   refreshMediaBalanceSoon();
   return { data, requestId, cost: charged };
 }
@@ -219,7 +232,15 @@ export async function submitRecorded(unsent: Omit<SubmitAttempt, "at">): Promise
       },
     },
   };
-  const requestId = await submitPaid(sender, unsent.endpoint, unsent.input);
+  paidSending();
+  let requestId: string;
+  try {
+    requestId = await submitPaid(sender, unsent.endpoint, unsent.input);
+  } catch (error) {
+    paidNotSent(error instanceof UncertainSubmission);
+    throw error;
+  }
+  paidSent(requestId, unsent.kind);
   try {
     await recordSubmitted({
       provider: "fal",
@@ -277,7 +298,7 @@ export async function falPoll<T>(
   }
   const failure = failureInStatus(status);
   if (failure) {
-    await recordFailed({ provider: "fal", requestId });
+    await recordFailedRequest(requestId);
     return failedPoll(failure, failedBrieflyInStatus(status));
   }
   let result: Awaited<ReturnType<typeof fetchResult>>;
@@ -285,7 +306,7 @@ export async function falPoll<T>(
     result = await fetchResult(endpoint, requestId);
   } catch (error) {
     if (error instanceof ResultRejected) {
-      await recordFailed({ provider: "fal", requestId });
+      await recordFailedRequest(requestId);
       return failedPoll(error.message, error.busy);
     }
     throw error;
@@ -294,14 +315,17 @@ export async function falPoll<T>(
   const { cost, purpose, keep, ...extra } = log;
   const charged = await costOf(endpoint, cost(data), result.billedUnits);
   const logCharge = async () => {
-    await logRequestUsageOnce({
-      provider: "fal",
-      endpoint,
-      purpose,
-      requestId,
-      ...usageCost(charged, true),
-      ...extra,
-    });
+    await logChargeOnce(
+      {
+        provider: "fal",
+        endpoint,
+        purpose,
+        requestId,
+        ...usageCost(charged, true),
+        ...extra,
+      },
+      charged,
+    );
     refreshMediaBalanceSoon();
   };
   try {
@@ -350,6 +374,6 @@ export async function falCancel(endpoint: string, requestId: string): Promise<Ca
   } catch (error) {
     console.warn("[fal] cancel:", (error as Error).message);
   }
-  if (outcome === "removed") await recordFailed({ provider: "fal", requestId });
+  if (outcome === "removed") await recordFailedRequest(requestId);
   return outcome;
 }

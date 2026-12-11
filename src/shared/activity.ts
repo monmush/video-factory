@@ -57,6 +57,14 @@ export type ActivityEvent =
     }
   | { name: "app-quit" }
   | {
+      name: "balance-check";
+      beforeUsd: number;
+      afterUsd: number;
+      recordedUsd: number;
+      startedAt: string;
+      endedAt: string;
+    }
+  | {
       name: "crash";
       kind: CrashKind;
       message: string;

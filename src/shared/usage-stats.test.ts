@@ -42,6 +42,7 @@ const data = (calls: StatsCall[], videos: StatsVideo[]): UsageData => ({
   calls,
   videos,
   series: [{ seriesId: "series-1", name: "Chuyện nhà" }],
+  balanceCheck: null,
 });
 
 describe("usageStats", () => {
@@ -251,7 +252,7 @@ describe("usageData", () => {
       { series: [], sessions: [] },
       { jobs: [], scripts: [], material: [] },
     );
-    expect(usageData(report).videos[0]?.makingSec).toBeNull();
+    expect(usageData(report, null).videos[0]?.makingSec).toBeNull();
   });
 
   it("keeps paid calls only and knows when each video was finished", () => {
@@ -306,6 +307,7 @@ describe("usageData", () => {
         scripts: [],
         material: [],
       }),
+      null,
     );
     expect(result.calls).toEqual([
       expect.objectContaining({ usd: 0.5, kind: "clip", outcome: "used", seriesId: "series-1" }),
