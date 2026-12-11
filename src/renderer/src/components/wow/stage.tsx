@@ -5,7 +5,6 @@ import { cn } from "@/lib/utils";
 import { useWowMode } from "@/lib/wow-mode";
 import {
   lightNames,
-  MOST_AGENTS,
   partName,
   type StageAgent,
   type StageEffect,
@@ -17,14 +16,11 @@ import { ROLE_NAMES } from "./roles";
 const EFFECT_MS: Record<StageEffect["kind"], number> = { done: 700, fade: 300 };
 const DONE_SHOWN_MS = 1600;
 const ISLAND_OUT_MS = 260;
-const DOT_PX = 8;
-const DOT_OVERLAP_PX = 3;
 const ISLAND_PADDING_PX = 22;
 
 type IslandState = "hidden" | "busy" | "done" | "leaving";
 
-const paint = (seat: number) =>
-  ({ "--c": `var(--agent-${(seat % MOST_AGENTS) + 1})`, "--seat": seat }) as CSSProperties;
+const paint = (seat: number) => ({ "--seat": seat }) as CSSProperties;
 
 export function WowStage() {
   return useWowMode() ? <Stage /> : null;
@@ -86,7 +82,6 @@ function Stage() {
 
   return createPortal(
     <div aria-hidden className="pointer-events-none fixed inset-0 z-[1000] overflow-hidden">
-      {island !== "hidden" && <WindowFrame busy={busy} />}
       {flying.map((agent) =>
         agent.phase === "working"
           ? lightNames(agent).map((name) => (
@@ -137,7 +132,7 @@ function Stage() {
           </span>
         </span>
       ))}
-      <Island state={island} agents={flying} busy={busy} bind={bind(partName.island)} />
+      <Island state={island} busy={busy} bind={bind(partName.island)} />
     </div>,
     document.body,
   );
@@ -186,12 +181,10 @@ function Effect({ effect }: { effect: StageEffect }) {
 
 function Island({
   state,
-  agents,
   busy,
   bind,
 }: {
   state: IslandState;
-  agents: StageAgent[];
   busy: number;
   bind: (element: HTMLElement | null) => void;
 }) {
@@ -205,7 +198,6 @@ function Island({
     return () => observer.disconnect();
   }, []);
   const finished = state === "done" || state === "leaving";
-  const dots = finished ? [] : agents;
   return (
     <div
       ref={bind}
@@ -218,20 +210,7 @@ function Island({
       style={{ width: width ?? undefined }}
     >
       <span ref={content} className="wow-island-content">
-        {dots.length > 0 && (
-          <span
-            className="wow-island-dots"
-            style={{ width: dots.length * DOT_PX - (dots.length - 1) * DOT_OVERLAP_PX }}
-          >
-            {dots.map((agent) => (
-              <span
-                key={agent.seat}
-                className={cn("wow-island-dot", agent.phase === "leaving" && "wow-island-dot-out")}
-                style={paint(agent.seat)}
-              />
-            ))}
-          </span>
-        )}
+        {!finished && <span className="wow-island-live" />}
         {finished ? (
           <>
             <Check className="size-3.5" strokeWidth={2.5} />
@@ -243,23 +222,6 @@ function Island({
           </span>
         )}
       </span>
-    </div>
-  );
-}
-
-function WindowFrame({ busy }: { busy: number }) {
-  const opacity = busy > 0 ? 0.45 + 0.055 * Math.min(busy, MOST_AGENTS) : 0;
-  return (
-    <div
-      className="wow-frame"
-      style={{ opacity, transition: `opacity ${busy > 0 ? 600 : 900}ms ease-out` }}
-    >
-      <div className="wow-frame-ring">
-        <div className="wow-frame-spin" />
-      </div>
-      <div className="wow-frame-glow">
-        <div className="wow-frame-spin" />
-      </div>
     </div>
   );
 }
