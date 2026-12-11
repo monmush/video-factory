@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { plannedJob, running } from "../../shared/job.fixture";
-import { settle, stillRefused, stillToDrawAgain, type VideoJob } from "../../shared/video-job";
+import {
+  nextActions,
+  settle,
+  stillKeptWithFlag,
+  stillRefused,
+  type VideoJob,
+} from "../../shared/video-job";
 import {
   characterPeopleProblem,
   FACE_STILL_SHOWN,
@@ -52,38 +58,53 @@ describe("scenePeopleProblem", () => {
   });
 });
 
-describe("a picture that shows a face twice", () => {
+describe("a flagged picture", () => {
   const face: StillCheck = {
     problem: "1 readable face, should show none",
     facesShown: facesWhereNoneBelong({ kind: "wide" }, { people: 1, faces: 1 }, 0),
   };
 
-  function twoLooks(speakerUnseen: boolean): VideoJob {
-    const job = running({ ...plannedJob(), speechReadOnly: true });
+  function firstLook(check: StillCheck, speakerUnseen: boolean): VideoJob {
+    const planned = plannedJob();
+    const job = running(speakerUnseen ? { ...planned, speechReadOnly: true } : planned);
     const frame = job.frames.find((f) => f.kind === "wide");
     if (!frame) throw new Error("no master picture");
-    expect(stillVerdict(face, frame, speakerUnseen)).toBe("draw-again");
-    const drawnAgain = stillToDrawAgain(frame, face.problem ?? "");
-    const second = stillVerdict(face, drawnAgain, speakerUnseen);
-    const after = second === "refuse" ? stillRefused(drawnAgain, FACE_STILL_SHOWN) : drawnAgain;
+    const returned = { ...frame, requestId: "r1", resultUrl: "u1" };
+    const after =
+      stillVerdict(check, speakerUnseen) === "refuse"
+        ? stillRefused(returned, FACE_STILL_SHOWN)
+        : stillKeptWithFlag({ ...returned, file: "wide.png" }, check.problem ?? "", "gpt-image");
     return settle({ ...job, frames: job.frames.map((f) => (f.id === frame.id ? after : f)) });
   }
 
-  it("stops a video whose speaker is never seen and asks for the picture again", () => {
-    const job = twoLooks(true);
+  const wideOf = (job: VideoJob) => job.frames.find((f) => f.kind === "wide");
+
+  it("is kept with its flag the first time, and nothing new is ordered for it", () => {
+    const job = firstLook({ problem: "unexpected text OPEN", facesShown: false }, false);
+    const wide = wideOf(job);
+    expect(wide).toMatchObject({
+      file: "wide.png",
+      requestId: "r1",
+      check: "unexpected text OPEN",
+    });
+    expect(nextActions(job, new Set())).not.toContainEqual(
+      expect.objectContaining({ frame: wide?.id }),
+    );
+    expect(job.status).toBe("running");
+  });
+
+  it("keeps a face in a video whose people are on screen", () => {
+    expect(wideOf(firstLook(face, false))?.check).toBe(face.problem);
+  });
+
+  it("stops a video whose speaker is never seen at the first face, and asks for the picture again", () => {
+    const job = firstLook(face, true);
     expect(job.status).toBe("failed");
     expect(job.error).toBe(FACE_STILL_SHOWN);
-    expect(job.frames.find((f) => f.kind === "wide")?.file).toBeUndefined();
+    expect(wideOf(job)?.file).toBeUndefined();
   });
 
-  it("keeps the second picture in a video whose people are on screen", () => {
-    expect(stillVerdict(face, { redone: true }, false)).toBe("keep");
-    expect(twoLooks(false).status).toBe("running");
-  });
-
-  it("keeps a second picture whose only problem is not a face", () => {
-    expect(
-      stillVerdict({ problem: "unexpected text OPEN", facesShown: false }, { redone: true }, true),
-    ).toBe("keep");
+  it("keeps a picture in such a video whose only problem is not a face", () => {
+    expect(stillVerdict({ problem: "unexpected text OPEN", facesShown: false }, true)).toBe("keep");
   });
 });

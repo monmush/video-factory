@@ -75,7 +75,14 @@ function cause(kind: MishapKind, made: Made, model: string | undefined): string 
   }
 }
 
-function consequence(kind: MishapKind, made: Made, outcome: Exclude<Outcome, "failed">): string {
+const KEPT_WITH_ITS_FLAG = ", hãy xem lại hình này";
+
+function consequence(
+  { kind, kept }: Pick<Group, "kind" | "kept">,
+  made: Made,
+  outcome: Exclude<Outcome, "failed">,
+): string {
+  if (kept) return KEPT_WITH_ITS_FLAG;
   if (NOTHING_REDONE_KINDS.includes(kind)) return "";
   const tense = outcome === "made" ? "đã" : "đang";
   if (kind === "cut") return ` nên ${tense} tạo lại dài hơn`;
@@ -89,15 +96,16 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 interface Group {
   kind: MishapKind;
   model?: string;
+  kept?: true;
   count: number;
 }
 
 function grouped(mishaps: readonly Mishap[]): Group[] {
   const groups: Group[] = [];
   for (const m of mishaps) {
-    const same = groups.find((g) => g.kind === m.kind && g.model === m.model);
+    const same = groups.find((g) => g.kind === m.kind && g.model === m.model && g.kept === m.kept);
     if (same) same.count += 1;
-    else groups.push({ kind: m.kind, model: m.model, count: 1 });
+    else groups.push({ kind: m.kind, model: m.model, kept: m.kept, count: 1 });
   }
   return groups;
 }
@@ -109,7 +117,7 @@ function itemNotes(mishaps: readonly Mishap[] | undefined, made: Made, outcome: 
     const after =
       outcome === "failed" && last
         ? ""
-        : consequence(g.kind, made, outcome === "failed" ? "made" : outcome);
+        : consequence(g, made, outcome === "failed" ? "made" : outcome);
     const times = g.count > 1 ? ` ${g.count} lần` : "";
     return `${capitalized(cause(g.kind, made, g.model))}${times}${after}.`;
   });

@@ -21,6 +21,7 @@ export const nextBuildChanges: string[] = [
   "Số Đã chi nay theo đúng hóa đơn thật với mọi mô hình.",
   "Khi tài khoản tạo video bị từ chối, ứng dụng báo rõ điều đó và không thử lại vô ích.",
   "Giá mỗi ảnh cảnh nay tính theo số ảnh tham chiếu; rê chuột vào giá để xem cách tính.",
+  "Ảnh bị đánh dấu không còn tự làm lại; bạn tự quyết định có làm lại hay không.",
 ];
 
 const RELEASES: Release[] = [

@@ -5,7 +5,7 @@ import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "../pace";
 import { builtinRecipe } from "../recipe";
 import { readShotList } from "../shot-list";
 import { answer, CTX, LINES, PRODUCTS } from "../shot-list.fixture";
-import { applyLivePlan, newJob, stillToDrawAgain, type VideoJob } from "../video-job";
+import { applyLivePlan, newJob, type VideoJob } from "../video-job";
 import { redoneCharges, spentUsd, withRecordedCharges } from "./charges";
 import { withInUsePaid } from "./charges.fixture";
 import { resultCost } from "./rates";
@@ -58,7 +58,7 @@ describe("what a finished request cost", () => {
   });
 });
 
-describe("a still drawn again after a failed check", () => {
+describe("a still made again", () => {
   it("shows the still in use on its row and the earlier one as redone", () => {
     const job = staged();
     const master = job.frames[0]?.id as string;
@@ -72,11 +72,7 @@ describe("a still drawn again after a failed check", () => {
         ),
       });
     const first = paint(job, "r1", 0.0855);
-    const again = {
-      ...first,
-      frames: first.frames.map((f) => (f.id === master ? stillToDrawAgain(f, "text") : f)),
-    };
-    const second = paint(again, "r2", 0.065);
+    const second = paint(first, "r2", 0.065);
     expect(spentUsd(second)).toBeCloseTo(0.0855 + 0.065);
     const panel = costPanel(second);
     expect(panel?.groups.find((g) => g.label === "Ảnh")?.paid).toEqual({

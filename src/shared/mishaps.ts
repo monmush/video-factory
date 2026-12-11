@@ -30,22 +30,37 @@ export interface Mishap {
   at: string;
   model?: string;
   detail?: string;
+  kept?: true;
 }
 
 export interface WithMishaps {
   mishaps?: Mishap[];
 }
 
-export function withMishaps<T extends WithMishaps>(
+function withAdded<T extends WithMishaps>(item: T, added: Mishap[]): T {
+  return added.length ? { ...item, mishaps: [...(item.mishaps ?? []), ...added] } : item;
+}
+
+const newMishaps = (kinds: readonly MishapKind[], at: string, model?: string): Mishap[] =>
+  kinds.map((kind) => ({ kind, at, ...(model ? { model } : {}) }));
+
+export const withMishaps = <T extends WithMishaps>(
   item: T,
   kinds: readonly MishapKind[],
   at: string,
   model?: string,
-): T {
-  if (!kinds.length) return item;
-  const added = kinds.map((kind) => ({ kind, at, ...(model ? { model } : {}) }));
-  return { ...item, mishaps: [...(item.mishaps ?? []), ...added] };
-}
+): T => withAdded(item, newMishaps(kinds, at, model));
+
+export const withKeptMishaps = <T extends WithMishaps>(
+  item: T,
+  kinds: readonly MishapKind[],
+  at: string,
+  model?: string,
+): T =>
+  withAdded(
+    item,
+    newMishaps(kinds, at, model).map((m) => ({ ...m, kept: true as const })),
+  );
 
 export const NO_SPEECH_HEARD = "Không nghe thấy lời nói trong cảnh quay";
 export const SPEECH_CUT_OFF = "Lời nói bị cắt ở cuối";
@@ -97,9 +112,6 @@ function failuresOf(failures: number, error: string | undefined): MishapKind[] {
   return [...times(failures - 1, "error"), last];
 }
 
-const entries = (kinds: readonly MishapKind[], at: string, model?: string): Mishap[] =>
-  kinds.map((kind) => ({ kind, at, ...(model ? { model } : {}) }));
-
 export function frameMishapsFromCounters(
   frame: { redone?: boolean; check?: string; fallback?: boolean; retried: boolean; error?: string },
   at: string,
@@ -107,7 +119,7 @@ export function frameMishapsFromCounters(
 ): Mishap[] {
   const redrawn = frame.redone && frame.check ? stillProblemMishaps(frame.check) : [];
   const failed = failuresOf((frame.retried ? 1 : 0) + (frame.error ? 1 : 0), frame.error);
-  return entries(
+  return newMishaps(
     [...redrawn, ...failed, ...(frame.fallback ? ["simpler" as const] : [])],
     at,
     model,
@@ -119,7 +131,7 @@ export function shotMishapsFromCounters(
   at: string,
   model?: string,
 ): Mishap[] {
-  return entries(
+  return newMishaps(
     [
       ...times(shot.rejectedClips, "lettering"),
       ...failuresOf(shot.failures, shot.error),
@@ -148,7 +160,7 @@ export function segmentMishapsFromCounters(
   const cutOffs = seg.cutOffs ?? 0;
   const lastOther = seg.error === SPEECH_CUT_OFF ? undefined : seg.error;
   const others = failuresOf(seg.failures - cutOffs, lastOther);
-  return [...lettering, ...entries([...times(cutOffs, "cut"), ...others], at)];
+  return [...lettering, ...newMishaps([...times(cutOffs, "cut"), ...others], at)];
 }
 
 export function withMishapsFromCounters<T extends WithMishaps>(
