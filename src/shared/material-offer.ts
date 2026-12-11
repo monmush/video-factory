@@ -329,7 +329,9 @@ export function withMaterialKeys(
 type Store = { items: readonly MaterialItem[]; assets: readonly AssetPhotos[] };
 
 function frameAvailability(frame: JobFrame, store: Store): JobFrame {
-  if (!frame.material || frame.file || frame.requestId || frame.sending) return frame;
+  if (!frame.material || frame.file || frame.requestId || frame.sending || frame.firstTake) {
+    return frame;
+  }
   const item = usablePicture(store.items, store.assets, frame.material);
   if (item?.file === frame.materialFile) return frame;
   if (item) return { ...frame, materialFile: item.file };

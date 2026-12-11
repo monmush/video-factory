@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type SendUnderway, withRedoMaybeBilled } from "../../shared/cost/ceiling";
 import { NO_MEASURED_RATES } from "../../shared/cost/clip-rates";
 import { frameUsd } from "../../shared/cost/estimate";
 import { NOW, plannedJob, running } from "../../shared/job.fixture";
@@ -7,6 +8,7 @@ import { sceneNotes } from "../../shared/scene-notes";
 import {
   FACE_STILL_SHOWN,
   frameFor,
+  localWorkFailed,
   nextActions,
   sentAgainAfterBusy,
   settle,
@@ -93,7 +95,12 @@ describe("a flagged picture", () => {
     job: VideoJob,
     check: StillCheck,
     autoFix: boolean,
-    { frameId = wideId(job), file = "returned.png", requestId = "r1" } = {},
+    {
+      frameId = wideId(job),
+      file = "returned.png",
+      requestId = "r1",
+      underway = [] as SendUnderway[],
+    } = {},
   ): VideoJob {
     const returned = {
       ...job,
@@ -101,7 +108,7 @@ describe("a flagged picture", () => {
         f.id === frameId ? { ...f, requestId, resultUrl: `https://x/${requestId}` } : f,
       ),
     };
-    const look = { frameId, file, check, autoFix, underway: [], rates: NO_MEASURED_RATES, at: NOW };
+    const look = { frameId, file, check, autoFix, underway, rates: NO_MEASURED_RATES, at: NOW };
     return settle(stillLooked(returned, look));
   }
 
@@ -242,5 +249,45 @@ describe("a flagged picture", () => {
       check: "unexpected text OPEN",
     });
     expect(frameOf(both, b.id).firstTake).toBeUndefined();
+  });
+
+  it("counts a redo being prepared for sending once, so room for two redos makes two", () => {
+    const making = videoMaking();
+    const [a, b] = making.frames.filter((f) => f.kind !== "product");
+    if (!a || !b) throw new Error("two pictures needed");
+    const job = { ...making, ceilingUsd: frameUsd(making, a) + frameUsd(making, b) };
+    const preparing = [
+      { action: { kind: "frame" as const, frame: a.id }, priceUsd: frameUsd(job, a) },
+    ];
+    const both = looked(looked(job, lettering, true, { frameId: a.id }), lettering, true, {
+      frameId: b.id,
+      requestId: "rb",
+      underway: preparing,
+    });
+    expect(frameOf(both, a.id).firstTake).toBeDefined();
+    expect(frameOf(both, b.id).firstTake).toMatchObject({ requestId: "rb" });
+  });
+
+  it("records a redo whose fate is unknown as a possible charge before going back to the first picture", () => {
+    const queued = looked(videoMaking(), lettering, true);
+    const id = wideId(queued);
+    const sent = {
+      ...queued,
+      frames: queued.frames.map((f) => (f.id === id ? { ...f, requestId: "r2" } : f)),
+    };
+    const job = localWorkFailed(
+      withRedoMaybeBilled(sent, { frame: id }, "r2", NOW),
+      { frame: id },
+      "r2",
+      "Forbidden",
+    );
+    expect(job.charges).toContainEqual(
+      expect.objectContaining({
+        requestId: "r2",
+        usd: frameUsd(sent, frameOf(sent, id)),
+        billed: false,
+      }),
+    );
+    expect(frameOf(job, id)).toMatchObject({ file: "returned.png", requestId: "r1" });
   });
 });

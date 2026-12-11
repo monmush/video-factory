@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NO_MEASURED_RATES } from "./cost/clip-rates";
-import { costToFinishUsd, holdPriceUsd } from "./cost/estimate";
+import { costToFinishUsd, frameUsd, holdPriceUsd, inFlightUsd } from "./cost/estimate";
 import { plannedJob } from "./job.fixture";
 import type { LiveDirection, PlannedKeyframe } from "./live-plan";
 import type { MaterialItem } from "./material";
@@ -316,6 +316,31 @@ describe("what the store holds for a staged video right now", () => {
       items,
       assets: ASSETS,
     }).shots[0]?.materialClip?.id;
+
+  it("never gives a picture being redrawn automatically a stored picture, and prices it as paid", () => {
+    const redo = frame({
+      material: "p1",
+      firstTake: { file: "first.png", check: "unexpected text OPEN" },
+    });
+    expect(
+      withMaterialAvailability(job([frame({ material: "p1" })], []), store).frames[0]?.materialFile,
+    ).toBe("p1.png");
+    expect(
+      withMaterialAvailability(job([redo], []), store).frames[0]?.materialFile,
+    ).toBeUndefined();
+    const planned = plannedJob();
+    const wide = planned.frames.find((f) => f.kind === "wide") as JobFrame;
+    const sent: JobFrame = {
+      ...wide,
+      material: "p1",
+      materialFile: "p1.png",
+      requestId: "r2",
+      firstTake: { file: "first.png", check: "unexpected text OPEN" },
+    };
+    const sentWithALink = { ...planned, frames: [sent] };
+    expect(frameUsd(sentWithALink, sent)).toBeGreaterThan(0);
+    expect(inFlightUsd(sentWithALink, NO_MEASURED_RATES)).toBe(frameUsd(sentWithALink, sent));
+  });
 
   it("never links a picture or clip made in another place, but keeps what a video already made", () => {
     const elsewhere = [

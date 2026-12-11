@@ -52,6 +52,7 @@ import {
   type LiveFiles,
   pollFrame,
   pollLiveFrame,
+  RedoNoLongerWanted,
   submitFrame,
   submitLiveFrame,
 } from "../steps";
@@ -204,6 +205,10 @@ export async function runFrame(key: string, job: VideoJob, frameId: string) {
     if (!drawn) throw new Error(PLACE_GONE);
     if (await sendMarked(key, frameId, drawn)) await online(key);
   } catch (error) {
+    if (error instanceof RedoNoLongerWanted) {
+      await update(key, (j) => withFrameRedoDropped(j, frameId, nowIso()));
+      return;
+    }
     if (await uncertainSubmission(key, { frame: frameId }, error)) return;
     if (providerBusy(error) || accountRefusedOnSend(error)) {
       await update(key, (j) => stepThrew(j, { frame: frameId }, error, Date.now()));
@@ -410,10 +415,11 @@ async function sendFrame(
   frame: JobFrame,
   inputs: FrameInputs,
 ): Promise<{ requestId: string; endpoint?: string }> {
+  const stillWanted = async () => !frame.firstTake || (await autoFixWanted(job.sessionId));
   if (planned(job, frame) && frame.kind !== "product") {
-    return submitLiveFrame(job, frame, await liveFiles(job));
+    return submitLiveFrame(job, frame, await liveFiles(job), stillWanted);
   }
-  return { requestId: await submitFrame(job, frame, inputs) };
+  return { requestId: await submitFrame(job, frame, inputs, stillWanted) };
 }
 
 async function frameFailed(key: string, frameId: string, message: string, kind?: MishapKind) {
@@ -483,6 +489,10 @@ export async function runPollFrame(key: string, job: VideoJob, frameId: string) 
     }
     if (result.state === "pending") return;
     if (result.state === "failed") {
+      const { cost } = result;
+      if (cost) {
+        await update(key, (j) => charged(j, "still", STEP.frame(frameId), cost, frame.requestId));
+      }
       if (await sentAgainAfterBusyAnswer(key, { frame: frameId }, frame.requestId, result)) return;
       await frameFailed(key, frameId, result.message);
       return;

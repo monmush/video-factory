@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { rename, rm } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { seriesPickedModels } from "../../../shared/cost/budget";
-import { mayStartSend, refusedAtCeiling, stepPriceUsd } from "../../../shared/cost/ceiling";
+import {
+  mayStartSend,
+  refusedAtCeiling,
+  stepPriceUsd,
+  withRedoMaybeBilled,
+} from "../../../shared/cost/ceiling";
 import { type ChargeKind, withCharge } from "../../../shared/cost/charges";
 import type { ResultCost } from "../../../shared/cost/rates";
 import { answeredByTheServer, isNetworkError, retryDelayMs } from "../../../shared/net-error";
@@ -308,7 +313,9 @@ export async function sentAgainAfterBusyAnswer(
 async function localPollFailed(key: string, step: JobStep, requestId: string, error: unknown) {
   console.warn("[video] poll:", error);
   const message = (error as Error).message || String(error);
-  await update(key, (j) => localWorkFailed(j, step, requestId, message));
+  await update(key, (j) =>
+    localWorkFailed(withRedoMaybeBilled(j, step, requestId, nowIso()), step, requestId, message),
+  );
 }
 
 export async function keptResultFailed(

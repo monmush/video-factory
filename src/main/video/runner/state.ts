@@ -96,7 +96,7 @@ export const frameFile = (job: VideoJob, frame: JobFrame) =>
   revFile(job, `still-${frame.id.replace(/[^a-z0-9-]+/gi, "-")}`, "png");
 
 export const redoFrameFile = (job: VideoJob, frame: JobFrame) =>
-  revFile(job, `still-${frame.id.replace(/[^a-z0-9-]+/gi, "-")}-redo`, "png");
+  revFile(job, `redo-still-${frame.id.replace(/[^a-z0-9-]+/gi, "-")}`, "png");
 
 export const planned = plannedFrame;
 
