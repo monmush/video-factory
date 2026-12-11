@@ -1,21 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { plannedJob, running } from "../../shared/job.fixture";
+import { NO_MEASURED_RATES } from "../../shared/cost/clip-rates";
+import { frameUsd } from "../../shared/cost/estimate";
+import { NOW, plannedJob, running } from "../../shared/job.fixture";
 import { rejectedAttemptLine } from "../../shared/prompt-text";
+import { sceneNotes } from "../../shared/scene-notes";
 import {
+  FACE_STILL_SHOWN,
+  frameFor,
   nextActions,
+  sentAgainAfterBusy,
   settle,
-  stillKeptWithFlag,
-  stillRefused,
-  stillToDrawAgain,
+  stepReportedFailure,
   type VideoJob,
+  withFrameRedoDropped,
 } from "../../shared/video-job";
 import {
   characterPeopleProblem,
-  FACE_STILL_SHOWN,
   facesWhereNoneBelong,
   type StillCheck,
   scenePeopleProblem,
-  stillVerdict,
+  stillLooked,
 } from "./still-people";
 
 describe("characterPeopleProblem", () => {
@@ -66,40 +70,58 @@ describe("a flagged picture", () => {
     facesShown: facesWhereNoneBelong({ kind: "wide" }, { people: 1, faces: 1 }, 0),
   };
   const lettering: StillCheck = { problem: "unexpected text OPEN", facesShown: false };
+  const clean: StillCheck = { problem: null, facesShown: false };
 
-  const wideOf = (job: VideoJob) => {
-    const wide = job.frames.find((f) => f.kind === "wide");
-    if (!wide) throw new Error("no master picture");
-    return wide;
-  };
-
-  function videoMaking(speakerUnseen: boolean): VideoJob {
+  function videoMaking(speakerUnseen = false): VideoJob {
     const planned = plannedJob();
     return running(speakerUnseen ? { ...planned, speechReadOnly: true } : planned);
   }
 
-  function looked(job: VideoJob, check: StillCheck, autoFix: boolean): VideoJob {
-    const frame = wideOf(job);
-    const returned = { ...frame, requestId: "r1", resultUrl: "u1" };
-    const situation = { redone: Boolean(frame.redone), speakerUnseen: Boolean(job.speechReadOnly) };
-    const verdict = stillVerdict(check, { ...situation, autoFix });
-    const after =
-      verdict === "draw-again"
-        ? stillToDrawAgain(returned, check.problem ?? "", "gpt-image")
-        : verdict === "refuse"
-          ? stillRefused(returned, FACE_STILL_SHOWN)
-          : stillKeptWithFlag({ ...returned, file: "wide.png" }, check.problem ?? "", "gpt-image");
-    return settle({ ...job, frames: job.frames.map((f) => (f.id === frame.id ? after : f)) });
+  const wideId = (job: VideoJob) => {
+    const wide = job.frames.find((f) => f.kind === "wide");
+    if (!wide) throw new Error("no master picture");
+    return wide.id;
+  };
+
+  const frameOf = (job: VideoJob, id: string) => {
+    const frame = job.frames.find((f) => f.id === id);
+    if (!frame) throw new Error(`no picture ${id}`);
+    return frame;
+  };
+
+  function looked(
+    job: VideoJob,
+    check: StillCheck,
+    autoFix: boolean,
+    { frameId = wideId(job), file = "returned.png", requestId = "r1" } = {},
+  ): VideoJob {
+    const returned = {
+      ...job,
+      frames: job.frames.map((f) =>
+        f.id === frameId ? { ...f, requestId, resultUrl: `https://x/${requestId}` } : f,
+      ),
+    };
+    const look = { frameId, file, check, autoFix, underway: [], rates: NO_MEASURED_RATES, at: NOW };
+    return settle(stillLooked(returned, look));
   }
 
-  const ordersAgain = (job: VideoJob) =>
-    nextActions(job, new Set()).some((a) => a.kind === "frame" && a.frame === wideOf(job).id);
+  const redrawn = (job: VideoJob, check: StillCheck) =>
+    looked(job, check, true, { file: "redo.png", requestId: "r2" });
+
+  const ordersAgain = (job: VideoJob, id = wideId(job)) =>
+    nextActions(job, new Set()).some((a) => a.kind === "frame" && a.frame === id);
+
+  const notesOfWide = (job: VideoJob) => {
+    const shot = job.shots.find((s) => frameFor(job, s)?.id === wideId(job));
+    if (!shot) throw new Error("no scene made from the master picture");
+    return sceneNotes(job, shot);
+  };
 
   describe("with Tự sửa ảnh off", () => {
     it("is kept with its flag the first time, and nothing new is ordered for it", () => {
-      const job = looked(videoMaking(false), lettering, false);
-      expect(wideOf(job)).toMatchObject({
-        file: "wide.png",
+      const job = looked(videoMaking(), lettering, false);
+      expect(frameOf(job, wideId(job))).toMatchObject({
+        file: "returned.png",
         requestId: "r1",
         check: "unexpected text OPEN",
       });
@@ -108,34 +130,49 @@ describe("a flagged picture", () => {
     });
 
     it("keeps a face in a video whose people are on screen", () => {
-      expect(wideOf(looked(videoMaking(false), face, false)).check).toBe(face.problem);
+      const job = looked(videoMaking(), face, false);
+      expect(frameOf(job, wideId(job)).check).toBe(face.problem);
     });
 
-    it("stops a video whose speaker is never seen at the first face, and asks for the picture again", () => {
+    it("stops a video whose speaker is never seen at the first face", () => {
       const job = looked(videoMaking(true), face, false);
       expect(job.status).toBe("failed");
       expect(job.error).toBe(FACE_STILL_SHOWN);
-      expect(wideOf(job).file).toBeUndefined();
+      expect(frameOf(job, wideId(job)).file).toBeUndefined();
     });
 
     it("keeps a picture in such a video whose only problem is not a face", () => {
-      expect(wideOf(looked(videoMaking(true), lettering, false)).file).toBe("wide.png");
+      const job = looked(videoMaking(true), lettering, false);
+      expect(frameOf(job, wideId(job)).file).toBe("returned.png");
     });
   });
 
   describe("with Tự sửa ảnh on", () => {
-    it("orders the picture once more, telling the model what was wrong", () => {
-      const job = looked(videoMaking(false), lettering, true);
-      const wide = wideOf(job);
+    it("orders the picture once more, telling the model what was wrong, and keeps the first", () => {
+      const job = looked(videoMaking(), lettering, true);
+      const wide = frameOf(job, wideId(job));
       expect(wide.file).toBeUndefined();
       expect(wide.requestId).toBeUndefined();
+      expect(wide.firstTake).toMatchObject({ file: "returned.png", requestId: "r1" });
       expect(ordersAgain(job)).toBe(true);
       expect(rejectedAttemptLine(wide)).toContain("unexpected text OPEN");
     });
 
+    it("uses a redo that passes as an unflagged picture and says it was drawn again", () => {
+      const job = redrawn(looked(videoMaking(), lettering, true), clean);
+      const wide = frameOf(job, wideId(job));
+      expect(wide).toMatchObject({ file: "redo.png", requestId: "r2" });
+      expect(wide.check).toBeUndefined();
+      expect(wide.firstTake).toBeUndefined();
+      expect(notesOfWide(job)).toEqual(["GPT Image 2.6 tự thêm chữ vào hình nên đã vẽ lại."]);
+    });
+
     it("keeps the second flagged picture with its flag and orders nothing more", () => {
-      const twice = looked(looked(videoMaking(false), lettering, true), lettering, true);
-      expect(wideOf(twice)).toMatchObject({ file: "wide.png", check: "unexpected text OPEN" });
+      const twice = redrawn(looked(videoMaking(), lettering, true), lettering);
+      expect(frameOf(twice, wideId(twice))).toMatchObject({
+        file: "redo.png",
+        check: "unexpected text OPEN",
+      });
       expect(ordersAgain(twice)).toBe(false);
       expect(twice.status).toBe("running");
     });
@@ -144,15 +181,66 @@ describe("a flagged picture", () => {
       const once = looked(videoMaking(true), face, true);
       expect(once.status).toBe("running");
       expect(ordersAgain(once)).toBe(true);
-      const twice = looked(once, face, true);
+      const twice = redrawn(once, face);
       expect(twice.status).toBe("failed");
       expect(twice.error).toBe(FACE_STILL_SHOWN);
     });
+  });
 
-    it("keeps a second face in a video whose people are on screen", () => {
-      const twice = looked(looked(videoMaking(false), face, true), face, true);
-      expect(wideOf(twice).check).toBe(face.problem);
-      expect(twice.status).toBe("running");
+  describe("a redo that is not made", () => {
+    it("goes back to the first picture with its flag when the switch is turned off before sending", () => {
+      const queued = looked(videoMaking(), lettering, true);
+      const job = settle(withFrameRedoDropped(queued, wideId(queued), NOW));
+      expect(frameOf(job, wideId(job))).toMatchObject({
+        file: "returned.png",
+        requestId: "r1",
+        check: "unexpected text OPEN",
+      });
+      expect(ordersAgain(job)).toBe(false);
+      expect(notesOfWide(job)).toEqual([
+        "GPT Image 2.6 tự thêm chữ vào hình, hãy xem lại hình này.",
+      ]);
     });
+
+    it("refuses the first picture instead when it showed a face in a video whose speaker is never seen", () => {
+      const queued = looked(videoMaking(true), face, true);
+      const job = settle(withFrameRedoDropped(queued, wideId(queued), NOW));
+      expect(job.status).toBe("failed");
+      expect(job.error).toBe(FACE_STILL_SHOWN);
+    });
+
+    it("is never ordered again after it timed out or failed, and the first picture is used", () => {
+      const queued = looked(videoMaking(), lettering, true);
+      const id = wideId(queued);
+      const sent = {
+        ...queued,
+        frames: queued.frames.map((f) => (f.id === id ? { ...f, requestId: "r2" } : f)),
+      };
+      expect(sentAgainAfterBusy(sent, { frame: id }, "r2", "busy", Date.now())).toBeNull();
+      for (const message of ["Ảnh 10 phút không có kết quả", "content_policy_violation"]) {
+        const job = settle(stepReportedFailure(sent, { frame: id }, message));
+        expect(frameOf(job, id)).toMatchObject({ file: "returned.png", requestId: "r1" });
+        expect(ordersAgain(job, id)).toBe(false);
+        expect(job.status).toBe("running");
+      }
+    });
+  });
+
+  it("redraws only the picture the money left covers, and keeps the other with its flag", () => {
+    const making = videoMaking();
+    const [a, b] = making.frames.filter((f) => f.kind !== "product");
+    if (!a || !b) throw new Error("two pictures needed");
+    const room = frameUsd(making, a) + frameUsd(making, b) / 2;
+    const job = { ...making, ceilingUsd: room };
+    const both = looked(looked(job, lettering, true, { frameId: a.id }), lettering, true, {
+      frameId: b.id,
+      requestId: "rb",
+    });
+    expect(frameOf(both, a.id).firstTake).toBeDefined();
+    expect(frameOf(both, b.id)).toMatchObject({
+      file: "returned.png",
+      check: "unexpected text OPEN",
+    });
+    expect(frameOf(both, b.id).firstTake).toBeUndefined();
   });
 });

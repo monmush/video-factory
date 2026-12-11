@@ -339,12 +339,19 @@ describe("jobs saved before there was one way of making videos", () => {
     const saved = {
       ...job,
       frames: job.frames.map((f) =>
-        f.id === wide?.id ? stillToDrawAgain(f, "unexpected text OPEN", "gpt-image") : f,
+        f.id === wide?.id
+          ? stillToDrawAgain(
+              f,
+              { file: "first.png", problem: "unexpected text OPEN", facesShown: false },
+              "gpt-image",
+            )
+          : f,
       ),
     };
     const loaded = roundTrip(saved);
     const frame = loaded.frames.find((f) => f.id === wide?.id);
     expect(rejectedAttemptLine(frame ?? {})).toContain("unexpected text OPEN");
+    expect(frame?.firstTake?.file).toBe("first.png");
     expect(nextActions(loaded, new Set())).toContainEqual({ kind: "frame", frame: wide?.id });
   });
 });

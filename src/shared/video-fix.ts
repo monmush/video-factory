@@ -130,6 +130,7 @@ const clearFrame = (f: JobFrame, note?: string, model?: string): JobFrame => ({
   costBilled: undefined,
   retried: false,
   redone: false,
+  firstTake: undefined,
   check: undefined,
   mishaps: [],
   error: undefined,

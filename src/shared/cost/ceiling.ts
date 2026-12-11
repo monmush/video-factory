@@ -5,10 +5,12 @@ import {
   type AtCeiling,
   type JobAction,
   type JobStep,
+  queuedRedo,
   resumeJob,
   segmentHeard,
   stopJob,
   type VideoJob,
+  withFrameRedoDropped,
 } from "../video-job";
 import { sendsRequest } from "../video-queue";
 import { mayPayUnderCeiling } from "./budget";
@@ -173,6 +175,9 @@ export function mayStartSend(
 
 export function refusedAtCeiling(job: VideoJob, step: JobStep): VideoJob {
   if (!("frame" in step)) return job;
+  if (job.frames.some((f) => f.id === step.frame && f.firstTake)) {
+    return withFrameRedoDropped(job, step.frame);
+  }
   return {
     ...job,
     frames: job.frames.map((f) => (f.id === step.frame ? { ...f, paidNeeded: true } : f)),
@@ -190,6 +195,42 @@ export function redoFits(
     committedUsd(redone, rates) + underwayUsd(redone, underway),
     stepPriceUsd(redone, step, rates),
     redone.ceilingUsd,
+  );
+}
+
+const queuedRedosUsd = (job: VideoJob, besides: string) =>
+  job.frames
+    .filter((f) => f.id !== besides && queuedRedo(f))
+    .reduce((n, f) => n + frameUsd(job, f), 0);
+
+export function stillRedoFits(
+  redone: VideoJob,
+  frameId: string,
+  underway: readonly SendUnderway[],
+  rates: ClipRates,
+): boolean {
+  if (redone.ceilingUsd === undefined) return true;
+  return mayPayUnderCeiling(
+    committedUsd(redone, rates) + underwayUsd(redone, underway) + queuedRedosUsd(redone, frameId),
+    stepPriceUsd(redone, { frame: frameId }, rates),
+    redone.ceilingUsd,
+  );
+}
+
+const heldRedo = (job: VideoJob, action: JobAction) =>
+  action.kind === "frame" && job.frames.some((f) => f.id === action.frame && queuedRedo(f));
+
+export function withHeldRedosDropped(
+  job: VideoJob,
+  held: readonly JobAction[],
+  at: string,
+): VideoJob {
+  return held.reduce(
+    (j, action) =>
+      action.kind === "frame" && heldRedo(j, action)
+        ? withFrameRedoDropped(j, action.frame, at)
+        : j,
+    job,
   );
 }
 

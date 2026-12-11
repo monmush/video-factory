@@ -1,4 +1,15 @@
-import type { JobFrame } from "../../shared/video-job";
+import { type SendUnderway, stillRedoFits } from "../../shared/cost/ceiling";
+import type { ClipRates } from "../../shared/cost/clip-rates";
+import {
+  FACE_STILL_SHOWN,
+  frameModelId,
+  type JobFrame,
+  jobPhase,
+  stillAccepted,
+  stillRefused,
+  stillToDrawAgain,
+  type VideoJob,
+} from "../../shared/video-job";
 
 export function characterPeopleProblem(
   frame: Pick<JobFrame, "people" | "framing">,
@@ -49,7 +60,56 @@ export function stillVerdict(
   return speakerUnseen && check.facesShown ? "refuse" : "keep";
 }
 
-export const FACE_STILL_SHOWN = "Ảnh vẫn lộ mặt. Hãy làm lại ảnh này.";
+export interface StillLook {
+  frameId: string;
+  file: string;
+  check: StillCheck;
+  autoFix: boolean;
+  underway: readonly SendUnderway[];
+  rates: ClipRates;
+  at: string;
+}
+
+const withFrame = (job: VideoJob, frameId: string, frame: JobFrame): VideoJob => ({
+  ...job,
+  frames: job.frames.map((f) => (f.id === frameId ? frame : f)),
+});
+
+function drawnAgain(job: VideoJob, frame: JobFrame, look: StillLook): VideoJob | null {
+  if (job.status !== "running") return null;
+  const take = {
+    file: look.file,
+    problem: look.check.problem ?? "",
+    facesShown: look.check.facesShown,
+  };
+  const next = withFrame(
+    job,
+    frame.id,
+    stillToDrawAgain(frame, take, frameModelId(job, frame), look.at),
+  );
+  return stillRedoFits(next, frame.id, look.underway, look.rates) ? next : null;
+}
+
+export function stillLooked(job: VideoJob, look: StillLook): VideoJob {
+  const frame = job.frames.find((f) => f.id === look.frameId);
+  if (!frame) return job;
+  const situation = { redone: Boolean(frame.redone), speakerUnseen: Boolean(job.speechReadOnly) };
+  const redo =
+    stillVerdict(look.check, { ...situation, autoFix: look.autoFix }) === "draw-again"
+      ? drawnAgain(job, frame, look)
+      : null;
+  if (redo) return redo;
+  if (stillVerdict(look.check, { ...situation, autoFix: false }) === "refuse") {
+    return withFrame(job, frame.id, stillRefused(frame, FACE_STILL_SHOWN));
+  }
+  const model = frameModelId(job, frame);
+  const done = withFrame(
+    job,
+    frame.id,
+    stillAccepted(frame, look.file, look.check.problem, model, look.at),
+  );
+  return jobPhase(done) === "shots" ? { ...done, phaseStartedAt: look.at } : done;
+}
 
 export function scenePeopleProblem(
   frame: Pick<JobFrame, "kind">,

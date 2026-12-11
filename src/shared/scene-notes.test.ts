@@ -129,7 +129,12 @@ describe("what the scene's picture says happened", () => {
       ...job,
       frames: job.frames.map((f) => {
         if (f.id !== frame?.id) return f;
-        const again = stillToDrawAgain(f, "2 people", "gpt-image", NOW);
+        const again = stillToDrawAgain(
+          f,
+          { file: "first.png", problem: "2 people", facesShown: false },
+          "gpt-image",
+          NOW,
+        );
         return stillKeptWithFlag(
           { ...again, file: "x.png" },
           "unexpected text 'SALE'",
@@ -141,6 +146,37 @@ describe("what the scene's picture says happened", () => {
     expect(sceneNotes(redrawn, spokenShot(redrawn))).toEqual([
       "Hình vẽ sai số người nên đã vẽ lại.",
       "GPT Image 2.6 tự thêm chữ vào hình, hãy xem lại hình này.",
+    ]);
+  });
+
+  it("gives the reason when the product is missing or differs from its photos", () => {
+    const job = made();
+    const frame = frameFor(job, spokenShot(job));
+    const withWide = (change: (f: VideoJob["frames"][number]) => VideoJob["frames"][number]) => ({
+      ...job,
+      frames: job.frames.map((f) => (f.id === frame?.id ? change(f) : f)),
+    });
+    const missing = withWide((f) =>
+      stillKeptWithFlag(f, 'the product "Trà Ô Long" is missing', "gpt-image", NOW),
+    );
+    expect(sceneNotes(missing, spokenShot(missing))).toEqual([
+      "Sản phẩm trong hình bị thiếu hoặc khác ảnh sản phẩm, hãy xem lại hình này.",
+    ]);
+    const differs = withWide((f) => ({
+      ...stillToDrawAgain(
+        f,
+        {
+          file: "first.png",
+          problem: 'the product "Trà Ô Long" differs from its photos: the label is red',
+          facesShown: false,
+        },
+        "gpt-image",
+        NOW,
+      ),
+      file: "redo.png",
+    }));
+    expect(sceneNotes(differs, spokenShot(differs))).toEqual([
+      "Sản phẩm trong hình bị thiếu hoặc khác ảnh sản phẩm nên đã vẽ lại.",
     ]);
   });
 

@@ -3,6 +3,7 @@ import {
   heldAtCeiling,
   sendPriceUsd,
   stuckAtCeiling,
+  withHeldRedosDropped,
   withinCeiling,
 } from "../../../shared/cost/ceiling";
 import {
@@ -197,6 +198,10 @@ const passUnderCeiling = (job: VideoJob, key: string) =>
 
 function actionsUnderCeiling(job: VideoJob, key: string): JobAction[] {
   const pass = passUnderCeiling(job, key);
+  if (withHeldRedosDropped(job, pass.held, nowIso()) !== job) {
+    void update(key, (j) => withHeldRedosDropped(j, passUnderCeiling(j, key).held, nowIso()));
+    return pass.allowed;
+  }
   if (stuckAtCeiling(job, pass, busyFor(key))) {
     void update(key, (j) => {
       const current = passUnderCeiling(j, key);

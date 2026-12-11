@@ -1,6 +1,5 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { redoFits } from "../../../shared/cost/ceiling";
 import { STEP } from "../../../shared/cost/charges";
 import { frameUsd } from "../../../shared/cost/estimate";
 import { PLACE_PICTURE_STEP, placePictureToMake } from "../../../shared/cost/place-picture-cost";
@@ -29,11 +28,9 @@ import {
   plannedRequestText,
   stepReportedFailure,
   stepThrew,
-  stillKeptWithFlag,
   stillModelId,
-  stillRefused,
-  stillToDrawAgain,
   type VideoJob,
+  withFrameRedoDropped,
 } from "../../../shared/video-job";
 import { getBoard } from "../../board";
 import { accountRefusedOnSend, UncertainSubmission } from "../../fal";
@@ -58,7 +55,7 @@ import {
   submitFrame,
   submitLiveFrame,
 } from "../steps";
-import { FACE_STILL_SHOWN, NO_PROBLEM, stillVerdict } from "../still-people";
+import { NO_PROBLEM, type StillCheck, stillLooked } from "../still-people";
 import { ensureLoaded } from "./loading";
 import {
   afterTheDeadline,
@@ -85,6 +82,7 @@ import {
   jobs,
   nowIso,
   planned,
+  redoFrameFile,
   shotClipFile,
 } from "./state";
 import { measuredSince, update } from "./store";
@@ -161,6 +159,10 @@ export async function runFrame(key: string, job: VideoJob, frameId: string) {
   const frame = job.frames.find((f) => f.id === frameId);
   if (!frame) return;
   if (await heldByAnEarlierSend(key, { frame: frameId })) return;
+  if (frame.firstTake && !(await autoFixWanted(job.sessionId))) {
+    await update(key, (j) => withFrameRedoDropped(j, frameId, nowIso()));
+    return;
+  }
   const patchFrame = patchFrameOf(key, frameId);
   const dir = jobDir(job);
   try {
@@ -185,10 +187,11 @@ export async function runFrame(key: string, job: VideoJob, frameId: string) {
       await patchFrame({ file, source: "cover" });
       return;
     }
-    if (await takenFromMaterial(key, job, frame)) return;
-    if (await pictureFromAnotherVideo(key, job, frame)) return;
+    const fresh = !frame.firstTake;
+    if (fresh && (await takenFromMaterial(key, job, frame))) return;
+    if (fresh && (await pictureFromAnotherVideo(key, job, frame))) return;
     const kept = frame.kind === "character" && inputs.lookPaths?.get(frame.characterId ?? "");
-    if (kept && !frame.note && !planned(job, frame)) {
+    if (fresh && kept && !frame.note && !planned(job, frame)) {
       const file = frameFile(job, frame);
       await shareFile(kept, join(dir, file));
       await patchFrame({ file, source: "look" });
@@ -446,22 +449,6 @@ async function autoFixWanted(sessionId: string): Promise<boolean> {
   return Boolean(session?.settings?.autoFixPictures);
 }
 
-async function drewAgain(key: string, frameId: string, problem: string): Promise<boolean> {
-  let drawn = false;
-  await update(key, (j) => {
-    if (j.status !== "running") return j;
-    const next = {
-      ...j,
-      frames: j.frames.map((f) =>
-        f.id === frameId ? stillToDrawAgain(f, problem, frameModelId(j, f)) : f,
-      ),
-    };
-    drawn = redoFits(next, { frame: frameId }, underwayOf(key), clipRatesNow());
-    return drawn ? next : j;
-  });
-  return drawn;
-}
-
 export async function runPollFrame(key: string, job: VideoJob, frameId: string) {
   const frame = job.frames.find((f) => f.id === frameId);
   if (!frame?.requestId) return;
@@ -510,13 +497,13 @@ export async function runPollFrame(key: string, job: VideoJob, frameId: string) 
     }));
     measuredSince("frame", Date.parse(frame.submittedAt ?? ""));
   }
-  const file = frameFile(job, frame);
+  const file = frame.firstTake ? redoFrameFile(job, frame) : frameFile(job, frame);
   const path = join(jobDir(job), file);
-  let problem: string | null;
+  let check: StillCheck;
   try {
     await download(url, path, { framePath: await fixtureStill(job, frame) });
     await online(key);
-    const check = job.plan
+    check = job.plan
       ? await checkStill(
           frame,
           path,
@@ -526,35 +513,20 @@ export async function runPollFrame(key: string, job: VideoJob, frameId: string) 
           plannedRequestText(job, frame),
         )
       : NO_PROBLEM;
-    problem = check.problem;
-    const situation = { redone: Boolean(frame.redone), speakerUnseen: Boolean(job.speechReadOnly) };
-    const autoFix = await autoFixWanted(job.sessionId);
-    if (
-      stillVerdict(check, { ...situation, autoFix }) === "draw-again" &&
-      (await drewAgain(key, frameId, check.problem ?? ""))
-    ) {
-      return;
-    }
-    if (stillVerdict(check, { ...situation, autoFix: false }) === "refuse") {
-      await update(key, (j) => ({
-        ...j,
-        frames: j.frames.map((f) => (f.id === frameId ? stillRefused(f, FACE_STILL_SHOWN) : f)),
-      }));
-      return;
-    }
   } catch (error) {
     await keptResultFailed(key, { frame: frameId }, frame.requestId, error);
     return;
   }
-  await update(key, (j) => {
-    const done = {
-      ...j,
-      frames: j.frames.map((f) => {
-        if (f.id !== frameId) return f;
-        const made = { ...f, file, source: "generated" as const, reuseSavedUsd: undefined };
-        return problem ? stillKeptWithFlag(made, problem, frameModelId(j, f)) : made;
-      }),
-    };
-    return jobPhase(done) === "shots" ? { ...done, phaseStartedAt: nowIso() } : done;
-  });
+  const autoFix = await autoFixWanted(job.sessionId);
+  await update(key, (j) =>
+    stillLooked(j, {
+      frameId,
+      file,
+      check,
+      autoFix,
+      underway: underwayOf(key),
+      rates: clipRatesNow(),
+      at: nowIso(),
+    }),
+  );
 }
