@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import type { ScriptLine } from "./ipc";
 import { finished, NOW, placed, plannedJob, running, spoken, withStills } from "./job.fixture";
@@ -65,7 +66,7 @@ describe("a new job", () => {
     ]);
     expect(jobPhase({ ...j, status: "running" })).toBe("plan");
     expect(nextActions({ ...j, status: "running" }, new Set())).toEqual([{ kind: "plan" }]);
-    expect(costToFinishUsd(j)).toBeNull();
+    expect(costToFinishUsd(j, NO_MEASURED_RATES)).toBeNull();
   });
 
   it("is saved and read back unchanged", () => {
@@ -103,7 +104,7 @@ describe("transitions", () => {
       "queued",
     ]);
     expect(resumed.dialogue).toBe("dialogue.mp3");
-    expect(costToFinishUsd(resumed)).toBe(0);
+    expect(costToFinishUsd(resumed, NO_MEASURED_RATES)).toBe(0);
   });
 
   it("making everything continues a paused, stopped or running job without stopping again", () => {
@@ -388,15 +389,19 @@ describe("a paid result the app could not save", () => {
     const retried = retryShot(failed, MOVING, NOW, undefined, madeWith);
     expect(retried.shots[MOVING]).toMatchObject({ requestId: "c1", resultUrl: URL });
     expect(actions(running(retried))).toContainEqual({ kind: "poll-shot", index: MOVING });
-    expect(retryPriceUsd(failed, MOVING, undefined, madeWith)).toBe(0);
-    expect(costToFinishUsd(failed)).toBe(costToFinishUsd(clipAnswered()));
+    expect(retryPriceUsd(failed, MOVING, NO_MEASURED_RATES, undefined, madeWith)).toBe(0);
+    expect(costToFinishUsd(failed, NO_MEASURED_RATES)).toBe(
+      costToFinishUsd(clipAnswered(), NO_MEASURED_RATES),
+    );
   });
 
   it("Thử lại with another model or a wish asks for a new clip at its price", () => {
     const failed = settle(twice(clipAnswered(), { shot: MOVING }, "c1"));
     const remade = retryShot(failed, MOVING, NOW, undefined, OTHER_MOTION);
     expect(remade.shots[MOVING]).toMatchObject({ state: "queued", requestId: undefined });
-    expect(retryPriceUsd(failed, MOVING, undefined, OTHER_MOTION)).toBeGreaterThan(0);
+    expect(
+      retryPriceUsd(failed, MOVING, NO_MEASURED_RATES, undefined, OTHER_MOTION),
+    ).toBeGreaterThan(0);
     const noted = retryShot(failed, MOVING, NOW, "calmer", failed.shots[MOVING]?.model);
     expect(noted.shots[MOVING]).toMatchObject({ state: "queued", requestId: undefined });
   });
@@ -418,7 +423,7 @@ describe("a paid result the app could not save", () => {
     const same = retryShot(failed, shot, NOW, undefined, "wan-3");
     expect(same.segments?.[0]).toMatchObject({ requestId: "g1", resultUrl: URL });
     expect(actions(running(same))).toContainEqual({ kind: "poll-segment", segment: id });
-    expect(retryPriceUsd(failed, shot, undefined, "wan-3")).toBe(0);
+    expect(retryPriceUsd(failed, shot, NO_MEASURED_RATES, undefined, "wan-3")).toBe(0);
     const other = retryShot(failed, shot, NOW, undefined, "minimax-h3-max");
     expect(other.segments?.[0]).toMatchObject({ state: "queued", requestId: undefined });
     const noted = retryShot(failed, shot, NOW, "slower", "wan-3");
@@ -511,10 +516,11 @@ describe("a paid result the app could not save", () => {
     const kept = twice(clipAnswered(), { shot: MOVING }, "c1");
     const gaveUp = stepGaveUp(kept, { shot: MOVING }, "gone");
     const shot = gaveUp.shots[MOVING] as JobShot;
-    expect(costToFinishUsd(gaveUp)).toBeCloseTo(
-      (costToFinishUsd(kept) ?? 0) + shotEstimateUsd(gaveUp, shot),
+    expect(costToFinishUsd(gaveUp, NO_MEASURED_RATES)).toBeCloseTo(
+      (costToFinishUsd(kept, NO_MEASURED_RATES) ?? 0) +
+        shotEstimateUsd(gaveUp, shot, NO_MEASURED_RATES),
     );
-    expect(shotEstimateUsd(gaveUp, shot)).toBeGreaterThan(0);
+    expect(shotEstimateUsd(gaveUp, shot, NO_MEASURED_RATES)).toBeGreaterThan(0);
   });
 
   const unread = (job: VideoJob): VideoJob =>
@@ -579,7 +585,9 @@ describe("a paid result the app could not save", () => {
       resumeJob({ ...twice(clipAnswered(), { shot: MOVING }, "c1"), status: "failed" }, NOW),
     );
     const refused = stepReportedFailure(resumed, { shot: MOVING }, "Runner crashed");
-    expect(costToFinishUsd(refused)).toBeGreaterThan(costToFinishUsd(resumed) ?? 0);
+    expect(costToFinishUsd(refused, NO_MEASURED_RATES)).toBeGreaterThan(
+      costToFinishUsd(resumed, NO_MEASURED_RATES) ?? 0,
+    );
   });
 
   it("never touches a step that has moved on to another request", () => {

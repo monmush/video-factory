@@ -1,3 +1,4 @@
+import { type ClipRates, clipUsdPerSec } from "./cost/clip-rates";
 import { imageModel } from "./image-models";
 import type { ModelSchema, Rate } from "./live-plan";
 import type { JobModels } from "./models";
@@ -75,7 +76,7 @@ function durationParam(model: VideoModel): Partial<ModelSchema["params"][number]
   };
 }
 
-function motionRole(models: JobModels): RoleModel {
+function motionRole(models: JobModels, rates: ClipRates): RoleModel {
   const model = videoModel(models.motion);
   const side = motionSide(model);
   const input = side.input({
@@ -87,7 +88,7 @@ function motionRole(models: JobModels): RoleModel {
     endpoint: side.endpoint,
     name: model.name,
     input,
-    rate: { usd: side.usdPerSec, unit: "seconds", minSeconds: shortestSec(model) },
+    rate: { usd: clipUsdPerSec(side, rates), unit: "seconds", minSeconds: shortestSec(model) },
     schema: {
       endpoint: side.endpoint,
       name: model.name,
@@ -99,10 +100,10 @@ function motionRole(models: JobModels): RoleModel {
   };
 }
 
-export const builtinRecipe = (models: JobModels): Recipe => ({
+export const builtinRecipe = (models: JobModels, rates: ClipRates): Recipe => ({
   version: 1,
   id: `builtin-${models.image}-${models.motion}`,
   source: "builtin",
   stills: stillsRole(models),
-  motion: motionRole(models),
+  motion: motionRole(models, rates),
 });

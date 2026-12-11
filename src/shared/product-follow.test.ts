@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDirection } from "./build-direction";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costPanel } from "./cost/table";
 import type { ScriptLine } from "./ipc";
 import type { LiveDirection } from "./live-plan";
@@ -27,7 +28,7 @@ function plannedJob(named = false): VideoJob {
   expect(errors).toEqual([]);
   const live = buildDirection({
     list,
-    recipe: builtinRecipe(AUTO_MODELS),
+    recipe: builtinRecipe(AUTO_MODELS, NO_MEASURED_RATES),
     cast: [
       { id: "a", name: "An", photos: 3 },
       { id: "b", name: "Ba", photos: 2 },
@@ -95,7 +96,9 @@ describe("followProduct", () => {
     const plate = next.frames.find((f) => f.kind === "product");
     expect(plate).toMatchObject({ productId: "q", keyframe: "tea" });
     expect(next.frames.map((f) => f.id)).toEqual(job.frames.map((f) => f.id));
-    expect(costPanel(next)?.estimateUsd).toBe(costPanel(job)?.estimateUsd);
+    expect(costPanel(next, NO_MEASURED_RATES)?.estimateUsd).toBe(
+      costPanel(job, NO_MEASURED_RATES)?.estimateUsd,
+    );
     expect(next.status).toBe("idle");
   });
 

@@ -197,7 +197,7 @@ On 9 December 2026, with fixture providers and the operator's own Claude on a co
 
 Two changes in `before-staging.ts` and `director-limits.ts`:
 
-- **A part with no series video on its model** learns the series' shape from its videos on any model (`shapeUsdPerSecOf`): how many pictures, speaking and moving seconds per promised second, priced at the new model's unit prices. Only then does it fall back to all videos on that model and to the typical shape.
+- **A part with no series video on its model** learns the series' shape from its videos on any model (`shapeUsdPerSecOf`): how many pictures, speaking and moving seconds per promised second, priced at the new model's unit prices (for a video model, since 11 December 2026, its price per second measured from recent bills when it has any, see [AI models](MODEL_DECISIONS.md)). Only then does it fall back to all videos on that model and to the typical shape.
 - **Under a budget** the estimate caps pictures and moving seconds at the director limits the budget gives (`priceBeforeStagingUsd`).
 
 Measured on the series of the tries above with Gemini Omni Flash (data of 9 December, 13:22); finished 20 s Omni Flash videos cost $1.31 and $1.46:

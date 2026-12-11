@@ -29,7 +29,7 @@ import {
   noteOverBudget,
   seriesBudgetOf,
 } from "./staging";
-import { jobKey, jobs, keyOf, nowIso, stagings } from "./state";
+import { clipRatesNow, jobKey, jobs, keyOf, nowIso, stagings } from "./state";
 import { update } from "./store";
 
 export async function fitBudget(
@@ -47,7 +47,7 @@ export async function fitBudget(
       jobKey(job),
       shortened.has(scriptId)
         ? {}
-        : { budgetLimits: tighterLimits(job, modelsOf(job), budget.usd) },
+        : { budgetLimits: tighterLimits(job, modelsOf(job), budget.usd, clipRatesNow()) },
     );
     return true;
   });
@@ -94,7 +94,7 @@ export async function continueAtCeiling(
   await assertRoomFor(1);
   const resumed = await update(key, (job) => {
     if (holdAsShown(job, shownUsd).at !== held.at) throw new Error(PRICE_CHANGED);
-    return continuedPastCeiling(heldBeforeGoingOn(job), nowIso());
+    return continuedPastCeiling(heldBeforeGoingOn(job, clipRatesNow()), nowIso());
   });
   if (!resumed) throw new Error(NOT_HELD);
   return null;
@@ -105,7 +105,7 @@ const NOT_HELD = "Video này không chờ thêm tiền";
 const PRICE_CHANGED = "Giá đã đổi, xem giá mới rồi giữ lại";
 
 function holdAsShown(job: VideoJob | undefined, shownUsd: number): AtCeiling {
-  const held = job && ceilingWait(job);
+  const held = job && ceilingWait(job, clipRatesNow());
   if (!held) throw new Error(NOT_HELD);
   if (held.neededUsd > shownUsd + SHOWN_PRICE_ROUNDING_USD) throw new Error(PRICE_CHANGED);
   return held;

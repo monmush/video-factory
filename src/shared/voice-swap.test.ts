@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { swapHeard } from "./clip-check";
 import { redoneUsd } from "./cost/charges.fixture";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { stepEstimates } from "./cost/estimate";
 import { segmentStep, speechCost } from "./cost/speech-cost";
 import { swapCost, swapEstimateUsd, swapStep } from "./cost/swap-cost";
@@ -140,7 +141,7 @@ describe("which speaking models have their voice replaced", () => {
   });
 
   it("is listed at its clip price plus the replacement, and moving shots keep their price", () => {
-    expect(unitPriceLabel("speech", "veo-3-1-lite")).toBe("$0.06/giây");
+    expect(unitPriceLabel("speech", "veo-3-1-lite", NO_MEASURED_RATES)).toBe("$0.06/giây");
     expect(motionSide(videoModel("veo-3-1-lite")).usdPerSec).toBe(0.03);
   });
 
@@ -252,7 +253,9 @@ describe("stopping and failing a replacement", () => {
       requestId: "req-clip-line-1-1",
       swap: { state: "queued", own: { clip: "speech-line-1-1.mp4" } },
     });
-    expect(retryPriceUsd({ ...twice, status: "failed" }, anchor)).toBeCloseTo(4 * SWAP_USD_PER_SEC);
+    expect(retryPriceUsd({ ...twice, status: "failed" }, anchor, NO_MEASURED_RATES)).toBeCloseTo(
+      4 * SWAP_USD_PER_SEC,
+    );
     const resumed = resumeJob({ ...twice, status: "failed" }, LATER);
     expect(segmentOf(resumed)).toMatchObject({ requestId: "req-clip-line-1-1" });
   });
@@ -326,8 +329,10 @@ describe("a paid replacement whose result could not be used on this machine", ()
     const actions = nextActions({ ...again, status: "running" }, new Set());
     expect(actions).toContainEqual({ kind: "poll-swap", segment: FIRST });
     expect(actions).not.toContainEqual({ kind: "submit-swap", segment: FIRST });
-    expect(retryPriceUsd(failed, anchor)).toBe(0);
-    expect(swapCost.toMakeUsd(failed)).toBeCloseTo(swapCost.toMakeUsd(answered()));
+    expect(retryPriceUsd(failed, anchor, NO_MEASURED_RATES)).toBe(0);
+    expect(swapCost.toMakeUsd(failed, NO_MEASURED_RATES)).toBeCloseTo(
+      swapCost.toMakeUsd(answered(), NO_MEASURED_RATES),
+    );
     const resumed = resumeJob(failed, LATER);
     expect(segmentOf(resumed).swap).toMatchObject({ state: "rendering", resultUrl: SWAP_URL });
   });
@@ -339,7 +344,9 @@ describe("a paid replacement whose result could not be used on this machine", ()
     expect(segmentOf(lost).swap).toMatchObject({ state: "failed", requestId: undefined });
     const refused = stepReportedFailure(again, { swap: FIRST }, "refused");
     expect(segmentOf(refused).swap).toMatchObject({ state: "failed", requestId: undefined });
-    expect(swapCost.toMakeUsd(refused)).toBeGreaterThan(swapCost.toMakeUsd(failed));
+    expect(swapCost.toMakeUsd(refused, NO_MEASURED_RATES)).toBeGreaterThan(
+      swapCost.toMakeUsd(failed, NO_MEASURED_RATES),
+    );
   });
 });
 
@@ -369,7 +376,7 @@ describe("a replacement past its deadline", () => {
 describe("the price of a replacement", () => {
   it("has its own row beside the clip's, by the clip's seconds", () => {
     const job = onLite();
-    const rows = stepEstimates(job);
+    const rows = stepEstimates(job, NO_MEASURED_RATES);
     expect(rows.find((r) => r.key === segmentStep(FIRST))).toMatchObject({
       group: "Cảnh nói",
       label: "Đoạn 1: Nói",
@@ -397,7 +404,9 @@ describe("the price of a replacement", () => {
     const twice = stepReportedFailure(clipSent(once), { segment: FIRST }, "boom", "error", NOW);
     const failed = { ...twice, status: "failed" as const };
     const anchor = segmentOf(failed).speakerShot as number;
-    expect(retryPriceUsd(failed, anchor)).toBeCloseTo(4 * 0.05 + 4 * SWAP_USD_PER_SEC);
+    expect(retryPriceUsd(failed, anchor, NO_MEASURED_RATES)).toBeCloseTo(
+      4 * 0.05 + 4 * SWAP_USD_PER_SEC,
+    );
   });
 
   it("when only the replacement failed, only the replacement is left to pay", () => {
@@ -405,12 +414,14 @@ describe("the price of a replacement", () => {
     const once = stepReportedFailure(sent, { swap: FIRST }, "boom", "error", NOW);
     const twice = stepReportedFailure(swapSent(once), { swap: FIRST }, "boom", "error", NOW);
     expect(segmentOf(twice).state).toBe("failed");
-    expect(speechCost.toMakeUsd(twice)).toBeCloseTo(speechCost.toMakeUsd(sent));
+    expect(speechCost.toMakeUsd(twice, NO_MEASURED_RATES)).toBeCloseTo(
+      speechCost.toMakeUsd(sent, NO_MEASURED_RATES),
+    );
   });
 
   it("a video whose clips take the voice sample has no replacement row", () => {
     const job = running(withStills(plannedJob()));
-    expect(stepEstimates(job).some((r) => r.group === "Thay giọng")).toBe(false);
+    expect(stepEstimates(job, NO_MEASURED_RATES).some((r) => r.group === "Thay giọng")).toBe(false);
   });
 
   it("a replacement made again for the lips is paid and shown as redone", () => {
@@ -449,7 +460,7 @@ describe("redoing a scene whose voice was replaced", () => {
       costUsd: 0.2,
       swap: { state: "queued", own: { clip: "speech-line-1-1.mp4" } },
     });
-    expect(fixPriceUsd(done, [change], LATER)).toBeCloseTo(4 * SWAP_USD_PER_SEC);
+    expect(fixPriceUsd(done, [change], LATER, NO_MEASURED_RATES)).toBeCloseTo(4 * SWAP_USD_PER_SEC);
   });
 
   it("a voice redo stopped before it is sent does not hold back the previous version, and resumes", () => {
@@ -465,7 +476,7 @@ describe("redoing a scene whose voice was replaced", () => {
     const done = finishedOnLite();
     const fixed = applyFix(done, [{ op: "redo_shot", shot: 0 }], LATER);
     expect(segmentOf(fixed)).toMatchObject({ state: "queued", swap: undefined });
-    expect(fixPriceUsd(done, [{ op: "redo_shot", shot: 0 }], LATER)).toBeCloseTo(
+    expect(fixPriceUsd(done, [{ op: "redo_shot", shot: 0 }], LATER, NO_MEASURED_RATES)).toBeCloseTo(
       4 * 0.05 + 4 * SWAP_USD_PER_SEC,
     );
   });

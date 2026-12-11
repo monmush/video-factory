@@ -1,3 +1,4 @@
+import { type ClipRates, clipUsdPerSec } from "./cost/clip-rates";
 import { VIDEO_USD_PER_SEC, VOICE_SWAP_USD_PER_CLIP_SEC } from "./cost/rates";
 import type { Grouped } from "./model-groups";
 
@@ -639,17 +640,27 @@ export const speechAskedSec = (model: VideoModel, wantedSec: number) =>
 export const speechModelToTry = (chosen: string, rejected: readonly string[], wantedSec: number) =>
   modelToTry("speech", chosen, rejected, (m) => speechAskedSec(m, wantedSec) !== null);
 
-export const speechUsd = (model: VideoModel, asked: number) => asked * speechSide(model).usdPerSec;
+export const speechUsdPerSec = (model: VideoModel, rates: ClipRates) =>
+  clipUsdPerSec(speechSide(model), rates);
+
+export const motionUsdPerSec = (model: VideoModel, rates: ClipRates) =>
+  clipUsdPerSec(motionSide(model), rates);
+
+export const speechUsd = (model: VideoModel, asked: number, rates: ClipRates) =>
+  asked * speechUsdPerSec(model, rates);
 
 export const motionSec = (model: VideoModel, shotSec: number) =>
   askedSec(model, shotSec) ?? longestSec(model);
 
-export const motionUsd = (model: VideoModel, shotSec: number) =>
-  motionSec(model, shotSec) * motionSide(model).usdPerSec;
+export const motionUsd = (model: VideoModel, shotSec: number, rates: ClipRates) =>
+  motionSec(model, shotSec) * motionUsdPerSec(model, rates);
 
-export const unitUsdPerSec = (model: VideoModel, role: VideoRole) =>
+export const unitUsdPerSec = (model: VideoModel, role: VideoRole, rates: ClipRates) =>
   role === "speech"
-    ? speechSide(model).usdPerSec + (swapsVoice(model) ? VOICE_SWAP_USD_PER_CLIP_SEC : 0)
-    : motionSide(model).usdPerSec;
+    ? speechUsdPerSec(model, rates) + (swapsVoice(model) ? VOICE_SWAP_USD_PER_CLIP_SEC : 0)
+    : motionUsdPerSec(model, rates);
+
+export const sideOf = (model: VideoModel, role: VideoRole) =>
+  role === "speech" ? speechSide(model) : motionSide(model);
 
 export const SPEECH_MARGIN_SEC = 1;

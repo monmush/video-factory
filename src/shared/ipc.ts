@@ -1,6 +1,7 @@
 import type { BookendChanges, SeriesBookends, StagedBookend } from "./bookends";
 import type { BudgetPrices, BudgetSaved, SeriesBudget } from "./cost/budget";
 import type { BatchBudget } from "./cost/budget-batch";
+import type { ClipRates } from "./cost/clip-rates";
 import type { AvailableFormatKind } from "./formats";
 import type { VideoOrder } from "./make-order";
 import type { MaterialItem } from "./material";
@@ -530,6 +531,7 @@ export const mediaUrl = {
 export interface VideoJobs {
   jobs: VideoJob[];
   averages: StepAverages;
+  clipRates: ClipRates;
 }
 
 export type ProviderMode = "fixture" | "live";
@@ -787,6 +789,7 @@ export interface IpcContract {
   "ai:onboarded": { args: []; result: boolean };
   "ai:finish-onboarding": { args: [input: { useClaude: boolean }]; result: null };
   "video:jobs": { args: [sessionId: string]; result: VideoJobs };
+  "video:clip-rates": { args: []; result: ClipRates };
   "video:paid-work": { args: [sessionIds: string[]]; result: PaidWork };
   "video:making": { args: []; result: VideosBeingMade };
   "video:start": { args: [input: { sessionId: string; scriptId: string }]; result: null };
@@ -989,6 +992,7 @@ export const IPC_CHANNELS = [
   "ai:onboarded",
   "ai:finish-onboarding",
   "video:jobs",
+  "video:clip-rates",
   "video:paid-work",
   "video:making",
   "video:start",
@@ -1028,7 +1032,7 @@ export interface IpcEvents {
   "workspace:changed": Workspace;
   "board:changed": { sessionId: string; board: Board };
   "chat:live": { sessionId: string; live: ChatLive | null };
-  "video:job": { job: VideoJob; averages: StepAverages };
+  "video:job": { job: VideoJob; averages: StepAverages; clipRates: ClipRates };
   "video:job-removed": { sessionId: string; scriptId: string };
   "video:making": VideosBeingMade;
   "material:changed": { seriesId: string };

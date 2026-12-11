@@ -18,7 +18,7 @@ import { useBoard } from "@/lib/board";
 import { showBoardNotice } from "@/lib/board-notice";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
-import { useVideoJobs } from "@/lib/video-jobs";
+import { useClipRates, useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
 import { Button } from "./ui/button";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
@@ -495,12 +495,16 @@ export function VideosBudget({
   scripts: ScriptsOf;
 }) {
   const budget = useBatchBudget(sessionId);
+  const rates = useClipRates();
   if (!budget || scriptIds.length === 0) return null;
   const made = batchSpending(
     scriptIds.map((id) => ({ priceUsd: lineOf(budget, id)?.usd ?? 0, job: jobOf(id) })),
     budget.budgetUsd,
+    rates,
   );
-  const waiting = scriptIds.filter((id) => waitsForBudgetChoice(jobOf(id), budget.budgetUsd));
+  const waiting = scriptIds.filter((id) =>
+    waitsForBudgetChoice(jobOf(id), budget.budgetUsd, rates),
+  );
   const atCeiling = scriptIds.filter((id) => jobOf(id)?.atCeiling);
   const restage = waiting.filter((id) => {
     const job = jobOf(id);
@@ -534,7 +538,7 @@ export function VideosBudget({
                 <OverBudgetChoices
                   sessionId={sessionId}
                   scriptId={id}
-                  usd={priceWithSpentUsd(job)}
+                  usd={priceWithSpentUsd(job, rates)}
                   fitted={Boolean(job.fitToBudget)}
                   stagesAgain={fitsByStagingAgain(job)}
                 />

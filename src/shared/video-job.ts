@@ -174,6 +174,7 @@ export interface JobShot {
   state: ShotState;
   pick?: string;
   model?: string;
+  seconds?: number;
   rejectedModels?: string[];
   requestId?: string;
   lastTryOf?: string;

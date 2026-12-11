@@ -42,7 +42,7 @@ import { requestScene } from "@/lib/scene-request";
 import { STAGE_LABEL, stagingOf, useSeriesPlaces } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
-import { markHeard, useHeard } from "@/lib/video-jobs";
+import { markHeard, useClipRates, useHeard } from "@/lib/video-jobs";
 import { useSeriesTargetSec, useSessionBookends, useWorkspace } from "@/lib/workspace";
 import { agentWork } from "@/lib/wow-mode";
 import { AtCeilingActions, OverBudgetChoices } from "../budget-bar";
@@ -113,6 +113,7 @@ export function VideoCard({
   const seriesTargetSec = useSeriesTargetSec(sessionId);
   const bookends = useSessionBookends(sessionId);
   const places = useSeriesPlaces(sessionId);
+  const rates = useClipRates();
   const job = saved && followSeriesModels(saved, make.models);
   const active = job?.status === "running" || job?.status === "waiting";
   const ids = { sessionId, scriptId: script.id };
@@ -140,17 +141,17 @@ export function VideoCard({
     );
   } else if (!job || job.status === "idle") {
     action = waitingInOrder ? null : job && readyToMake(job, script, places) ? (
-      make.budgetUsd !== undefined && waitsForBudgetChoice(job, make.budgetUsd) ? (
+      make.budgetUsd !== undefined && waitsForBudgetChoice(job, make.budgetUsd, rates) ? (
         <OverBudgetChoices
           sessionId={sessionId}
           scriptId={script.id}
-          usd={costToFinishUsd(job) ?? 0}
+          usd={costToFinishUsd(job, rates) ?? 0}
           fitted={Boolean(job.fitToBudget)}
         />
       ) : (
         <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
           {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo video"}
-          <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
+          <ButtonPrice>{priceOfThisHold(job, rates)}</ButtonPrice>
         </HoldButton>
       )
     ) : staging.canStage ? (
@@ -159,14 +160,14 @@ export function VideoCard({
       </Button>
     ) : null;
   } else if (active) {
-    const left = stillToPayUsd(job);
+    const left = stillToPayUsd(job, rates);
     cost = shownCost;
     costLeft = shownCost !== null && left !== null ? `còn ${estimateText(left)}` : null;
     action = (
       <HoldButton
         tone="stop"
         ms={STOP_HOLD_MS}
-        hint={stillOwedHint(inFlightUsd(job))}
+        hint={stillOwedHint(inFlightUsd(job, rates))}
         onHold={() => run(() => api.invoke("video:stop", ids))}
       >
         Dừng
@@ -175,13 +176,13 @@ export function VideoCard({
   } else if (job.atCeiling) {
     cost = shownCost;
     action = <AtCeilingActions ids={ids} neededUsd={job.atCeiling.neededUsd} run={run} />;
-  } else if (make.budgetUsd !== undefined && waitsForBudgetChoice(job, make.budgetUsd)) {
+  } else if (make.budgetUsd !== undefined && waitsForBudgetChoice(job, make.budgetUsd, rates)) {
     cost = shownCost;
     action = (
       <OverBudgetChoices
         sessionId={sessionId}
         scriptId={script.id}
-        usd={priceWithSpentUsd(job)}
+        usd={priceWithSpentUsd(job, rates)}
         fitted={false}
         stagesAgain={false}
       />
@@ -191,7 +192,7 @@ export function VideoCard({
     action = (
       <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
         Giữ để tạo video
-        <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
+        <ButtonPrice>{priceOfThisHold(job, rates)}</ButtonPrice>
       </HoldButton>
     );
   } else if (job.status === "done") {
@@ -214,7 +215,7 @@ export function VideoCard({
     action = (
       <HoldButton tone="outline" onHold={() => run(() => api.invoke("video:start", ids))}>
         {stopsForPreview(job) ? "Giữ để tạo các cảnh chính" : "Giữ để tạo tiếp"}
-        <ButtonPrice>{priceOfThisHold(job)}</ButtonPrice>
+        <ButtonPrice>{priceOfThisHold(job, rates)}</ButtonPrice>
       </HoldButton>
     );
   }

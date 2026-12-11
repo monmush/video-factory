@@ -1,3 +1,4 @@
+import type { ClipRates } from "@shared/cost/clip-rates";
 import { formatCost } from "@shared/credits";
 import { mediaUrl } from "@shared/ipc";
 import { cleanWords, draftOf, scenesText } from "@shared/line-words";
@@ -46,6 +47,7 @@ import { api } from "@/lib/api";
 import { mentionInChat } from "@/lib/board";
 import { sceneRequestTaken, useSceneRequest } from "@/lib/scene-request";
 import { cn } from "@/lib/utils";
+import { useClipRates } from "@/lib/video-jobs";
 import { PLAYER_FRAME, playAtTempo } from "@/lib/video-playback";
 import { Facts } from "../facts";
 import { ImageViewer, type ViewerImage } from "../image-viewer";
@@ -91,18 +93,20 @@ const retriedByAModel = (job: VideoJob, shot: JobShot) =>
 
 const retriesAReading = (job: VideoJob, shot: JobShot) => Boolean(failedVoiceAt(job, shot.index));
 
-function priceOf(job: VideoJob, change: FixChange): number | null {
+function priceOf(job: VideoJob, change: FixChange, rates: ClipRates): number | null {
   try {
-    return fixPriceUsd(job, [change], new Date().toISOString());
+    return fixPriceUsd(job, [change], new Date().toISOString(), rates);
   } catch {
     return null;
   }
 }
 
-function redoableShots(job: VideoJob): ReadonlySet<number> {
+function redoableShots(job: VideoJob, rates: ClipRates): ReadonlySet<number> {
   if (!canFix(job)) return new Set();
   const priced = job.shots.filter((shot) =>
-    redoTargets(job, shot).some((target) => priceOf(job, redoChange(job, shot, target)) !== null),
+    redoTargets(job, shot).some(
+      (target) => priceOf(job, redoChange(job, shot, target), rates) !== null,
+    ),
   );
   return new Set(priced.map((shot) => shot.index));
 }
@@ -135,7 +139,8 @@ export function JobBody({
     requestAnimationFrame(() => body.current?.scrollIntoView({ block: "center" }));
   }, [sceneRequest, job]);
   const url = (file: string) => mediaUrl.video(job.sessionId, job.scriptId, file);
-  const redoable = useMemo(() => redoableShots(job), [job]);
+  const rates = useClipRates();
+  const redoable = useMemo(() => redoableShots(job, rates), [job, rates]);
   const pickable = (shot: JobShot) => failedAt(job, shot) || redoable.has(shot.index);
   const pickedShot = picked !== null ? job.shots[picked] : undefined;
   const selected = pickedShot && pickable(pickedShot) ? pickedShot : null;
@@ -263,9 +268,13 @@ const nowIso = () => new Date().toISOString();
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-function fixAttempt(job: VideoJob, changes: FixChange[]): { usd: number } | { error: string } {
+function fixAttempt(
+  job: VideoJob,
+  changes: FixChange[],
+  rates: ClipRates,
+): { usd: number } | { error: string } {
   try {
-    return { usd: fixPriceUsd(job, changes, nowIso()) };
+    return { usd: fixPriceUsd(job, changes, nowIso(), rates) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
@@ -340,6 +349,7 @@ function RedoBar({
   offered?: string;
 }) {
   const [note, setNote] = useState("");
+  const rates = useClipRates();
   const failedSegment = failedSegmentAt(job, shot.index);
   const blocked = Boolean(failedSegment && lineBlocked(failedSegment));
   const retry = failedAt(job, shot) && !blocked;
@@ -375,15 +385,15 @@ function RedoBar({
   const priceWith = (id?: string): number | null => {
     if (retry) {
       return retriedByAModel(job, shot) || reading
-        ? retryPriceUsd(job, shot.index, typed, id)
+        ? retryPriceUsd(job, shot.index, rates, typed, id)
         : null;
     }
-    const attempt = fixAttempt(job, changesWith(id));
+    const attempt = fixAttempt(job, changesWith(id), rates);
     return "usd" in attempt ? attempt.usd : null;
   };
   const chosenId = choosesModel ? model : undefined;
   const price = choosesModel ? priceWith(model) : reading || !retry ? priceWith() : null;
-  const attempt = wordsChanged ? fixAttempt(job, changesWith(chosenId)) : null;
+  const attempt = wordsChanged ? fixAttempt(job, changesWith(chosenId), rates) : null;
   const problem = attempt && "error" in attempt ? attempt.error : null;
   const preview = wordsChanged && !problem ? previewOf(job, changesWith(chosenId)) : null;
   const previewKey = JSON.stringify(preview);
@@ -480,8 +490,8 @@ function RedoBar({
                 <MenuRadioGroup value={model} onValueChange={(id) => setModel(String(id))}>
                   <ModelChoiceRows
                     choices={choices}
-                    price={(id) => unitPriceLabel(kind, id)}
-                    priceRule={(id) => unitPriceRule(kind, id)}
+                    price={(id) => unitPriceLabel(kind, id, rates)}
+                    priceRule={(id) => unitPriceRule(kind, id, rates)}
                   />
                 </MenuRadioGroup>
               </MenuPopup>

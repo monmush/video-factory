@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withInUsePaid } from "./cost/charges.fixture";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { shotEstimateUsd } from "./cost/estimate";
 import { finished, NOW } from "./job.fixture";
 import { waitingDrafts, withWordDraft } from "./line-words";
@@ -34,7 +35,8 @@ const segment = (job: VideoJob, id: string) => job.segments?.find((s) => s.id ==
 
 const words = (line: number, text: string) => ({ op: "change_words" as const, line, text });
 
-const queuedEstimate = (job: VideoJob, s: JobSegment) => segmentEstimateUsd(job, s) ?? Number.NaN;
+const queuedEstimate = (job: VideoJob, s: JobSegment) =>
+  segmentEstimateUsd(job, s, NO_MEASURED_RATES) ?? Number.NaN;
 
 describe("changing the words of one line of a finished video", () => {
   const change = words(THIRD_LINE, "Dạ cháu cảm ơn, ông pha trà thơm lắm ạ.");
@@ -56,7 +58,7 @@ describe("changing the words of one line of a finished video", () => {
   it("costs that clip alone, its length asked from the new words", () => {
     const job = done();
     const fixed = applyFix(job, [change], LATER);
-    expect(fixPriceUsd(job, [change], LATER)).toBeCloseTo(
+    expect(fixPriceUsd(job, [change], LATER, NO_MEASURED_RATES)).toBeCloseTo(
       queuedEstimate(fixed, segment(fixed, "line-3-1")),
     );
   });
@@ -90,7 +92,7 @@ describe("changing the words of one line of a finished video", () => {
     const both = [change, words(SECOND_LINE, "Ừ cháu ngồi đây, uống chén trà nóng đã cháu.")];
     const fixed = applyFix(job, both, LATER);
     expect(fixed.segments?.map((s) => s.state)).toEqual(["done", "queued", "queued"]);
-    expect(fixPriceUsd(job, both, LATER)).toBeCloseTo(
+    expect(fixPriceUsd(job, both, LATER, NO_MEASURED_RATES)).toBeCloseTo(
       queuedEstimate(fixed, segment(fixed, "line-2-1")) +
         queuedEstimate(fixed, segment(fixed, "line-3-1")),
     );
@@ -158,7 +160,7 @@ describe("a silent scene inside a changed line", () => {
       state: "done",
       clip: job.shots[MOVING_WIDE]?.clip,
     });
-    expect(fixPriceUsd(job, [longer], LATER)).toBeCloseTo(
+    expect(fixPriceUsd(job, [longer], LATER, NO_MEASURED_RATES)).toBeCloseTo(
       queuedEstimate(fixed, segment(fixed, "line-2-1")),
     );
   });
@@ -169,10 +171,11 @@ describe("a silent scene inside a changed line", () => {
     const wide = fixed.shots[MOVING_WIDE];
     expect(wide?.state).toBe("planned");
     expect(wide?.clip).toBeUndefined();
-    expect(fixPriceUsd(job, [longer], LATER)).toBeCloseTo(
-      queuedEstimate(fixed, segment(fixed, "line-2-1")) + shotEstimateUsd(fixed, wide as never),
+    expect(fixPriceUsd(job, [longer], LATER, NO_MEASURED_RATES)).toBeCloseTo(
+      queuedEstimate(fixed, segment(fixed, "line-2-1")) +
+        shotEstimateUsd(fixed, wide as never, NO_MEASURED_RATES),
     );
-    expect(shotEstimateUsd(fixed, wide as never)).toBeGreaterThan(0);
+    expect(shotEstimateUsd(fixed, wide as never, NO_MEASURED_RATES)).toBeGreaterThan(0);
   });
 });
 

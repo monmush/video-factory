@@ -5,6 +5,7 @@ import { segmentAskedSec, segmentEstimateUsd, shotAskedSec } from "../model-requ
 import { AUTO_MODELS, MODEL_KINDS, type ModelKind, unitPrice } from "../models";
 import { isRead } from "../speech";
 import { frameModelId, madeByProvider, type VideoJob } from "../video-job";
+import { NO_MEASURED_RATES } from "./clip-rates";
 import { frameReferences, frameUsd, shotEstimateUsd } from "./estimate";
 import { swapEstimateUsd, swapsTheVoice } from "./swap-cost";
 
@@ -23,9 +24,9 @@ describe("the price a model menu lists", () => {
     const job = jobWith("motion", id);
     const shots = job.shots.filter((s) => madeByProvider(s) && shotAskedSec(job, s));
     expect(shots.length).toBeGreaterThan(0);
-    const usd = sum(shots.map((s) => shotEstimateUsd(job, s)));
+    const usd = sum(shots.map((s) => shotEstimateUsd(job, s, NO_MEASURED_RATES)));
     const sec = sum(shots.map((s) => shotAskedSec(job, s) ?? 0));
-    expect(usd / sec).toBeCloseTo(unitPrice("motion", id).usd, 9);
+    expect(usd / sec).toBeCloseTo(unitPrice("motion", id, NO_MEASURED_RATES).usd, 9);
   });
 
   it.each(modelsOf("speech"))(
@@ -37,12 +38,12 @@ describe("the price a model menu lists", () => {
       const usd = sum(
         spoken.map(
           (s) =>
-            (segmentEstimateUsd(job, s) ?? 0) +
+            (segmentEstimateUsd(job, s, NO_MEASURED_RATES) ?? 0) +
             (swapsTheVoice(job, s) ? swapEstimateUsd(job, s) : 0),
         ),
       );
       const sec = sum(spoken.map((s) => segmentAskedSec(job, s) ?? 0));
-      expect(usd / sec).toBeCloseTo(unitPrice("speech", id).usd, 9);
+      expect(usd / sec).toBeCloseTo(unitPrice("speech", id, NO_MEASURED_RATES).usd, 9);
     },
   );
 
@@ -55,7 +56,7 @@ describe("the price a model menu lists", () => {
       if (!frame) return;
       const references = frameReferences(job, frame) ?? TYPICAL_REFERENCES;
       const atTypical = frameUsd(job, frame) + (TYPICAL_REFERENCES - references) * perReference(id);
-      expect(atTypical).toBeCloseTo(unitPrice("image", id).usd, 9);
+      expect(atTypical).toBeCloseTo(unitPrice("image", id, NO_MEASURED_RATES).usd, 9);
     },
   );
 });

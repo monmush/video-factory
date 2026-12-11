@@ -10,6 +10,7 @@ import { pictureRuleText, pictureSumText } from "@shared/models";
 import type { VideoJob } from "@shared/video-job";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { useClipRates } from "@/lib/video-jobs";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 export const unknownMark = (costs: CostPanel) => (costs.unknownSteps > 0 ? " +?" : "");
@@ -100,7 +101,8 @@ function Line({
 const countText = (count: number) => (count > 1 ? `×${count}` : "");
 
 export function LivePlanFold({ job, className }: { job: VideoJob; className?: string }) {
-  const costs = costPanel(job);
+  const rates = useClipRates();
+  const costs = costPanel(job, rates);
   if (!costs) return null;
   return (
     <details className={cn("text-xs", className ?? "mt-3 ml-7.5 max-w-xl")}>

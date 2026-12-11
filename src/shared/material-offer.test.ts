@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costToFinishUsd, holdPriceUsd } from "./cost/estimate";
 import { plannedJob } from "./job.fixture";
 import type { LiveDirection, PlannedKeyframe } from "./live-plan";
@@ -365,8 +366,12 @@ describe("what the store holds for a staged video right now", () => {
     expect(loaded.frames.find((f) => f.id === wide.id)?.materialFile).toBeUndefined();
     expect(loaded.shots[moving.index]?.materialClip).toBeUndefined();
     const plain = withPlaceOfOldVideo(made, "garden");
-    expect(costToFinishUsd(loaded)).toBeCloseTo(costToFinishUsd(plain) ?? Number.NaN);
-    expect(holdPriceUsd(loaded)).toBeGreaterThan(holdPriceUsd(pinned));
+    expect(costToFinishUsd(loaded, NO_MEASURED_RATES)).toBeCloseTo(
+      costToFinishUsd(plain, NO_MEASURED_RATES) ?? Number.NaN,
+    );
+    expect(holdPriceUsd(loaded, NO_MEASURED_RATES)).toBeGreaterThan(
+      holdPriceUsd(pinned, NO_MEASURED_RATES),
+    );
   });
 
   it("clears an unused link of a stopped video pinned elsewhere, but not a made still or one in flight", () => {

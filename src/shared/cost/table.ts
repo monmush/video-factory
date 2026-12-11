@@ -8,6 +8,7 @@ import {
   STEP,
   spentUsd,
 } from "./charges";
+import type { ClipRates } from "./clip-rates";
 import { type PictureBreakdown, type StepEstimate, stepEstimates, stillToPayUsd } from "./estimate";
 import { withCurrentNames } from "./group-names";
 import { COST_PARTS } from "./parts";
@@ -100,7 +101,7 @@ const chargeMoney = (charges: readonly Charge[]): Money => ({
   billed: charges.every((c) => c.billed),
 });
 
-export function costPanel(job: VideoJob): CostPanel | null {
+export function costPanel(job: VideoJob, rates: ClipRates): CostPanel | null {
   if (!job.live) return null;
   const frozen = job.firstPass && {
     ...job.firstPass,
@@ -108,7 +109,7 @@ export function costPanel(job: VideoJob): CostPanel | null {
   };
   const paidByStep = new Map(inUseItems(job).map((i) => [i.step, i]));
   const pictureOf = (s: StepEstimate) => (frozen ? frozen.pictures?.[s.key] : s.picture);
-  const steps: (PanelLine & { group: string })[] = stepEstimates(job)
+  const steps: (PanelLine & { group: string })[] = stepEstimates(job, rates)
     .map((s) => {
       const item = paidByStep.get(s.key);
       const picture = pictureOf(s);
@@ -185,6 +186,6 @@ export function costPanel(job: VideoJob): CostPanel | null {
           redone?.paid ?? null,
         )
       : null,
-    leftUsd: stillToPayUsd(job),
+    leftUsd: stillToPayUsd(job, rates),
   };
 }

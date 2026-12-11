@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildDirection } from "./build-direction";
 import { redoneCharges, spentUsd } from "./cost/charges";
 import { withInUsePaid } from "./cost/charges.fixture";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costToFinishUsd } from "./cost/estimate";
 import { spoken } from "./job.fixture";
 import { AUTO_MODELS } from "./models";
@@ -54,7 +55,7 @@ const read = (a: ShotListAnswer, sound: boolean) => {
 function plannedJob(a: ShotListAnswer = withSounds(answer())): VideoJob {
   const live = buildDirection({
     list: read(a, true),
-    recipe: builtinRecipe(AUTO_MODELS),
+    recipe: builtinRecipe(AUTO_MODELS, NO_MEASURED_RATES),
     cast: CAST,
     products: PRODUCTS,
     placePhotos: 3,
@@ -130,7 +131,8 @@ describe("sound steps", () => {
     const balanced = plannedJob();
     const silent = plannedJob(answer());
     expect(
-      (costToFinishUsd(balanced) ?? Number.NaN) - (costToFinishUsd(silent) ?? Number.NaN),
+      (costToFinishUsd(balanced, NO_MEASURED_RATES) ?? Number.NaN) -
+        (costToFinishUsd(silent, NO_MEASURED_RATES) ?? Number.NaN),
     ).toBeGreaterThan(0.01);
     const made = withInUsePaid(voiced(balanced));
     const paid: VideoJob = withInUsePaid({

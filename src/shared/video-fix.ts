@@ -1,4 +1,5 @@
 import { PACKED_NO_FIX } from "./archive";
+import type { ClipRates } from "./cost/clip-rates";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import { swapEstimateUsd, swapsTheVoice } from "./cost/swap-cost";
 import { withoutCutMarks } from "./download";
@@ -689,9 +690,14 @@ function liveAfterFix(
   return { live: { ...live, plan: { ...live.plan, routes } } };
 }
 
-export function fixPriceUsd(job: VideoJob, changes: FixChange[], now: string): number {
-  const after = costToFinishUsd(applyFix(job, changes, now)) ?? 0;
-  const before = rewordsRefusedLines(job, changes) ? 0 : (costToFinishUsd(job) ?? 0);
+export function fixPriceUsd(
+  job: VideoJob,
+  changes: FixChange[],
+  now: string,
+  rates: ClipRates,
+): number {
+  const after = costToFinishUsd(applyFix(job, changes, now), rates) ?? 0;
+  const before = rewordsRefusedLines(job, changes) ? 0 : (costToFinishUsd(job, rates) ?? 0);
   return Math.max(0, after - before);
 }
 
@@ -737,8 +743,8 @@ export function restorePrevious(job: VideoJob, now: string): VideoJob {
   };
 }
 
-function clipAndSwapUsd(job: VideoJob, segment: JobSegment): number | null {
-  const clip = segmentEstimateUsd(job, segment);
+function clipAndSwapUsd(job: VideoJob, segment: JobSegment, rates: ClipRates): number | null {
+  const clip = segmentEstimateUsd(job, segment, rates);
   if (clip === null || !swapsTheVoice(job, segment)) return clip;
   return clip + swapEstimateUsd(job, segment);
 }
@@ -746,6 +752,7 @@ function clipAndSwapUsd(job: VideoJob, segment: JobSegment): number | null {
 export function retryPriceUsd(
   job: VideoJob,
   index: number,
+  rates: ClipRates,
   note?: string,
   model?: string,
 ): number | null {
@@ -755,8 +762,8 @@ export function retryPriceUsd(
   if (retried && swapping(retried) && swapFailed(segment)) {
     return requestKept(retried.swap) ? 0 : swapEstimateUsd(next, retried);
   }
-  if (retried) return requestKept(retried) ? 0 : clipAndSwapUsd(next, retried);
+  if (retried) return requestKept(retried) ? 0 : clipAndSwapUsd(next, retried, rates);
   const shot = next.shots[index];
   if (shot && requestKept(shot)) return 0;
-  return shot && madeByProvider(shot) ? shotEstimateUsd(next, shot) : null;
+  return shot && madeByProvider(shot) ? shotEstimateUsd(next, shot, rates) : null;
 }

@@ -22,6 +22,7 @@ export const nextBuildChanges: string[] = [
   "Khi tài khoản tạo video bị từ chối, ứng dụng báo rõ điều đó và không thử lại vô ích.",
   "Giá mỗi ảnh cảnh nay tính theo số ảnh tham chiếu; rê chuột vào giá để xem cách tính.",
   "Thống kê báo khi số dư thật giảm khác với số ứng dụng ghi.",
+  "Giá ước tính của clip nay theo hóa đơn thật gần đây.",
 ];
 
 const RELEASES: Release[] = [

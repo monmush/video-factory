@@ -2,6 +2,7 @@ import type { VideoJob } from "../video-job";
 import { fitsBudget } from "./budget";
 import { committedUsd } from "./ceiling";
 import { spentUsd } from "./charges";
+import type { ClipRates } from "./clip-rates";
 import { costToFinishUsd } from "./estimate";
 
 export interface BatchItem {
@@ -35,24 +36,25 @@ const settledStatus = (job: VideoJob | null | undefined) =>
   !job.atCeiling &&
   (job.status === "done" || job.status === "stopped" || job.status === "failed");
 
-export function batchItemParts({ priceUsd, job }: BatchItem) {
+export function batchItemParts({ priceUsd, job }: BatchItem, rates: ClipRates) {
   if (!started(job)) return { spent: 0, underway: 0, toMake: priceUsd };
   const spent = spentUsd(job);
   return {
     spent,
-    underway: committedUsd(job) - spent,
-    toMake: goesOn(job) ? (costToFinishUsd(job) ?? 0) : 0,
+    underway: committedUsd(job, rates) - spent,
+    toMake: goesOn(job) ? (costToFinishUsd(job, rates) ?? 0) : 0,
   };
 }
 
 export function batchSpending(
   items: readonly BatchItem[],
   budgetUsd: number | undefined,
+  rates: ClipRates,
 ): BatchSpending {
   const counts = (item: BatchItem) =>
     budgetUsd === undefined || !started(item.job) || madeUnderBudget(item.job);
   const counted = items.filter(counts);
-  const parts = counted.map(batchItemParts);
+  const parts = counted.map((item) => batchItemParts(item, rates));
   const sum = (pick: (p: (typeof parts)[number]) => number) =>
     parts.reduce((n, p) => n + pick(p), 0);
   const spent = sum((p) => p.spent);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDirection } from "./build-direction";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costToFinishUsd, costToPreviewUsd } from "./cost/estimate";
 import { STILL_PRICE, STILL_USD } from "./cost/rates";
 import { WAN_3_MODELS } from "./job.fixture";
@@ -47,7 +48,7 @@ function list(caps = { motion: false }, edit?: (a: ReturnType<typeof answer>) =>
   return list;
 }
 
-const build = (l: ShotList, recipe: Recipe = builtinRecipe(WAN_3_MODELS)) =>
+const build = (l: ShotList, recipe: Recipe = builtinRecipe(WAN_3_MODELS, NO_MEASURED_RATES)) =>
   buildDirection({
     list: l,
     recipe,
@@ -147,7 +148,7 @@ describe("buildDirection", () => {
       String(
         buildDirection({
           list: list(),
-          recipe: builtinRecipe(WAN_3_MODELS),
+          recipe: builtinRecipe(WAN_3_MODELS, NO_MEASURED_RATES),
           cast: CAST,
           products: [{ id: "p", name: "Trà Hoa Sen", photos: 2, description, sizeNote }],
           placePhotos: 3,
@@ -200,7 +201,7 @@ describe("buildDirection", () => {
   });
 
   it("shares capped references so everyone keeps a photo, the place giving way first", () => {
-    const recipe = builtinRecipe(WAN_3_MODELS);
+    const recipe = builtinRecipe(WAN_3_MODELS, NO_MEASURED_RATES);
     recipe.stills.maxReferences = 4;
     const master = build(list(), recipe).plan.keyframes[0];
     expect(master?.references).toEqual(["place-1", "cast1-1", "cast1-2", "cast2-1"]);
@@ -213,7 +214,7 @@ describe("buildDirection", () => {
     const cast = [...CAST, { id: "c", name: "Cô", photos: 3 }];
     const master = buildDirection({
       list: list(),
-      recipe: builtinRecipe(WAN_3_MODELS),
+      recipe: builtinRecipe(WAN_3_MODELS, NO_MEASURED_RATES),
       cast,
       products: PRODUCTS,
       placePhotos: 3,
@@ -232,7 +233,7 @@ describe("buildDirection", () => {
   });
 
   it("refuses a picture with more people than the image model takes references", () => {
-    const recipe = builtinRecipe(WAN_3_MODELS);
+    const recipe = builtinRecipe(WAN_3_MODELS, NO_MEASURED_RATES);
     recipe.stills.maxReferences = 2;
     expect(() => build(list(), recipe)).toThrow(/needs at least 3 reference images.*takes 2/);
   });
@@ -268,7 +269,7 @@ describe("buildDirection", () => {
       s.route = "motion";
       s.motion = "Leaves sway; the camera pushes in slowly.";
     });
-    const recipe = { ...builtinRecipe(WAN_3_MODELS), motion: MOTION };
+    const recipe = { ...builtinRecipe(WAN_3_MODELS, NO_MEASURED_RATES), motion: MOTION };
     const live = build(withMotion, recipe);
     const r = live.plan.routes[1];
     expect(r?.endpoint).toBe(MOTION.endpoint);
@@ -284,7 +285,7 @@ describe("buildDirection", () => {
   });
 
   it("throws when a built request breaks the recipe's schema", () => {
-    const recipe = builtinRecipe(WAN_3_MODELS);
+    const recipe = builtinRecipe(WAN_3_MODELS, NO_MEASURED_RATES);
     recipe.stills.input = { ...recipe.stills.input, colour: "warm" };
     expect(() => build(list(), recipe)).toThrow(/has no field "colour"/);
   });
@@ -542,7 +543,9 @@ describe("what the next hold makes", () => {
     const planned = { ...job(), pause: true };
     expect(stopsForPreview(planned)).toBe(true);
     expect(costToPreviewUsd(planned)).toBeGreaterThan(0);
-    expect(costToPreviewUsd(planned)).toBeLessThan(costToFinishUsd(planned) ?? 0);
+    expect(costToPreviewUsd(planned)).toBeLessThan(
+      costToFinishUsd(planned, NO_MEASURED_RATES) ?? 0,
+    );
   });
 
   it("is the video once the preview is made, never priced at $0", () => {
@@ -554,7 +557,7 @@ describe("what the next hold makes", () => {
       frames: job().frames.map((f) => ({ ...f, file: `${f.id}.png`, costUsd: STILL_USD })),
     };
     expect(stopsForPreview(made)).toBe(false);
-    expect(costToFinishUsd(made)).toBeGreaterThan(0);
+    expect(costToFinishUsd(made, NO_MEASURED_RATES)).toBeGreaterThan(0);
   });
 });
 

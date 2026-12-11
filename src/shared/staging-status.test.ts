@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDirection } from "./build-direction";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { batchToMake } from "./cost/estimate";
 import type { DirectionEntry } from "./direction";
 import type { Script } from "./ipc";
@@ -31,7 +32,7 @@ function staged(fields: Partial<VideoJob> = {}): VideoJob {
   const { list } = readShotList(answer(), CTX, { motion: true, sound: true });
   const live = buildDirection({
     list,
-    recipe: builtinRecipe(AUTO_MODELS),
+    recipe: builtinRecipe(AUTO_MODELS, NO_MEASURED_RATES),
     cast: CAST,
     products: PRODUCTS,
     placePhotos: 3,
@@ -158,7 +159,7 @@ describe("whether a staging still fits its script", () => {
     const placeless = staged({ useEnvironment: false });
     expect(stagingStatus(placeless, script(), AT_ROOM)).toBe("none");
     expect(readyToMake(placeless, script(), AT_ROOM)).toBe(false);
-    expect(batchToMake([placeless, staged()]).count).toBe(1);
+    expect(batchToMake([placeless, staged()], NO_MEASURED_RATES).count).toBe(1);
     expect(outdatedReasons(placeless, script({ productIds: ["q"] }), AT_ROOM)).toEqual([]);
 
     const started = staged({ useEnvironment: false, status: "stopped" });

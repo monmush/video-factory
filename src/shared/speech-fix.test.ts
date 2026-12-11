@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withInUsePaid } from "./cost/charges.fixture";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costToFinishUsd } from "./cost/estimate";
 import { STILL_USD } from "./cost/rates";
 import { finished, NOW } from "./job.fixture";
@@ -100,16 +101,24 @@ describe("remaking the speech of one speaking scene of a finished video", () => 
     const job = done();
     const redo = { op: "redo_shot" as const, shot: SECOND_SPEAKER };
     const own = segmentOf(job, SECOND_SPEAKER);
-    expect(fixPriceUsd(job, [redo], NOW)).toBeCloseTo(
-      segmentEstimateUsd(job, { ...own, state: "queued", seconds: undefined, model: undefined }) ??
-        Number.NaN,
+    expect(fixPriceUsd(job, [redo], NOW, NO_MEASURED_RATES)).toBeCloseTo(
+      segmentEstimateUsd(
+        job,
+        { ...own, state: "queued", seconds: undefined, model: undefined },
+        NO_MEASURED_RATES,
+      ) ?? Number.NaN,
     );
-    const onSeedance = fixPriceUsd(job, [{ ...redo, model: "seedance-2-5" }], NOW);
+    const onSeedance = fixPriceUsd(
+      job,
+      [{ ...redo, model: "seedance-2-5" }],
+      NOW,
+      NO_MEASURED_RATES,
+    );
     const fixed = applyFix(job, [{ ...redo, model: "seedance-2-5" }], NOW);
     const remade = segmentOf(fixed, SECOND_SPEAKER);
     expect(speechChoice(fixed, remade)).toBe("seedance-2-5");
     expect(onSeedance).toBeCloseTo(
-      speechUsd(videoModel("seedance-2-5"), segmentEstimateSec(fixed, remade)),
+      speechUsd(videoModel("seedance-2-5"), segmentEstimateSec(fixed, remade), NO_MEASURED_RATES),
     );
     expect(fixed.models).toEqual(job.models);
     expect(() => applyFix(job, [{ ...redo, model: "kling-4" }], NOW)).toThrow(FixError);
@@ -218,14 +227,14 @@ describe("redrawing the picture a speaking line starts from", () => {
     ]);
     const lines = (fixed.segments ?? [])
       .filter((s) => s.state === "queued")
-      .reduce((n, s) => n + (segmentEstimateUsd(fixed, s) ?? 0), 0);
-    expect(fixPriceUsd(job, redraw, NOW)).toBeCloseTo(STILL_USD + lines);
-    expect(costToFinishUsd(fixed)).toBeCloseTo(STILL_USD + lines);
+      .reduce((n, s) => n + (segmentEstimateUsd(fixed, s, NO_MEASURED_RATES) ?? 0), 0);
+    expect(fixPriceUsd(job, redraw, NOW, NO_MEASURED_RATES)).toBeCloseTo(STILL_USD + lines);
+    expect(costToFinishUsd(fixed, NO_MEASURED_RATES)).toBeCloseTo(STILL_USD + lines);
   });
 });
 
 function segmentEstimateSec(job: VideoJob, segment: JobSegment): number {
-  const usd = segmentEstimateUsd(job, segment) ?? 0;
+  const usd = segmentEstimateUsd(job, segment, NO_MEASURED_RATES) ?? 0;
   return usd / speechSide(videoModel(speechChoice(job, segment))).usdPerSec;
 }
 

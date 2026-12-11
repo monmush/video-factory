@@ -1,5 +1,5 @@
 import { boardOrder } from "../shared/board";
-import { type OrderPrice, orderPrice, pricingOf } from "../shared/cost/before-staging";
+import { madeBefore, type OrderPrice, orderPrice, pricingOf } from "../shared/cost/before-staging";
 import { seriesPickedModels } from "../shared/cost/budget";
 import { waitsForBudgetChoice } from "../shared/cost/budget-batch";
 import { priceBeforeStagingUsd } from "../shared/cost/director-limits";
@@ -75,22 +75,21 @@ export async function planOrder(
   const picked = series ? seriesPickedModels(series) : undefined;
   const follow = (job: VideoJob) => followSeriesModels(job, picked);
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
-  const waits = (s: Script) => waitsForBudgetChoice(jobs.get(s.id), series?.budget?.usd);
-  const makeable = check.toMake.map((c) => c.script).filter((s) => !waits(s));
-  const pricing = pricingOf(
-    resolvedModels(picked),
-    {
-      seriesJobs: series ? (await video.jobsInSeries(series.id)).map(follow) : [],
-      allJobs: await video.allJobs(),
-    },
-    !isSpeakerUnseen(series?.format),
+  const made = madeBefore(
+    series ? (await video.jobsInSeries(series.id)).map(follow) : [],
+    await video.allJobs(),
   );
+  const waits = (s: Script) =>
+    waitsForBudgetChoice(jobs.get(s.id), series?.budget?.usd, made.rates);
+  const makeable = check.toMake.map((c) => c.script).filter((s) => !waits(s));
+  const pricing = pricingOf(resolvedModels(picked), made, !isSpeakerUnseen(series?.format));
   const price = orderPrice({
     scripts: makeable,
     jobOf: (id) => jobs.get(id),
     usdOfSeconds: (sec) => priceBeforeStagingUsd(pricing, sec, series?.budget?.usd),
     seriesTargetSec: targetSec,
     places: seriesPlaces(series, ws.assets),
+    rates: made.rates,
   });
   return {
     session,
@@ -218,6 +217,7 @@ function stateOf(
   sessionId: string,
   { budgetUsd, scripts, jobs, places, assets }: OrderSurroundings,
 ): (scriptId: string) => OrderScript {
+  const rates = video.clipRatesNow();
   return (scriptId) => {
     const script = scripts.find((s) => s.id === scriptId && !s.deletedAt);
     if (!script) return { kind: "gone" };
@@ -227,10 +227,10 @@ function stateOf(
     if (status === "failed") return { kind: "failed" };
     if (status === "ready" && job) {
       if (placeNeededButGone(job, assets)) return { kind: "placeGone" };
-      if (waitsForBudgetChoice(job, budgetUsd)) return { kind: "overBudget" };
+      if (waitsForBudgetChoice(job, budgetUsd, rates)) return { kind: "overBudget" };
       return unknownPriceSteps(job) > 0
         ? { kind: "unpriced" }
-        : { kind: "staged", usd: costToFinishUsd(job) ?? 0 };
+        : { kind: "staged", usd: costToFinishUsd(job, rates) ?? 0 };
     }
     return status === "staging" || video.stagingInFlight(sessionId, scriptId)
       ? { kind: "staging" }

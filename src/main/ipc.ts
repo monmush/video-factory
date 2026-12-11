@@ -525,7 +525,9 @@ export function registerIpc() {
   handle("video:jobs", async (sessionId) => ({
     jobs: await video.jobsFor(sessionId),
     averages: video.currentAverages(),
+    clipRates: await video.clipRates(),
   }));
+  handle("video:clip-rates", video.clipRates);
   handle("video:paid-work", (sessionIds) =>
     video.paidWorkOf(
       Array.isArray(sessionIds) ? sessionIds.filter((id) => typeof id === "string") : [],

@@ -19,18 +19,19 @@ import {
   stopsForPreview,
   type VideoJob,
 } from "../video-job";
-import { motionSide } from "../video-models";
+import { motionUsdPerSec } from "../video-models";
 import { STEP } from "./charges";
+import { type ClipRates, NO_MEASURED_RATES } from "./clip-rates";
 import { SCENE_PICTURES, SPEAKING_SCENES } from "./group-names";
 import { COST_PARTS } from "./parts";
 import { placePictureToMake, placePictureUsd } from "./place-picture-cost";
 import { VOICE_SAMPLE_USD } from "./rates";
 import { voiceFilesToMake, voicesToMakeUsd } from "./voice-cost";
 
-export function shotEstimateUsd(job: VideoJob, shot: JobShot): number {
+export function shotEstimateUsd(job: VideoJob, shot: JobShot, rates: ClipRates): number {
   const model = madeByProvider(shot) ? shotModelOf(job, shot) : null;
   const asked = model && shotAskedSec(job, shot);
-  return model && asked ? asked * motionSide(model).usdPerSec : 0;
+  return model && asked ? asked * motionUsdPerSec(model, rates) : 0;
 }
 
 type PricedJob = Pick<VideoJob, "models" | "live">;
@@ -64,8 +65,8 @@ export const takenFromMaterial = (frame: JobFrame) =>
 export const replaysMaterialClip = (job: VideoJob, shot: JobShot) =>
   Boolean(shot.materialClip) && shot.state !== "done" && !frameFor(job, shot)?.fresh;
 
-export const shotToMakeUsd = (job: VideoJob, shot: JobShot) =>
-  replaysMaterialClip(job, shot) ? 0 : shotEstimateUsd(job, shot);
+export const shotToMakeUsd = (job: VideoJob, shot: JobShot, rates: ClipRates) =>
+  replaysMaterialClip(job, shot) ? 0 : shotEstimateUsd(job, shot, rates);
 
 export const framesToMake = (job: VideoJob) =>
   job.frames.filter((f) => !f.file && !takenFromMaterial(f) && isGenerated(job));
@@ -96,43 +97,46 @@ const stillsToMakeUsd = (job: VideoJob) =>
     framesToMake(job).filter((f) => !f.requestId),
   );
 
-export function inFlightUsd(job: VideoJob): number {
+export function inFlightUsd(job: VideoJob, rates: ClipRates): number {
   return (
     job.shots
       .filter((s) => s.state === "rendering" && !s.resultUrl)
-      .reduce((n, s) => n + shotEstimateUsd(job, s), 0) +
+      .reduce((n, s) => n + shotEstimateUsd(job, s, rates), 0) +
     framesUsd(
       job,
       framesToMake(job).filter((f) => f.requestId && !f.resultUrl),
     ) +
     soundsInFlightUsd(job) +
-    COST_PARTS.reduce((n, p) => n + p.inFlightUsd(job), 0)
+    COST_PARTS.reduce((n, p) => n + p.inFlightUsd(job, rates), 0)
   );
 }
 
-export function costToFinishUsd(job: VideoJob): number | null {
+export function costToFinishUsd(job: VideoJob, rates: ClipRates): number | null {
   if (!job.plan) return null;
   const shots = job.shots
     .filter((s) => s.state !== "done" && s.state !== "rendering" && !requestKept(s))
-    .reduce((n, s) => n + shotToMakeUsd(job, s), 0);
+    .reduce((n, s) => n + shotToMakeUsd(job, s, rates), 0);
   return (
     stillsToMakeUsd(job) +
     shots +
     soundsToMakeUsd(job) +
-    COST_PARTS.reduce((n, p) => n + p.toMakeUsd(job), 0)
+    COST_PARTS.reduce((n, p) => n + p.toMakeUsd(job, rates), 0)
   );
 }
 
 export const costToPreviewUsd = (job: VideoJob): number | null =>
   job.plan ? stillsToMakeUsd(job) + voicesToMakeUsd(job) : null;
 
-export const holdPriceUsd = (job: VideoJob): number =>
-  (stopsForPreview(job) ? costToPreviewUsd(job) : costToFinishUsd(job)) ?? 0;
+export const holdPriceUsd = (job: VideoJob, rates: ClipRates): number =>
+  (stopsForPreview(job) ? costToPreviewUsd(job) : costToFinishUsd(job, rates)) ?? 0;
 
 export const stagedToMake = (job: VideoJob | null | undefined): job is VideoJob =>
   Boolean(job?.plan && !job.planning && !stagedWithoutPlace(job));
 
-export function batchToMake(jobs: readonly (VideoJob | null | undefined)[]): {
+export function batchToMake(
+  jobs: readonly (VideoJob | null | undefined)[],
+  rates: ClipRates,
+): {
   count: number;
   usd: number;
 } {
@@ -144,13 +148,15 @@ export function batchToMake(jobs: readonly (VideoJob | null | undefined)[]): {
   return {
     count: staged.length,
     usd:
-      staged.reduce((n, j) => n + (costToFinishUsd(j) ?? 0), 0) - sharedVoicesUsd - sharedPlacesUsd,
+      staged.reduce((n, j) => n + (costToFinishUsd(j, rates) ?? 0), 0) -
+      sharedVoicesUsd -
+      sharedPlacesUsd,
   };
 }
 
-export function stillToPayUsd(job: VideoJob): number | null {
-  const finish = costToFinishUsd(job);
-  return finish === null ? null : inFlightUsd(job) + finish;
+export function stillToPayUsd(job: VideoJob, rates: ClipRates): number | null {
+  const finish = costToFinishUsd(job, rates);
+  return finish === null ? null : inFlightUsd(job, rates) + finish;
 }
 
 export interface PictureBreakdown extends PicturePrice {
@@ -234,7 +240,7 @@ function shotQuantity(job: VideoJob, shot: JobShot): string {
 
 const ROUTE_GROUP: Record<Route, string> = { ...ROUTE_LABEL, "lip-sync": SPEAKING_SCENES };
 
-function shotSteps(job: VideoJob): StepEstimate[] {
+function shotSteps(job: VideoJob, rates: ClipRates): StepEstimate[] {
   return job.shots.map((shot) => {
     const route = shot.route ?? (madeByProvider(shot) ? "lip-sync" : "still-move");
     const shown = shot.fallback && route === "motion" ? "still-move" : route;
@@ -243,7 +249,9 @@ function shotSteps(job: VideoJob): StepEstimate[] {
       group: ROUTE_GROUP[shown],
       label: `Cảnh ${shot.index + 1}: ${ROUTE_LABEL[shown]}`,
       quantity: shotQuantity(job, shot),
-      usd: madeWithoutCharge(shot.state === "done", shot.costUsd) ? 0 : shotToMakeUsd(job, shot),
+      usd: madeWithoutCharge(shot.state === "done", shot.costUsd)
+        ? 0
+        : shotToMakeUsd(job, shot, rates),
     };
   });
 }
@@ -265,16 +273,16 @@ function soundSteps(job: VideoJob): StepEstimate[] {
   });
 }
 
-export const stepEstimates = (job: VideoJob): StepEstimate[] => [
+export const stepEstimates = (job: VideoJob, rates: ClipRates): StepEstimate[] => [
   ...oldVoiceStep(job),
   ...frameSteps(job),
-  ...COST_PARTS.flatMap((p) => p.steps(job)),
-  ...shotSteps(job),
+  ...COST_PARTS.flatMap((p) => p.steps(job, rates)),
+  ...shotSteps(job, rates),
   ...soundSteps(job),
 ];
 
 export const unknownPriceSteps = (job: VideoJob) =>
-  stepEstimates(job).filter((s) => s.usd === null).length;
+  stepEstimates(job, NO_MEASURED_RATES).filter((s) => s.usd === null).length;
 
 export interface FirstPass {
   at: string;
@@ -285,8 +293,8 @@ export interface FirstPass {
   pictures?: Record<string, PictureBreakdown>;
 }
 
-export function firstPassOf(job: VideoJob, at: string): FirstPass {
-  const steps = stepEstimates(job);
+export function firstPassOf(job: VideoJob, at: string, rates: ClipRates): FirstPass {
+  const steps = stepEstimates(job, rates);
   const groups: Record<string, number | null> = {};
   for (const s of steps) {
     const sum = groups[s.group];
@@ -302,5 +310,5 @@ export function firstPassOf(job: VideoJob, at: string): FirstPass {
   };
 }
 
-export const withFirstPass = (job: VideoJob, at: string): VideoJob =>
-  job.plan && !job.firstPass ? { ...job, firstPass: firstPassOf(job, at) } : job;
+export const withFirstPass = (job: VideoJob, at: string, rates: ClipRates): VideoJob =>
+  job.plan && !job.firstPass ? { ...job, firstPass: firstPassOf(job, at, rates) } : job;

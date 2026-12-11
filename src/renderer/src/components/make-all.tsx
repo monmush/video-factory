@@ -1,5 +1,6 @@
 import { boardOrder, inPlay } from "@shared/board";
 import { startUnderBudget } from "@shared/cost/budget-start";
+import type { ClipRates } from "@shared/cost/clip-rates";
 import { batchToMake, holdPriceUsd, unknownPriceSteps } from "@shared/cost/estimate";
 import { estimateText } from "@shared/cost/table";
 import type { Script } from "@shared/ipc";
@@ -12,7 +13,7 @@ import { api } from "@/lib/api";
 import { useBoard, useStacks } from "@/lib/board";
 import { stagingOf, useSeriesPlaces } from "@/lib/staging";
 import { useAction } from "@/lib/use-action";
-import { useVideoJobs } from "@/lib/video-jobs";
+import { useClipRates, useVideoJobs } from "@/lib/video-jobs";
 import { useWorkspace } from "@/lib/workspace";
 import { useMakeVideos } from "./ready-check";
 import { ButtonPrice, HoldButton } from "./ui/hold-button";
@@ -29,8 +30,8 @@ export function sentVideosBatchAlsoFinishes(
   });
 }
 
-export function priceOfThisHold(job: VideoJob): string {
-  return `${estimateText(holdPriceUsd(job))}${unknownPriceSteps(job) ? " +?" : ""}`;
+export function priceOfThisHold(job: VideoJob, rates: ClipRates): string {
+  return `${estimateText(holdPriceUsd(job, rates))}${unknownPriceSteps(job) ? " +?" : ""}`;
 }
 
 export function useBatch(sessionId: string) {
@@ -38,6 +39,7 @@ export function useBatch(sessionId: string) {
   const { sessions, assets } = useWorkspace();
   const session = sessions.find((s) => s.id === sessionId);
   const state = useVideoJobs(sessionId);
+  const rates = useClipRates();
   const make = useMakeVideos({ sessionId });
   const places = useSeriesPlaces(sessionId);
   const { stacks, stacked } = useStacks(sessionId);
@@ -53,7 +55,11 @@ export function useBatch(sessionId: string) {
   };
   const staged = (s: Script) => makeableNow(jobOf(s.id), s, places, assets);
   const stagingOfScript = (s: Script) => stagingOf(jobOf(s.id), s, places);
-  const sum = (list: Script[]) => batchToMake(list.map((s) => jobOf(s.id))).usd;
+  const sum = (list: Script[]) =>
+    batchToMake(
+      list.map((s) => jobOf(s.id)),
+      rates,
+    ).usd;
   const stalled = sentVideosBatchAlsoFinishes(sent, state.jobs);
   return {
     session,
@@ -68,6 +74,7 @@ export function useBatch(sessionId: string) {
     stagingOfScript,
     sum,
     make,
+    rates,
   };
 }
 
@@ -82,7 +89,8 @@ export function MakeAll({ sessionId, batch }: { sessionId: string; batch: Batch 
   const waits = (s: Script) => {
     const job = batch.jobOf(s.id);
     return Boolean(
-      job && (job.atCeiling || startUnderBudget(job, batch.make.budgetUsd).kind !== "go"),
+      job &&
+        (job.atCeiling || startUnderBudget(job, batch.make.budgetUsd, batch.rates).kind !== "go"),
     );
   };
   const ready = staged.filter((s) => !waits(s));

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { jobEvents } from "./activity";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costToFinishUsd } from "./cost/estimate";
 import { plannedJob, running, withStills } from "./job.fixture";
 import {
@@ -129,8 +130,10 @@ describe("a line the provider refused for its words", () => {
     expect(line.swap).toBeUndefined();
     expect(lineBlocked(line)).toBe(false);
     expect(refusesSending(line.refused, "swap", SWAP_MODEL.id, line.text)).toBe(false);
-    expect(fixPriceUsd(job, [change], LATER)).toBeCloseTo(costToFinishUsd(fixed) ?? Number.NaN);
-    expect(fixPriceUsd(job, [change], LATER)).toBeGreaterThan(0);
+    expect(fixPriceUsd(job, [change], LATER, NO_MEASURED_RATES)).toBeCloseTo(
+      costToFinishUsd(fixed, NO_MEASURED_RATES) ?? Number.NaN,
+    );
+    expect(fixPriceUsd(job, [change], LATER, NO_MEASURED_RATES)).toBeGreaterThan(0);
   });
 
   it("refuses the same words again, naming the line", () => {

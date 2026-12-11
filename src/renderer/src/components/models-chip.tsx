@@ -16,6 +16,7 @@ import {
 import { AudioLines, Clapperboard, Image, type LucideIcon, MessagesSquare } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { useClipRates } from "@/lib/video-jobs";
 import {
   Menu,
   MenuGroup,
@@ -132,6 +133,7 @@ export function KindChoices({
   followed: string;
   pricing?: KindPricing | undefined;
 }) {
+  const rates = useClipRates();
   const models = MODEL_KINDS.find((k) => k.kind === kind)?.models ?? [];
   const auto = pricing?.autoModel(kind) ?? followed;
   return (
@@ -143,15 +145,15 @@ export function KindChoices({
         <PickerRow
           name={followLabel}
           note={modelName(kind, auto)}
-          price={unitPriceLabel(kind, auto)}
-          priceRule={unitPriceRule(kind, auto)}
+          price={unitPriceLabel(kind, auto, rates)}
+          priceRule={unitPriceRule(kind, auto, rates)}
         />
       </MenuRadioItem>
       <ModelChoiceRows
         choices={models}
         disabled={(id) => (pricing ? !pricing.allowed(kind, id) : false)}
-        price={(id) => pricing?.overBudget(kind, id) ?? unitPriceLabel(kind, id)}
-        priceRule={(id) => (pricing?.overBudget(kind, id) ? null : unitPriceRule(kind, id))}
+        price={(id) => pricing?.overBudget(kind, id) ?? unitPriceLabel(kind, id, rates)}
+        priceRule={(id) => (pricing?.overBudget(kind, id) ? null : unitPriceRule(kind, id, rates))}
       />
     </MenuRadioGroup>
   );

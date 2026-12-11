@@ -84,7 +84,7 @@ export const STAGING_SHORT: Partial<Record<StagingStatus, string>> = {
 };
 
 function atCeilingText(job: VideoJob): string | null {
-  const wait = ceilingWait(job);
+  const wait = ceilingWait(job, video.clipRatesNow());
   if (!wait) return null;
   return `đang chờ ở trần ngân sách ${formatCost(job.ceilingUsd ?? 0)} (đã chi ${formatCost(spentUsd(job))}), cần thêm ${formatCost(wait.neededUsd)} để xong; hỏi người dùng rồi continue_video, hoặc stop_video để thôi`;
 }
@@ -95,10 +95,13 @@ const OVER_BUDGET_WAYS =
 const STARTED_OVER_BUDGET_WAY =
   "chưa tạo tiếp; video đã bắt đầu nên không đưa về ngân sách được, chỉ keep_over_budget nếu người dùng đồng ý giữ nguyên";
 
-const overBudgetText = (job: VideoJob, budgetUsd: number) =>
-  fitsByStagingAgain(job)
-    ? `vượt ngân sách (${formatCost(priceWithSpentUsd(job))} trên ${formatCost(budgetUsd)}), ${OVER_BUDGET_WAYS}`
-    : `bắt đầu trước khi có ngân sách và vượt (đã chi ${formatCost(committedUsd(job))}, tổng khoảng ${formatCost(priceWithSpentUsd(job))} trên ${formatCost(budgetUsd)}), ${STARTED_OVER_BUDGET_WAY}`;
+function overBudgetText(job: VideoJob, budgetUsd: number): string {
+  const rates = video.clipRatesNow();
+  const total = formatCost(priceWithSpentUsd(job, rates));
+  return fitsByStagingAgain(job)
+    ? `vượt ngân sách (${total} trên ${formatCost(budgetUsd)}), ${OVER_BUDGET_WAYS}`
+    : `bắt đầu trước khi có ngân sách và vượt (đã chi ${formatCost(committedUsd(job, rates))}, tổng khoảng ${total} trên ${formatCost(budgetUsd)}), ${STARTED_OVER_BUDGET_WAY}`;
+}
 
 function startRefusal(
   job: VideoJob | null,
@@ -113,7 +116,7 @@ function startRefusal(
   const waiting = job && atCeilingText(job);
   if (waiting) return waiting;
   if (blockers.length) return blockers.join("; ");
-  if (budgetUsd !== undefined && waitsForBudgetChoice(job, budgetUsd)) {
+  if (budgetUsd !== undefined && waitsForBudgetChoice(job, budgetUsd, video.clipRatesNow())) {
     return overBudgetText(job, budgetUsd);
   }
   if (!job || job.status === "idle") {
@@ -199,8 +202,9 @@ export async function videoStarts(sessionId: string, numbers: number[]) {
       continue;
     }
     const commit = !committed.includes(script.id);
-    const usd = holdPriceUsd(job);
-    const ceilingUsd = withCeilingFromBudget(job, series?.budget?.usd).ceilingUsd;
+    const rates = video.clipRatesNow();
+    const usd = holdPriceUsd(job, rates);
+    const ceilingUsd = withCeilingFromBudget(job, series?.budget?.usd, rates).ceilingUsd;
     const step = stepOf(job);
     starts.push({
       number,
@@ -240,7 +244,9 @@ export function videoStateLine(
 ): string {
   const waiting = job.status === "done" ? null : atCeilingText(job);
   if (waiting) return waiting;
-  if (budgetUsd !== undefined && waitsForBudgetChoice(job, budgetUsd)) {
+  const rates = video.clipRatesNow();
+  const holdUsd = () => formatCost(holdPriceUsd(job, rates));
+  if (budgetUsd !== undefined && waitsForBudgetChoice(job, budgetUsd, rates)) {
     return fitsByStagingAgain(job)
       ? `đã dàn dựng, ${overBudgetText(job, budgetUsd)}`
       : overBudgetText(job, budgetUsd);
@@ -249,8 +255,8 @@ export function videoStateLine(
     case "idle":
       return readyToMake(job, script, places)
         ? stopsForPreview(job)
-          ? `đã dàn dựng, chưa tạo; tạo các cảnh chính khoảng ${formatCost(holdPriceUsd(job))}, cả video khoảng ${formatCost(costToFinishUsd(job) ?? 0)}`
-          : `đã dàn dựng, chưa tạo; tạo khoảng ${formatCost(holdPriceUsd(job))}`
+          ? `đã dàn dựng, chưa tạo; tạo các cảnh chính khoảng ${holdUsd()}, cả video khoảng ${formatCost(costToFinishUsd(job, rates) ?? 0)}`
+          : `đã dàn dựng, chưa tạo; tạo khoảng ${holdUsd()}`
         : (STAGING_SHORT[staging.status] ?? "chưa dàn dựng");
     case "waiting":
       return "đang chờ tới lượt";
@@ -264,15 +270,15 @@ export function videoStateLine(
         : progress;
     }
     case "review":
-      return `dừng chờ duyệt các cảnh chính và giọng; quay tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
+      return `dừng chờ duyệt các cảnh chính và giọng; quay tiếp khoảng ${holdUsd()}`;
     case "stopped":
-      return `đã dừng; tạo tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
+      return `đã dừng; tạo tiếp khoảng ${holdUsd()}`;
     case "failed":
       return failedUnpaid(job)
         ? "dàn dựng bị lỗi (stage_scripts)"
         : refusedLines(job).length
           ? `${refusedLines(job).map(refusedLineRefusal).join(" ")} (đổi lời bằng draft_line_words hoặc change_words)`
-          : `lỗi giữa chừng${job.error ? `: ${outsideError(job.error)}` : ""}; tạo tiếp khoảng ${formatCost(holdPriceUsd(job))}`;
+          : `lỗi giữa chừng${job.error ? `: ${outsideError(job.error)}` : ""}; tạo tiếp khoảng ${holdUsd()}`;
     case "done":
       return "xong";
   }

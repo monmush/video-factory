@@ -14,7 +14,7 @@ import {
 } from "../../../shared/paid-work";
 import { getWorkspace } from "../../store";
 import { batchSettled, dockBadge, stayAwakeWhile } from "../../unattended";
-import { jobs, stagings } from "./state";
+import { clipRatesNow, jobs, stagings } from "./state";
 
 let makingShown = "{}";
 
@@ -64,6 +64,6 @@ async function tell(outcome: BatchOutcome) {
 
 export const videosBeingMadeNow = () => videosBeingMade([...jobs.values()]);
 
-export const paidWorkNow = (): PaidWork => paidWork([...jobs.values()]);
+export const paidWorkNow = (): PaidWork => paidWork([...jobs.values()], clipRatesNow());
 
 export const isStaging = () => stagings.size > 0;

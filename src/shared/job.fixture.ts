@@ -1,4 +1,5 @@
 import { buildDirection } from "./build-direction";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { AUTO_MODELS, type JobModels } from "./models";
 
 export const WAN_3_MODELS: JobModels = { ...AUTO_MODELS, speech: "wan-3", motion: "wan-3" };
@@ -36,7 +37,7 @@ export function plannedJob(
   if (errors.length) throw new Error(errors.join(" "));
   const live = buildDirection({
     list,
-    recipe: builtinRecipe(models),
+    recipe: builtinRecipe(models, NO_MEASURED_RATES),
     cast: CAST,
     products: PRODUCTS,
     placePhotos: 3,

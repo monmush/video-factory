@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withInUsePaid } from "./cost/charges.fixture";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { shotEstimateUsd } from "./cost/estimate";
 import { madeByStillEndpoint } from "./image-models";
 import { finished, NOW, plannedJob, running, withStills } from "./job.fixture";
@@ -178,11 +179,15 @@ describe("redoing one scene on another model", () => {
   it("prices the redo on that model and makes the scene with it, leaving the video's models", () => {
     const job = done();
     const onVeo = [{ op: "redo_shot" as const, shot: MOVING, model: "veo-3-1" }];
-    expect(fixPriceUsd(job, onVeo, NOW)).toBeCloseTo(motionUsd(videoModel("veo-3-1"), 1));
+    expect(fixPriceUsd(job, onVeo, NOW, NO_MEASURED_RATES)).toBeCloseTo(
+      motionUsd(videoModel("veo-3-1"), 1, NO_MEASURED_RATES),
+    );
     const fixed = applyFix(job, onVeo, NOW);
     const shot = fixed.shots[MOVING] as VideoJob["shots"][number];
     expect(shotModelId(fixed, shot)).toBe("veo-3-1");
-    expect(shotEstimateUsd(fixed, shot)).toBeCloseTo(motionUsd(videoModel("veo-3-1"), 1));
+    expect(shotEstimateUsd(fixed, shot, NO_MEASURED_RATES)).toBeCloseTo(
+      motionUsd(videoModel("veo-3-1"), 1, NO_MEASURED_RATES),
+    );
     expect(fixed.models).toEqual(job.models);
   });
 
@@ -218,15 +223,17 @@ describe("the model priced for a scene is the model that makes it", () => {
     const redo = { op: "redo_shot" as const, shot: MOVING, note: long, model: "kling-2-5-turbo" };
     const fixed = applyFix(job, [redo], NOW);
     expect(motionAttempt(fixed, movingShot(fixed)).model?.id).toBe("wan-3");
-    expect(fixPriceUsd(job, [redo], NOW)).toBeCloseTo(motionUsd(videoModel("wan-3"), 1));
+    expect(fixPriceUsd(job, [redo], NOW, NO_MEASURED_RATES)).toBeCloseTo(
+      motionUsd(videoModel("wan-3"), 1, NO_MEASURED_RATES),
+    );
     const failed = {
       ...job,
       shots: job.shots.map((s) =>
         s.index === MOVING ? { ...s, state: "failed" as const, error: "x" } : s,
       ),
     };
-    expect(retryPriceUsd(failed, MOVING, long, "kling-2-5-turbo")).toBeCloseTo(
-      motionUsd(videoModel("wan-3"), 1),
+    expect(retryPriceUsd(failed, MOVING, NO_MEASURED_RATES, long, "kling-2-5-turbo")).toBeCloseTo(
+      motionUsd(videoModel("wan-3"), 1, NO_MEASURED_RATES),
     );
   });
 
@@ -235,7 +242,9 @@ describe("the model priced for a scene is the model that makes it", () => {
     const shot = movingShot(job);
     expect(shotModelId(job, shot)).toBe("wan-3");
     expect(shotAskedSec(job, shot)).toBe(9);
-    expect(shotEstimateUsd(job, shot)).toBeCloseTo(9 * motionSide(videoModel("wan-3")).usdPerSec);
+    expect(shotEstimateUsd(job, shot, NO_MEASURED_RATES)).toBeCloseTo(
+      9 * motionSide(videoModel("wan-3")).usdPerSec,
+    );
   });
 
   it("a scene longer than any model in turn makes asks the first model for its longest length", () => {

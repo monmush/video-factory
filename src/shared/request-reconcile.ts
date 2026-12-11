@@ -185,6 +185,7 @@ function shotWith(s: JobShot, record: RequestRecord | undefined): JobShot {
     submittedAt: record.at,
     endpoint: record.endpoint,
     ...(record.model ? { model: record.model } : {}),
+    ...(record.seconds ? { seconds: record.seconds } : {}),
   };
 }
 
