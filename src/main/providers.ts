@@ -54,10 +54,10 @@ async function storedKey(): Promise<string | null> {
 }
 
 async function currentKey(): Promise<{ key: string; source: ProductKeySource } | null> {
-  const fromEnv = envKey();
-  if (fromEnv) return { key: fromEnv, source: "env" };
   const stored = await storedKey();
-  return stored ? { key: stored, source: "stored" } : null;
+  if (stored) return { key: stored, source: "stored" };
+  const fromEnv = envKey();
+  return fromEnv ? { key: fromEnv, source: "env" } : null;
 }
 
 let latestKey: string | null = null;

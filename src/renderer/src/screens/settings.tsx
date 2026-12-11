@@ -223,7 +223,7 @@ function ShareSetupSection() {
     });
 
   return (
-    <Section title="Chia sẻ thiết lập">
+    <Section title="Xuất toàn bộ dữ liệu sử dụng">
       <div className="flex gap-2">
         <Menu>
           <MenuTrigger render={<Button variant="outline" size="sm" disabled={busy} />}>
@@ -426,7 +426,7 @@ function ActivityExportSection() {
   };
 
   return (
-    <Section title="Dữ liệu sử dụng">
+    <Section title="Log file">
       <p className="mb-3 text-xs text-muted-foreground">
         Gồm thao tác, yêu cầu, kịch bản, chi phí và lỗi. Không gồm ảnh hay video.
       </p>
@@ -436,7 +436,7 @@ function ActivityExportSection() {
         disabled={exporting}
         onClick={() => void exportActivity()}
       >
-        Xuất dữ liệu sử dụng
+        Xuất log file
       </Button>
       {saved && <p className="mt-2 text-xs text-muted-foreground">Đã lưu vào thư mục Tải về.</p>}
       {error && <p className="mt-2 text-xs text-destructive-foreground">{error}</p>}
@@ -558,7 +558,7 @@ function TextAiSection() {
   if (!status) {
     if (!error) return null;
     return (
-      <Section title="AI viết văn bản">
+      <Section title="AI Provider">
         <Button variant="ghost-muted" size="sm" onClick={refresh} disabled={checking}>
           {checking ? "Đang kiểm tra…" : "Kiểm tra lại"}
         </Button>
@@ -578,7 +578,7 @@ function TextAiSection() {
       : "Chưa cài Claude Code trên máy này.";
 
   return (
-    <Section title="AI viết văn bản">
+    <Section title="AI Provider">
       <p className="text-muted-foreground" data-selectable>
         {claudeState}
       </p>
@@ -679,13 +679,13 @@ function ProductKeySection() {
             <span className={cn("flex-1 tabular-nums", !status.tail && "text-muted-foreground")}>
               {status.tail ?? "Chưa nhập"}
             </span>
-            {status.source !== "env" && !editing && (
+            {!editing && (
               <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
                 {status.present ? "Đổi mã" : "Nhập mã"}
               </Button>
             )}
           </div>
-          {editing && status.source !== "env" && (
+          {editing && (
             <form
               className="mt-3 flex gap-2"
               onSubmit={(event) => {

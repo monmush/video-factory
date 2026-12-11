@@ -459,8 +459,7 @@ export async function seriesPricesText(seriesId: string, amountUsd?: number): Pr
 const shortenInstruction = (targetSec: number) =>
   `Rút gọn kịch bản cho vừa ${targetSec} giây, giữ ý chính và câu chốt.`;
 
-const SHORTEN_NEEDS_OWN_CLAUDE =
-  "Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI viết văn bản";
+const SHORTEN_NEEDS_OWN_CLAUDE = "Rút gọn cần Claude của bạn: chọn Claude ở Cài đặt → AI Provider";
 
 async function openInPlace(sessionId: string, scripts: readonly Script[]): Promise<Set<string>> {
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, j]));

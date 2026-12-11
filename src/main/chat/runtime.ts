@@ -544,7 +544,7 @@ export async function send(input: {
   const mode = chatMode();
   if (mode === "pipeline") {
     if (input.attachments.length) {
-      throw new Error("Đính kèm tệp cần Claude. Chọn Claude trong Cài đặt → AI viết văn bản.");
+      throw new Error("Đính kèm tệp cần Claude. Chọn Claude trong Cài đặt → AI Provider.");
     }
     return board.send(input.sessionId, text, input.refs);
   }

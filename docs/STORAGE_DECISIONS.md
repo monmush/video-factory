@@ -69,7 +69,7 @@ Cài đặt → Hệ thống → "Dung lượng": Video (everything in the batch
 
 ## A full copy of the data
 
-Cài đặt → Chung → "Chia sẻ thiết lập" → "Xuất" → "Toàn bộ dữ liệu" writes everything a user has into one file, so the owner can open that user's data on his own Mac and look at it. Refused while a video is being made.
+Cài đặt → Chung → "Xuất toàn bộ dữ liệu sử dụng" → "Xuất" → "Toàn bộ dữ liệu" writes everything a user has into one file, so the owner can open that user's data on his own Mac and look at it. Refused while a video is being made.
 
 **What travels.** The records at the top of the data folder (`*.json`, `*.jsonl`) and everything under `activity/`, `assets/`, `logs/`, `media/` and `voices/`. **What never travels:** `secrets.json` (the product key), `storage.json` (so the receiver shares duplicates again), `orders.json` and `attempts/` (paid requests of the other account still to be fetched or found), the browser's own folders (caches, cookies, local storage) and `claude-chat/`, `claude-code/`, temp and unfinished files, and Finder's dotfiles. The rule is one pure function (`copyDecision`, `src/shared/data-copy.ts`) used both to pack and to unpack, so a made-up file cannot write anything else. A file whose name the app could not open safely is left out and counted in the manifest as `skipped`.
 

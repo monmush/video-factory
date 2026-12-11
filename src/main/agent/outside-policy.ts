@@ -11,7 +11,7 @@ export interface ToolTerms {
 export const NOT_OFFERED_OUTSIDE = "Việc này chỉ làm được trong M5 Studio.";
 
 export const NEEDS_OWN_AI =
-  "Việc này cần chọn Claude ở Cài đặt → AI viết văn bản trong M5 Studio. Báo người dùng điều đó.";
+  "Việc này cần chọn Claude ở Cài đặt → AI Provider trong M5 Studio. Báo người dùng điều đó.";
 
 export const inChat = (terms: ToolTerms) => (terms.reach ?? "chat") !== "outside";
 
