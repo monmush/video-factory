@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useWowMode } from "@/lib/wow-mode";
@@ -14,12 +14,7 @@ import {
 } from "./engine";
 import { ROLE_NAMES } from "./roles";
 
-const EFFECT_MS: Record<StageEffect["kind"], number> = {
-  ripple: 600,
-  check: 900,
-  done: 500,
-  fade: 300,
-};
+const EFFECT_MS: Record<StageEffect["kind"], number> = { done: 700, fade: 300 };
 const DONE_SHOWN_MS = 1600;
 const ISLAND_OUT_MS = 260;
 const DOT_PX = 8;
@@ -29,7 +24,7 @@ const ISLAND_PADDING_PX = 22;
 type IslandState = "hidden" | "busy" | "done" | "leaving";
 
 const paint = (seat: number) =>
-  ({ "--c": `var(--agent-${(seat % MOST_AGENTS) + 1})` }) as CSSProperties;
+  ({ "--c": `var(--agent-${(seat % MOST_AGENTS) + 1})`, "--seat": seat }) as CSSProperties;
 
 export function WowStage() {
   return useWowMode() ? <Stage /> : null;
@@ -102,7 +97,7 @@ function Stage() {
                 style={paint(agent.seat)}
               >
                 <div className="wow-light-body wow-light-enter">
-                  <div className="wow-light-sweep" />
+                  <LightParts />
                 </div>
               </div>
             ))
@@ -112,51 +107,35 @@ function Stage() {
         <Effect key={effect.id} effect={effect} />
       ))}
       {flying.map((agent) => (
-        <Fragment key={agent.seat}>
-          <span
-            ref={bind(partName.tail(agent.seat))}
-            className="wow-tail"
-            style={paint(agent.seat)}
-          />
-          <span
-            ref={bind(partName.cursor(agent.seat))}
-            className="wow-cursor"
-            style={paint(agent.seat)}
-          >
-            <span ref={bind(partName.lean(agent.seat))} className="wow-lean">
-              <svg width="18" height="20" viewBox="0 0 18 20" role="presentation">
-                <path
-                  d="M2 1.5 15.5 9.2 9.3 10.9 6.1 17.2Z"
-                  fill="var(--c)"
-                  stroke="var(--agent-foreground)"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-            <span className="wow-tag">
-              <span className="font-semibold">{ROLE_NAMES[agent.role]}</span>
-              {agent.phase === "leaving" ? (
-                <span key="done" className="wow-doing">
-                  Xong
-                </span>
-              ) : (
-                <>
-                  {agent.doing && (
-                    <span key={agent.doing} className="wow-doing">
-                      {agent.doing}
-                    </span>
-                  )}
-                  <span className="wow-typing">
-                    <i />
-                    <i />
-                    <i />
+        <span
+          key={agent.seat}
+          ref={bind(partName.badge(agent.seat))}
+          className="wow-badge"
+          style={paint(agent.seat)}
+        >
+          <span className="wow-tag">
+            <span className="wow-role">{ROLE_NAMES[agent.role]}</span>
+            {agent.phase === "leaving" ? (
+              <span key="done" className="wow-doing flex items-center gap-0.5">
+                Xong
+                <Check className="size-3" strokeWidth={3} />
+              </span>
+            ) : (
+              <>
+                {agent.doing && (
+                  <span key={agent.doing} className="wow-doing">
+                    {agent.doing}
                   </span>
-                </>
-              )}
-            </span>
+                )}
+                <span className="wow-typing">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </>
+            )}
           </span>
-        </Fragment>
+        </span>
       ))}
       <Island state={island} agents={flying} busy={busy} bind={bind(partName.island)} />
     </div>,
@@ -164,23 +143,19 @@ function Stage() {
   );
 }
 
+function LightParts({ done }: { done?: boolean }) {
+  return (
+    <>
+      <div className={done ? "wow-light-flash" : "wow-light-sheen"} />
+      <div className="wow-light-rim" />
+      <div className="wow-light-ring">
+        <div className="wow-light-beam" />
+      </div>
+    </>
+  );
+}
+
 function Effect({ effect }: { effect: StageEffect }) {
-  if ("at" in effect) {
-    return (
-      <span
-        className="wow-spot"
-        style={{ ...paint(effect.seat), translate: `${effect.at.x}px ${effect.at.y}px` }}
-      >
-        {effect.kind === "ripple" ? (
-          <span className="wow-ripple" />
-        ) : (
-          <span className="wow-check">
-            <Check className="size-2.5" strokeWidth={3.5} />
-          </span>
-        )}
-      </span>
-    );
-  }
   const { box } = effect;
   return (
     <div
@@ -203,7 +178,7 @@ function Effect({ effect }: { effect: StageEffect }) {
           effect.kind === "done" ? "wow-light-done" : "wow-light-out",
         )}
       >
-        <div className={effect.kind === "done" ? "wow-light-flash" : "wow-light-sweep"} />
+        <LightParts done={effect.kind === "done"} />
       </div>
     </div>
   );

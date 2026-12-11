@@ -1,17 +1,14 @@
 import { type CrewMember, staffCrew } from "@shared/agent-crew";
 import { type AgentRole, type RunningWork, runningWork, workIsOnPage } from "@/lib/wow-mode";
 import {
-  type Anchor,
   type Area,
   areaOf,
-  between,
   distance,
+  dockOn,
   intersect,
   type LightBox,
   lightBox,
   type Point,
-  pickAnchor,
-  resolveAnchor,
   viewport,
   within,
 } from "./geometry";
@@ -22,18 +19,12 @@ import { LONGEST_STEP_S, type Spring, springAt, stepSpring } from "./spring";
 export const MOST_AGENTS = 10;
 const RULES = { seats: MOST_AGENTS, dwellMs: 5000 };
 const TICK_MS = 250;
-const SHORTEST_PAUSE_MS = 1400;
-const LONGEST_PAUSE_MS = 2800;
 const TRAVEL = { stiffness: 120, damping: 20 };
-const TRAIL = { stiffness: 70, damping: 17 };
+const DONE_SHOWN_MS = 700;
 const ARRIVED_PX = 12;
 const SHRINK_PX = 40;
 const LANDED_PX = 4;
 const GROW_S = 0.28;
-const MOST_TILT_DEG = 12;
-const TILT_PER_SPEED = 0.03;
-const STILL_SPEED = 25;
-const BOB_PERIOD_S = 3.2;
 const ISLAND_FALLBACK_Y = 20;
 
 export type AgentPhase = "waiting" | "flying" | "working" | "leaving";
@@ -47,9 +38,7 @@ export type StageAgent = {
   lights: number;
 };
 
-export type StageEffect =
-  | { id: number; seat: number; kind: "ripple" | "check"; at: Point }
-  | { id: number; seat: number; kind: "done" | "fade"; box: LightBox };
+export type StageEffect = { id: number; seat: number; kind: "done" | "fade"; box: LightBox };
 
 export interface StageView {
   agents: (agents: StageAgent[]) => void;
@@ -60,28 +49,22 @@ export type StageParts = Map<string, HTMLElement>;
 
 export const partName = {
   island: "island",
-  cursor: (seat: number) => `cursor:${seat}`,
-  lean: (seat: number) => `lean:${seat}`,
-  tail: (seat: number) => `tail:${seat}`,
+  badge: (seat: number) => `badge:${seat}`,
   light: (seat: number, index: number) => `light:${seat}:${index}`,
 };
 
 export const lightNames = (agent: StageAgent) =>
   Array.from({ length: agent.lights }, (_, index) => partName.light(agent.seat, index));
 
-type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
-
 type Spot = { element: Element; rect: DOMRect };
 
 type Agent = StageAgent & {
   spawnAt: number;
+  leaveAt: number;
   body: Spring;
-  tail: Spring;
   scale: number;
-  tilt: number;
-  stillness: number;
-  anchor: Anchor | null;
-  driftAt: number;
+  narrow: boolean;
+  room: number;
   spots: Spot[];
   boxes: (LightBox | null)[];
 };
@@ -150,7 +133,7 @@ export function startStage(view: StageView, parts: StageParts): () => void {
   let frameId = 0;
   let lastFrameAt = 0;
 
-  const emit = (effect: WithoutId<StageEffect>) => {
+  const emit = (effect: Omit<StageEffect, "id">) => {
     nextEffectId += 1;
     view.effect({ ...effect, id: nextEffectId });
   };
@@ -178,20 +161,19 @@ export function startStage(view: StageView, parts: StageParts): () => void {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   };
 
-  const settle = (agent: Agent) => {
-    if (agent.phase !== "working") return;
+  const settle = (agent: Agent): boolean => {
+    if (agent.phase !== "working") return false;
     const finished = !workIsOnPage(agent.target);
     for (const box of agent.boxes) {
       if (box) emit({ seat: agent.seat, kind: finished ? "done" : "fade", box });
     }
-    if (finished) emit({ seat: agent.seat, kind: "check", at: pointOf(agent.body) });
+    return finished;
   };
 
   const assign = (agent: Agent, member: CrewMember, work: RunningWork) => {
     if (agent.target !== member.target || agent.phase === "leaving") {
       settle(agent);
       agent.target = member.target;
-      agent.anchor = null;
       agent.boxes = [];
       if (agent.phase !== "waiting") agent.phase = "flying";
     }
@@ -212,13 +194,11 @@ export function startStage(view: StageView, parts: StageParts): () => void {
       phase: "waiting",
       lights: work.rects.length,
       spawnAt: lastSpawnAt,
+      leaveAt: 0,
       body: start,
-      tail: start,
       scale: 0,
-      tilt: 0,
-      stillness: 0,
-      anchor: null,
-      driftAt: 0,
+      narrow: false,
+      room: 0,
       spots: spotsOf(work),
       boxes: [],
     };
@@ -229,32 +209,18 @@ export function startStage(view: StageView, parts: StageParts): () => void {
       agents.delete(agent.seat);
       return;
     }
-    settle(agent);
+    agent.leaveAt = settle(agent) ? performance.now() + DONE_SHOWN_MS : 0;
     agent.phase = "leaving";
     agent.boxes = [];
   };
 
-  const writeCursor = (agent: Agent, now: number, dt: number) => {
-    const speed = Math.hypot(agent.body.vx, agent.body.vy);
-    const ease = Math.min(1, dt * 12);
-    const tiltGoal = within(agent.body.vx * TILT_PER_SPEED, -MOST_TILT_DEG, MOST_TILT_DEG);
-    agent.tilt += (tiltGoal - agent.tilt) * ease;
-    agent.stillness += ((speed < STILL_SPEED ? 1 : 0) - agent.stillness) * Math.min(1, dt * 4);
-    const beat = ((now / 1000 + agent.seat * 0.37) * 2 * Math.PI) / BOB_PERIOD_S;
-    const bobY = Math.sin(beat) * 1.5 * agent.stillness;
-    const bobTilt = Math.sin(beat + 1) * 2 * agent.stillness;
-    const cursor = parts.get(partName.cursor(agent.seat));
-    const lean = parts.get(partName.lean(agent.seat));
-    const tail = parts.get(partName.tail(agent.seat));
-    if (cursor) {
-      cursor.style.transform = `translate3d(${agent.body.x}px, ${agent.body.y + bobY}px, 0) scale(${agent.scale})`;
-      cursor.style.visibility = "visible";
-    }
-    if (lean) lean.style.transform = `rotate(${agent.tilt + bobTilt}deg)`;
-    if (tail) {
-      tail.style.transform = `translate3d(${agent.tail.x}px, ${agent.tail.y}px, 0) scale(${agent.scale})`;
-      tail.style.visibility = "visible";
-    }
+  const writeBadge = (agent: Agent) => {
+    const badge = parts.get(partName.badge(agent.seat));
+    if (!badge) return;
+    badge.style.transform = `translate3d(${agent.body.x}px, ${agent.body.y}px, 0) scale(${agent.scale})`;
+    badge.style.setProperty("--room", `${agent.room}px`);
+    badge.dataset.narrow = String(agent.narrow);
+    badge.style.visibility = "visible";
   };
 
   const writeLights = (agent: Agent) => {
@@ -275,24 +241,20 @@ export function startStage(view: StageView, parts: StageParts): () => void {
   };
 
   const move = (agent: Agent, goal: Point, dt: number, reduced: boolean) => {
-    if (reduced) {
-      agent.body = springAt(goal);
-      agent.tail = springAt(goal);
-      return;
-    }
-    agent.body = stepSpring(agent.body, goal, dt, TRAVEL);
-    agent.tail = stepSpring(agent.tail, pointOf(agent.body), dt, TRAIL);
+    agent.body = reduced ? springAt(goal) : stepSpring(agent.body, goal, dt, TRAVEL);
   };
 
-  const stepAtWork = (agent: Agent, now: number, dt: number, reduced: boolean): boolean => {
+  const stepAtWork = (agent: Agent, dt: number, reduced: boolean): boolean => {
     const spots = liveSpots(agent);
-    const rects = spots.map((spot) => spot.rect);
-    const areas = spots.map(visibleArea);
-    if (!agent.anchor || (agent.phase === "working" && now >= agent.driftAt)) {
-      agent.anchor = pickAnchor(rects, areas, agent.anchor ? pointOf(agent.body) : null);
-      agent.driftAt = now + between(SHORTEST_PAUSE_MS, LONGEST_PAUSE_MS);
+    const dock = dockOn(
+      spots.map((spot) => spot.rect),
+      spots.map(visibleArea),
+    );
+    const goal = dock?.at ?? pointOf(agent.body);
+    if (dock) {
+      agent.narrow = dock.narrow;
+      agent.room = dock.room;
     }
-    const goal = resolveAnchor(agent.anchor, rects, areas) ?? pointOf(agent.body);
     move(agent, goal, dt, reduced);
     agent.scale = reduced ? 1 : Math.min(1, agent.scale + dt / GROW_S);
     agent.boxes = spots.map((spot) => {
@@ -302,11 +264,11 @@ export function startStage(view: StageView, parts: StageParts): () => void {
     if (agent.phase === "working") writeLights(agent);
     if (agent.phase !== "flying" || distance(pointOf(agent.body), goal) >= ARRIVED_PX) return false;
     agent.phase = "working";
-    emit({ seat: agent.seat, kind: "ripple", at: pointOf(agent.body) });
     return true;
   };
 
-  const stepHome = (agent: Agent, dt: number, reduced: boolean): boolean => {
+  const stepHome = (agent: Agent, now: number, dt: number, reduced: boolean): boolean => {
+    if (now < agent.leaveAt) return false;
     const goal = home();
     move(agent, goal, dt, reduced);
     const left = distance(pointOf(agent.body), goal);
@@ -327,15 +289,14 @@ export function startStage(view: StageView, parts: StageParts): () => void {
         if (now < agent.spawnAt) continue;
         agent.phase = "flying";
         agent.body = springAt(home());
-        agent.tail = agent.body;
         changed = true;
       }
       const landed =
         agent.phase === "leaving"
-          ? stepHome(agent, dt, reduced)
-          : stepAtWork(agent, now, dt, reduced);
+          ? stepHome(agent, now, dt, reduced)
+          : stepAtWork(agent, dt, reduced);
       changed ||= landed;
-      if (agents.has(agent.seat)) writeCursor(agent, now, dt);
+      if (agents.has(agent.seat)) writeBadge(agent);
     }
     if (changed) publish();
     loop();
