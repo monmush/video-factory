@@ -822,7 +822,10 @@ function Part({
   }
   if (part.type === "tool") {
     return (
-      <p className="flex items-center gap-1.5 text-chat-meta text-muted-foreground">
+      <p
+        className="flex w-fit items-center gap-1.5 text-chat-meta text-muted-foreground"
+        {...agentWork("chat", part.status === "running" && part.label, "assistant")}
+      >
         {part.status === "running" ? (
           <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
         ) : part.status === "error" ? (

@@ -9,7 +9,9 @@ export type LightBox = {
   clip: string;
 };
 
-const LIGHT_GROW = 0;
+const TEXT_LINE = 30;
+const TEXT_LINE_GROW = { x: 8, y: 4 };
+const NO_GROW = { x: 0, y: 0 };
 const GLOW_ROOM = 30;
 const WIDE_ROW = 300;
 const NARROW_BOX = 200;
@@ -45,6 +47,8 @@ export function intersect(a: Area, b: Area): Area | null {
   return area.right > area.left && area.bottom > area.top ? area : null;
 }
 
+const growOf = (rect: DOMRect) => (rect.height < TEXT_LINE ? TEXT_LINE_GROW : NO_GROW);
+
 export type Dock = { at: Point; narrow: boolean; room: number };
 
 export function dockOn(rects: readonly DOMRect[], areas: readonly (Area | null)[]): Dock | null {
@@ -53,10 +57,12 @@ export function dockOn(rects: readonly DOMRect[], areas: readonly (Area | null)[
     if (!area) continue;
     const narrow = rect.width < NARROW_BOX;
     const inset = narrow ? BADGE_INSET.narrow : BADGE_INSET.wide;
-    const left = Math.max(rect.left, area.left);
-    const right = Math.min(rect.right, area.right);
+    const grow = growOf(rect);
+    const left = Math.max(rect.left, area.left) - grow.x;
+    const right = Math.min(rect.right, area.right) + grow.x;
+    const top = rect.top - grow.y;
     return {
-      at: { x: left + inset, y: area.top > rect.top ? area.top + BADGE_HALF_HEIGHT : rect.top },
+      at: { x: left + inset, y: area.top > rect.top ? area.top + BADGE_HALF_HEIGHT : top },
       narrow,
       room: Math.max(0, right - left - inset * 2),
     };
@@ -65,11 +71,12 @@ export function dockOn(rects: readonly DOMRect[], areas: readonly (Area | null)[
 }
 
 export function lightBox(rect: DOMRect, bounds: Area): LightBox | null {
+  const grow = growOf(rect);
   const box = {
-    left: rect.left - LIGHT_GROW,
-    top: rect.top - LIGHT_GROW,
-    right: rect.right + LIGHT_GROW,
-    bottom: rect.bottom + LIGHT_GROW,
+    left: rect.left - grow.x,
+    top: rect.top - grow.y,
+    right: rect.right + grow.x,
+    bottom: rect.bottom + grow.y,
   };
   if (!intersect(box, bounds)) return null;
   const top = Math.max(-GLOW_ROOM, bounds.top - box.top);
