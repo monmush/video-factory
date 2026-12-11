@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STILL_USD } from "./cost/rates";
+import { STILL_PRICE } from "./cost/rates";
 import { imageModel } from "./image-models";
 import { fitDuration } from "./live-plan";
 import { AUTO_MODELS, MODEL_KINDS } from "./models";
@@ -17,7 +17,11 @@ describe("builtinRecipe", () => {
     expect(wan.stills).toMatchObject({
       endpoint: "openai/gpt-image-2.6/sunburst/edit",
       input: { prompt: "{{prompt}}", image_urls: ["{{references}}"] },
-      rate: { usd: STILL_USD, unit: "images" },
+      rate: {
+        usd: STILL_PRICE.baseUsd,
+        unit: "images",
+        perReferenceUsd: STILL_PRICE.usdPerReference,
+      },
     });
     expect(wan.motion).toMatchObject({
       endpoint: "alibaba/wan-3.0/image-to-video",

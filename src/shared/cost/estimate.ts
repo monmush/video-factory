@@ -1,4 +1,4 @@
-import { imageModel } from "../image-models";
+import { imageModel, type PicturePrice, picturePrice, TYPICAL_REFERENCES } from "../image-models";
 import { ROUTE_LABEL, type Route } from "../live-plan";
 import { shotAskedSec, shotModelOf } from "../model-requests";
 import { stagedWithoutPlace } from "../series-place";
@@ -14,6 +14,7 @@ import {
   jobSoundCues,
   jobSoundSource,
   madeByProvider,
+  plannedFrame,
   soundModelOf,
   stopsForPreview,
   type VideoJob,
@@ -32,10 +33,22 @@ export function shotEstimateUsd(job: VideoJob, shot: JobShot): number {
   return model && asked ? asked * motionSide(model).usdPerSec : 0;
 }
 
-export const frameUsd = (
-  job: Pick<VideoJob, "models">,
-  frame: Pick<JobFrame, "pick" | "model">,
-): number => imageModel(frameModelId(job, frame)).fallbackUsd;
+type PricedJob = Pick<VideoJob, "models" | "live">;
+
+export function frameReferences(job: PricedJob, frame: JobFrame): number | null {
+  const drawnFromItsKeyframe = plannedFrame(job, frame) && frame.kind !== "product";
+  const keyframe = drawnFromItsKeyframe
+    ? job.live?.plan.keyframes.find((k) => k.id === frame.keyframe)
+    : undefined;
+  const count = keyframe?.references.length ?? 0;
+  if (count === 0) return null;
+  return Math.min(count, imageModel(frameModelId(job, frame)).maxReferences);
+}
+
+export const framePrice = (job: PricedJob, frame: JobFrame): PicturePrice =>
+  picturePrice(frameModelId(job, frame), frameReferences(job, frame) ?? TYPICAL_REFERENCES);
+
+export const frameUsd = (job: PricedJob, frame: JobFrame): number => framePrice(job, frame).usd;
 
 export const soundAskUsd = (
   job: Pick<VideoJob, "models">,
@@ -140,12 +153,17 @@ export function stillToPayUsd(job: VideoJob): number | null {
   return finish === null ? null : inFlightUsd(job) + finish;
 }
 
+export interface PictureBreakdown extends PicturePrice {
+  referencesKnown: boolean;
+}
+
 export interface StepEstimate {
   key: string;
   group: string;
   label: string;
   quantity: string;
   usd: number | null;
+  picture?: PictureBreakdown;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -169,6 +187,15 @@ const oldVoiceStep = (job: VideoJob): StepEstimate[] =>
         },
       ];
 
+function pictureBreakdown(job: VideoJob, frame: JobFrame): PictureBreakdown | undefined {
+  const price = framePrice(job, frame);
+  if (price.usdPerReference === 0) return undefined;
+  return { ...price, referencesKnown: frameReferences(job, frame) !== null };
+}
+
+const pictureQuantity = (picture: PictureBreakdown | undefined) =>
+  picture?.referencesKnown ? `1 ảnh, ${picture.references} ảnh tham chiếu` : "1 ảnh";
+
 function frameSteps(job: VideoJob): StepEstimate[] {
   return job.frames.flatMap((f): StepEstimate[] => {
     const planned = Boolean(job.live && f.keyframe && !f.fallback);
@@ -177,12 +204,14 @@ function frameSteps(job: VideoJob): StepEstimate[] {
       !generated || takenFromMaterial(f) || madeWithoutCharge(Boolean(f.file), f.costUsd);
     const label =
       f.kind === "product" && !planned ? "Ảnh sản phẩm" : `Khung hình ${f.keyframe ?? f.id}`;
+    const picture = free ? undefined : pictureBreakdown(job, f);
     const still: StepEstimate = {
       key: STEP.frame(f.id),
       group: label === "Ảnh sản phẩm" ? label : SCENE_PICTURES,
       label,
-      quantity: generated ? "1 ảnh" : "",
+      quantity: generated ? pictureQuantity(picture) : "",
       usd: free ? 0 : frameUsd(job, f),
+      ...(picture ? { picture } : {}),
     };
     if (f.cutoutCostUsd === undefined) return [still];
     return [

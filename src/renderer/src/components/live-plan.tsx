@@ -6,7 +6,9 @@ import {
   moneyText,
   type PanelLine,
 } from "@shared/cost/table";
+import { pictureRuleText, pictureSumText } from "@shared/models";
 import type { VideoJob } from "@shared/video-job";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
@@ -39,16 +41,32 @@ function PaidHeader() {
   );
 }
 
+function HowCounted({ hover, children }: { hover: string | null; children: ReactNode }) {
+  if (!hover) return <>{children}</>;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="cursor-default underline decoration-dotted" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup side="top" align="end" className="max-w-xs text-xs">
+        {hover}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
 function Line({
   line,
   redone = false,
   detail,
+  hover = null,
   paidColumn,
   className,
 }: {
   line: PanelLine;
   redone?: boolean;
   detail: string;
+  hover?: string | null;
   paidColumn: boolean;
   className: string;
 }) {
@@ -66,7 +84,9 @@ function Line({
       </td>
       <td className={`${className} pr-3 text-right text-muted-foreground`}>{detail}</td>
       <td className={`${className} text-right`}>
-        <EstimateCell usd={line.estimateUsd} />
+        <HowCounted hover={hover}>
+          <EstimateCell usd={line.estimateUsd} />
+        </HowCounted>
       </td>
       {paidColumn && (
         <td className={`${className} pl-3 text-right`}>
@@ -125,6 +145,7 @@ export function CostBreakdown({ job, costs }: { job: VideoJob; costs: CostPanel 
               key={g.key}
               line={g}
               detail={countText(g.count)}
+              hover={g.picture ? pictureRuleText(g.picture) : null}
               paidColumn={paidColumn}
               className="py-1"
             />
@@ -165,6 +186,7 @@ export function CostBreakdown({ job, costs }: { job: VideoJob; costs: CostPanel 
                 key={step.key}
                 line={step}
                 detail={step.quantity}
+                hover={step.picture ? pictureSumText(step.picture) : null}
                 paidColumn={paidColumn}
                 className="py-0.5"
               />

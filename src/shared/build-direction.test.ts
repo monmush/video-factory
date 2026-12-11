@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDirection } from "./build-direction";
 import { costToFinishUsd, costToPreviewUsd } from "./cost/estimate";
-import { STILL_USD } from "./cost/rates";
+import { STILL_PRICE, STILL_USD } from "./cost/rates";
 import { WAN_3_MODELS } from "./job.fixture";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
 import {
@@ -291,7 +291,13 @@ describe("buildDirection", () => {
 
   it("prices the pictures from the recipe's rates", () => {
     const live = build(list());
-    expect(live.costs.knownUsd).toBeCloseTo(4 * STILL_USD, 6);
+    const byReferences = live.plan.keyframes.map(
+      (k) => STILL_PRICE.baseUsd + k.references.length * STILL_PRICE.usdPerReference,
+    );
+    expect(live.costs.knownUsd).toBeCloseTo(
+      byReferences.reduce((n, usd) => n + usd, 0),
+      6,
+    );
     expect(live.costs.unknownSteps).toBe(0);
     expect(live.connection).toBe("recipe");
     expect(live.recipe).toEqual({ id: "builtin-gpt-image-wan-3", source: "builtin" });

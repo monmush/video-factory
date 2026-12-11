@@ -2,7 +2,13 @@ import { formatCost } from "@shared/credits";
 import { mediaUrl } from "@shared/ipc";
 import { cleanWords, draftOf, scenesText } from "@shared/line-words";
 import { shotModelId } from "@shared/model-requests";
-import { MODEL_KINDS, type ModelKind, modelName, unitPriceLabel } from "@shared/models";
+import {
+  MODEL_KINDS,
+  type ModelKind,
+  modelName,
+  unitPriceLabel,
+  unitPriceRule,
+} from "@shared/models";
 import {
   asksForWishAndModel,
   failedVoiceAt,
@@ -472,7 +478,11 @@ function RedoBar({
               />
               <MenuPopup align="start" className={SUBMENU_POPUP}>
                 <MenuRadioGroup value={model} onValueChange={(id) => setModel(String(id))}>
-                  <ModelChoiceRows choices={choices} price={(id) => unitPriceLabel(kind, id)} />
+                  <ModelChoiceRows
+                    choices={choices}
+                    price={(id) => unitPriceLabel(kind, id)}
+                    priceRule={(id) => unitPriceRule(kind, id)}
+                  />
                 </MenuRadioGroup>
               </MenuPopup>
             </Menu>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SOUND_EFFECT_USD_PER_SEC, STILL_USD } from "./cost/rates";
+import { frameUsd } from "./cost/estimate";
+import { SOUND_EFFECT_USD_PER_SEC } from "./cost/rates";
 import { placed, plannedJob, running, spoken, withStills } from "./job.fixture";
 import {
   deleteWarning,
@@ -84,12 +85,13 @@ function speechWaiting(): VideoJob {
 describe("paid work in progress", () => {
   it("counts videos being made and every request still out, with its calculated cost", () => {
     const idle = made("s3", { status: "idle" });
-    const work = paidWork([shotsRunning(), stoppedWithClipOut(), speechWaiting(), idle]);
+    const running = shotsRunning();
+    const work = paidWork([running, stoppedWithClipOut(), speechWaiting(), idle]);
     expect(work.videos).toBe(2);
     expect(work.requests).toBe(5);
     expect(work.usd).toBeCloseTo(
       MOVING_USD +
-        STILL_USD +
+        frameUsd(running, running.frames[0] as VideoJob["frames"][number]) +
         2 * SOUND_EFFECT_USD_PER_SEC +
         MOVING_USD +
         speechUsd(videoModel("wan-3"), 4),

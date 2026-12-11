@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { picturePrice, TYPICAL_REFERENCES } from "../image-models";
+import { plannedJob } from "../job.fixture";
+import { AUTO_MODELS, unitPrice } from "../models";
+import type { JobFrame, VideoJob } from "../video-job";
+import { costToFinishUsd, frameReferences, frameUsd, stepEstimates } from "./estimate";
+import { STILL_PRICE } from "./rates";
+
+const placeholders = (n: number) => Array.from({ length: n }, (_, i) => `place-${i + 1}`);
+
+function withReferences(job: VideoJob, frame: JobFrame, count: number): VideoJob {
+  const live = job.live;
+  if (!live) throw new Error("the job has no plan");
+  const keyframes = live.plan.keyframes.map((k) =>
+    k.id === frame.keyframe ? { ...k, references: placeholders(count) } : k,
+  );
+  return { ...job, live: { ...live, plan: { ...live.plan, keyframes } } };
+}
+
+const drawnFrame = (job: VideoJob) => {
+  const frame = job.frames.find((f) => f.keyframe && f.kind !== "product");
+  if (!frame) throw new Error("no frame drawn from a keyframe");
+  return frame;
+};
+
+describe("a scene picture's price", () => {
+  it("follows the number of reference pictures its request sends", () => {
+    const job = plannedJob({ ...AUTO_MODELS, image: "gpt-image" });
+    const frame = drawnFrame(job);
+    const three = withReferences(job, frame, 3);
+    const seven = withReferences(job, frame, 7);
+    const more = 4 * STILL_PRICE.usdPerReference;
+    expect(frameUsd(seven, frame) - frameUsd(three, frame)).toBeCloseTo(more, 9);
+    expect((costToFinishUsd(seven) ?? 0) - (costToFinishUsd(three) ?? 0)).toBeCloseTo(more, 9);
+    const row = stepEstimates(seven).find((s) => s.key === `frame:${frame.id}`);
+    expect(row?.quantity).toBe("1 ảnh, 7 ảnh tham chiếu");
+    expect(row?.picture).toMatchObject({ references: 7, referencesKnown: true });
+  });
+
+  it("never counts more references than the model takes", () => {
+    const job = plannedJob({ ...AUTO_MODELS, image: "gpt-image" });
+    const frame = drawnFrame(job);
+    const crowded = withReferences(job, frame, 12);
+    expect(frameReferences(crowded, frame)).toBe(8);
+    expect(frameUsd(crowded, frame)).toBeCloseTo(frameUsd(withReferences(job, frame, 8), frame));
+  });
+
+  it("is the typical price when the references cannot be known from the job", () => {
+    const job = plannedJob({ ...AUTO_MODELS, image: "gpt-image" });
+    const fallback = { ...drawnFrame(job), fallback: true };
+    expect(frameReferences(job, fallback)).toBeNull();
+    expect(frameUsd(job, fallback)).toBeCloseTo(unitPrice("image", "gpt-image").usd);
+    expect(picturePrice("gpt-image", TYPICAL_REFERENCES).usd).toBeCloseTo(
+      unitPrice("image", "gpt-image").usd,
+    );
+  });
+
+  it("stays flat for a model billed the same whatever it is given", () => {
+    const job = plannedJob({ ...AUTO_MODELS, image: "nano-banana-3" });
+    const frame = drawnFrame(job);
+    expect(frameUsd(withReferences(job, frame, 7), frame)).toBe(
+      frameUsd(withReferences(job, frame, 3), frame),
+    );
+    expect(picturePrice("nano-banana-3", 8).usd).toBe(picturePrice("nano-banana-3", 1).usd);
+    const row = stepEstimates(job).find((s) => s.key === `frame:${frame.id}`);
+    expect(row?.picture).toBeUndefined();
+  });
+});

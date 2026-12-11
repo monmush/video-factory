@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { redoneCharges, spentUsd } from "./cost/charges";
 import { withInUsePaid } from "./cost/charges.fixture";
-import { STILL_USD as FRAME_USD } from "./cost/rates";
+import { frameUsd } from "./cost/estimate";
 import { withPicked, withSaved } from "./download";
 import { finished, plannedJob, withStills } from "./job.fixture";
 import { answer, LINES } from "./shot-list.fixture";
@@ -30,6 +30,12 @@ import { motionUsd, videoModel } from "./video-models";
 const LATER = "2026-11-25T11:00:00.000Z";
 const MOVING = 1;
 const WAN_ONE_SECOND = motionUsd(videoModel("wan-3"), 1);
+
+function stillUsd(job: VideoJob, id: string): number {
+  const frame = job.frames.find((f) => f.id === id);
+  if (!frame) throw new Error(`no frame ${id}`);
+  return frameUsd(job, frame);
+}
 
 const done = (): VideoJob =>
   withInUsePaid({
@@ -91,7 +97,9 @@ describe("redoing one shot", () => {
     const fixed = applyFix(job, [{ op: "redo_shot", shot: 1 }], LATER);
     expect(fixed.frames.filter((f) => !f.file).map((f) => f.id)).toEqual(["kf:master"]);
     expect(fixed.shots.map((s) => s.state)).toEqual(["done", "queued", "done", "done", "done"]);
-    expect(fixPriceUsd(job, [{ op: "redo_shot", shot: 1 }], LATER)).toBeCloseTo(FRAME_USD);
+    expect(fixPriceUsd(job, [{ op: "redo_shot", shot: 1 }], LATER)).toBeCloseTo(
+      stillUsd(job, "kf:master"),
+    );
     expect(fixScope(job, [{ op: "redo_shot", shot: 1 }], LATER)).toEqual({ shots: 1, stills: 1 });
   });
 
@@ -171,7 +179,7 @@ describe("redoing a still", () => {
     expect(frame).toMatchObject({ note: "warmer light", retried: false });
     expect(frame?.file).toBeUndefined();
     expect(fixed.shots.map((s) => s.state)).toEqual(["done", "queued", "done", "done", "done"]);
-    expect(fixPriceUsd(job, [change], LATER)).toBeCloseTo(FRAME_USD);
+    expect(fixPriceUsd(job, [change], LATER)).toBeCloseTo(stillUsd(job, "kf:master"));
     expect(jobPhase(fixed)).toBe("frames");
   });
 
@@ -358,7 +366,7 @@ describe("the test video's pause", () => {
     const job = paused();
     expect(canFix(job)).toBe(true);
     const change = { op: "redo_still" as const, frame: "kf:an", note: "look right" };
-    expect(fixPriceUsd(job, [change], LATER)).toBeCloseTo(FRAME_USD);
+    expect(fixPriceUsd(job, [change], LATER)).toBeCloseTo(stillUsd(job, "kf:an"));
     const fixed = applyFix(job, [change], LATER);
     expect(fixed.previous).toBeUndefined();
     const remade = settle({

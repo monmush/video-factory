@@ -6,6 +6,7 @@ import {
   batchToMake,
   costToFinishUsd,
   costToPreviewUsd,
+  frameUsd,
   inFlightUsd,
   shotEstimateUsd,
 } from "./cost/estimate";
@@ -91,7 +92,8 @@ describe("making a video: the video model speaks", () => {
 
   it("the first hold stops after the stills and is priced for the stills only", () => {
     const job = { ...plannedJob(), pause: true, status: "running" as const };
-    expect(costToPreviewUsd(job)).toBeCloseTo(job.frames.length * STILL_USD);
+    const stillsUsd = job.frames.reduce((n, f) => n + frameUsd(job, f), 0);
+    expect(costToPreviewUsd(job)).toBeCloseTo(stillsUsd);
     const stills = withStills(job);
     expect(kinds(stills)).toEqual([]);
     expect(settle(stills).status).toBe("review");

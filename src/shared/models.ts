@@ -7,6 +7,8 @@ import {
   imageModelIdOf,
   isImageModelId,
   madeByImageModelName,
+  type PerReferencePrice,
+  picturePrice,
   VIDEO_IMAGE_MODELS,
 } from "./image-models";
 import type { Grouped } from "./model-groups";
@@ -168,7 +170,34 @@ export function unitPrice(kind: ModelKind, id: string): UnitPrice {
 
 const UNIT_LABEL: Record<PriceUnit, string> = { picture: "ảnh", second: "giây", clip: "đoạn" };
 
+const perReferenceOf = (kind: ModelKind, id: string) =>
+  kind === "image" ? imageModel(id).perReference : undefined;
+
 export function unitPriceLabel(kind: ModelKind, id: string): string {
+  if (perReferenceOf(kind, id)) {
+    return `từ ${formatSmallCost(picturePrice(id, 1).usd)}/${UNIT_LABEL.picture}`;
+  }
   const { usd, unit } = unitPrice(kind, id);
   return `${formatSmallCost(usd)}/${UNIT_LABEL[unit]}`;
 }
+
+export const pictureRateText = (price: PerReferencePrice) =>
+  `${formatSmallCost(price.baseUsd)} mỗi ảnh + ${formatSmallCost(price.usdPerReference)} cho mỗi ảnh tham chiếu`;
+
+export const pictureRuleText = (price: PerReferencePrice) =>
+  `Giá tăng theo số ảnh tham chiếu: ${pictureRateText(price)} (nhân vật, bối cảnh, sản phẩm). Ảnh có ít nhân vật và ít ảnh sản phẩm thì rẻ hơn.`;
+
+export function unitPriceRule(kind: ModelKind, id: string): string | null {
+  const price = perReferenceOf(kind, id);
+  return price ? pictureRuleText(price) : null;
+}
+
+export function unitPriceFact(kind: ModelKind, id: string): string | null {
+  const price = perReferenceOf(kind, id);
+  return price ? pictureRateText(price) : null;
+}
+
+export const pictureSumText = (
+  picture: PerReferencePrice & { references: number; referencesKnown: boolean },
+) =>
+  `${formatSmallCost(picture.baseUsd)} mỗi ảnh + ${picture.referencesKnown ? "" : "khoảng "}${picture.references} ảnh tham chiếu × ${formatSmallCost(picture.usdPerReference)}`;

@@ -20,6 +20,7 @@ export const nextBuildChanges: string[] = [
   "Lỗi khi tải kịch bản, ghim, lưu trữ, đổi tên hay Đưa về ngân sách nay hiện ra thay vì im lặng.",
   "Số Đã chi nay theo đúng hóa đơn thật với mọi mô hình.",
   "Khi tài khoản tạo video bị từ chối, ứng dụng báo rõ điều đó và không thử lại vô ích.",
+  "Giá mỗi ảnh cảnh nay tính theo số ảnh tham chiếu; rê chuột vào giá để xem cách tính.",
 ];
 
 const RELEASES: Release[] = [

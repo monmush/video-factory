@@ -8,7 +8,7 @@ import {
   STEP,
   spentUsd,
 } from "./charges";
-import { stepEstimates, stillToPayUsd } from "./estimate";
+import { type PictureBreakdown, stepEstimates, stillToPayUsd } from "./estimate";
 import { withCurrentNames } from "./group-names";
 import { COST_PARTS } from "./parts";
 
@@ -24,6 +24,7 @@ export interface PanelLine {
   quantity: string;
   estimateUsd?: number | null;
   paid: Money | null;
+  picture?: PictureBreakdown;
 }
 
 export interface CostPanel {
@@ -117,6 +118,7 @@ export function costPanel(job: VideoJob): CostPanel | null {
         quantity: s.quantity,
         estimateUsd: frozen ? frozen.steps[s.key] : s.usd,
         paid: item ? { usd: item.usd, billed: item.billed } : null,
+        ...(s.picture ? { picture: s.picture } : {}),
       };
     })
     .filter((line) => !costsNothing(line));
@@ -127,6 +129,7 @@ export function costPanel(job: VideoJob): CostPanel | null {
     if (group) {
       group.count++;
       group.paid = addMoney(group.paid, step.paid);
+      if (!group.picture && step.picture) group.picture = step.picture;
       if (!frozen) group.estimateUsd = addEstimate(group.estimateUsd, step.estimateUsd);
     } else {
       groups.push({
@@ -136,6 +139,7 @@ export function costPanel(job: VideoJob): CostPanel | null {
         quantity: "",
         estimateUsd: frozen ? frozen.groups[step.group] : step.estimateUsd,
         paid: step.paid,
+        ...(step.picture ? { picture: step.picture } : {}),
       });
     }
   }

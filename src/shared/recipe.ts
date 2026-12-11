@@ -44,7 +44,13 @@ function stillsRole(models: JobModels): Recipe["stills"] {
     endpoint: model.endpoint,
     name: model.name,
     input,
-    rate: { usd: model.fallbackUsd, unit: "images" },
+    rate: model.perReference
+      ? {
+          usd: model.perReference.baseUsd,
+          unit: "images",
+          perReferenceUsd: model.perReference.usdPerReference,
+        }
+      : { usd: model.fallbackUsd, unit: "images" },
     schema: {
       endpoint: model.endpoint,
       name: model.name,

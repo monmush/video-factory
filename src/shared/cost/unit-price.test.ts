@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { imageModel, TYPICAL_REFERENCES } from "../image-models";
 import { plannedJob } from "../job.fixture";
 import { segmentAskedSec, segmentEstimateUsd, shotAskedSec } from "../model-requests";
 import { AUTO_MODELS, MODEL_KINDS, type ModelKind, unitPrice } from "../models";
 import { isRead } from "../speech";
 import { frameModelId, madeByProvider, type VideoJob } from "../video-job";
-import { frameUsd, shotEstimateUsd } from "./estimate";
+import { frameReferences, frameUsd, shotEstimateUsd } from "./estimate";
 import { swapEstimateUsd, swapsTheVoice } from "./swap-cost";
+
+const perReference = (id: string) => imageModel(id).perReference?.usdPerReference ?? 0;
 
 const modelsOf = (kind: ModelKind) =>
   MODEL_KINDS.find((k) => k.kind === kind)?.models.map((m) => m.id) ?? [];
@@ -43,10 +46,16 @@ describe("the price a model menu lists", () => {
     },
   );
 
-  it.each(modelsOf("image"))("for pictures is what %s is estimated per picture", (id) => {
-    const job = jobWith("image", id);
-    const frame = job.frames.find((f) => frameModelId(job, f) === id);
-    expect(frame).toBeDefined();
-    if (frame) expect(frameUsd(job, frame)).toBe(unitPrice("image", id).usd);
-  });
+  it.each(modelsOf("image"))(
+    "for pictures is what %s is estimated per picture with the typical number of references",
+    (id) => {
+      const job = jobWith("image", id);
+      const frame = job.frames.find((f) => frameModelId(job, f) === id);
+      expect(frame).toBeDefined();
+      if (!frame) return;
+      const references = frameReferences(job, frame) ?? TYPICAL_REFERENCES;
+      const atTypical = frameUsd(job, frame) + (TYPICAL_REFERENCES - references) * perReference(id);
+      expect(atTypical).toBeCloseTo(unitPrice("image", id).usd, 9);
+    },
+  );
 });

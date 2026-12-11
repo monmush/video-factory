@@ -49,6 +49,7 @@ import {
   modelName,
   resolvedModels,
   type SeriesModels,
+  unitPriceFact,
   unitPriceLabel,
 } from "../shared/models";
 import { lengthFit, scriptSeconds } from "../shared/pace";
@@ -387,6 +388,11 @@ function groupText(kind: ModelKind, id: string): string {
   return note ? ` [${note}]` : "";
 }
 
+function factText(kind: ModelKind, id: string): string {
+  const fact = unitPriceFact(kind, id);
+  return fact ? `; ${fact}` : "";
+}
+
 function kindPricesText(
   table: BudgetPrices,
   picked: SeriesModels | undefined,
@@ -397,7 +403,7 @@ function kindPricesText(
   const at = usd ?? Number.POSITIVE_INFINITY;
   const rows = kindRows(table, picked, kind, at, seconds).models.map(
     (row) =>
-      `${modelName(kind, row.id)}${groupText(kind, row.id)} ${formatCost(row.priceUsd)} (${unitPriceLabel(kind, row.id)})${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
+      `${modelName(kind, row.id)}${groupText(kind, row.id)} ${formatCost(row.priceUsd)} (${unitPriceLabel(kind, row.id)}${factText(kind, row.id)})${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
   );
   return `- ${KIND_LABEL[kind]} (${kind}): ${rows.join(", ")}`;
 }
