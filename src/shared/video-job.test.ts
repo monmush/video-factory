@@ -330,6 +330,36 @@ describe("jobs saved before there was one way of making videos", () => {
     ]);
     expect(frameFor(j, j.shots[0] as JobShot)?.file).toBe("frame-a.png");
   });
+
+  it("a picture saved waiting for its automatic redraw is drawn once more, without the old flag", () => {
+    const job = running(plannedJob());
+    const wide = job.frames.find((f) => f.kind === "wide");
+    const saved = {
+      ...job,
+      frames: job.frames.map((f) =>
+        f.id === wide?.id ? { ...f, redone: true, check: "unexpected text OPEN" } : f,
+      ),
+    };
+    const loaded = roundTrip(saved);
+    const frame = loaded.frames.find((f) => f.id === wide?.id);
+    expect(frame).not.toHaveProperty("redone");
+    expect(frame?.check).toBeUndefined();
+    expect(nextActions(loaded, new Set())).toContainEqual({ kind: "frame", frame: wide?.id });
+  });
+
+  it("a picture kept after its automatic redraw keeps its flag", () => {
+    const job = running(withStills(plannedJob()));
+    const wide = job.frames.find((f) => f.kind === "wide");
+    const saved = {
+      ...job,
+      frames: job.frames.map((f) =>
+        f.id === wide?.id ? { ...f, redone: true, check: "unexpected text OPEN" } : f,
+      ),
+    };
+    const frame = roundTrip(saved).frames.find((f) => f.id === wide?.id);
+    expect(frame).not.toHaveProperty("redone");
+    expect(frame?.check).toBe("unexpected text OPEN");
+  });
 });
 
 describe("a paid result the app could not save", () => {

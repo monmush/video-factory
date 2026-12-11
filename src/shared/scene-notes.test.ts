@@ -11,7 +11,7 @@ import {
   modelsOf,
   settle,
   stepReportedFailure,
-  stillToDrawAgain,
+  stillKeptWithFlag,
   type VideoJob,
 } from "./video-job";
 
@@ -101,27 +101,37 @@ describe("what the scene's picture says happened", () => {
     ]);
   });
 
-  it("puts a redrawn still on every scene made from it", () => {
+  it("asks to look at a still kept with its flags, on every scene made from it", () => {
     const job = made();
     const frame = frameFor(job, spokenShot(job));
-    const redrawn: VideoJob = {
+    const flagged: VideoJob = {
       ...job,
       frames: job.frames.map((f) =>
         f.id === frame?.id
-          ? {
-              ...stillToDrawAgain(f, "unexpected text 'SALE'; 2 people", "gpt-image", NOW),
-              file: "x.png",
-            }
+          ? stillKeptWithFlag(f, "unexpected text 'SALE'; 2 people", "gpt-image", NOW)
           : f,
       ),
     };
-    const using = redrawn.shots.filter((s) => frameFor(redrawn, s)?.id === frame?.id);
+    const using = flagged.shots.filter((s) => frameFor(flagged, s)?.id === frame?.id);
     for (const shot of using) {
-      expect(sceneNotes(redrawn, shot)).toEqual([
-        "GPT Image 2.6 tự thêm chữ vào hình nên đã vẽ lại.",
-        "Hình vẽ sai số người nên đã vẽ lại.",
+      expect(sceneNotes(flagged, shot)).toEqual([
+        "GPT Image 2.6 tự thêm chữ vào hình, hãy xem lại hình này.",
+        "Hình vẽ sai số người, hãy xem lại hình này.",
       ]);
     }
+  });
+
+  it("still says an older video's still was drawn again", () => {
+    const job = made();
+    const frame = frameFor(job, spokenShot(job));
+    const old = {
+      ...job,
+      frames: job.frames.map((f) =>
+        f.id === frame?.id ? { ...f, mishaps: undefined, redone: true, check: "2 people" } : f,
+      ),
+    };
+    const loaded = migrateJob({ ...old, version: JOB_VERSION });
+    expect(sceneNotes(loaded, spokenShot(loaded))).toEqual(["Hình vẽ sai số người nên đã vẽ lại."]);
   });
 
   it("explains a video made before the record existed from its counters", () => {

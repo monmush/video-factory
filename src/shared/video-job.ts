@@ -22,6 +22,7 @@ import {
   segmentMishapsFromCounters,
   shotMishapsFromCounters,
   stillProblemMishaps,
+  withKeptMishaps,
   withMishaps,
   withMishapsFromCounters,
 } from "./mishaps";
@@ -236,7 +237,6 @@ export interface JobFrame {
   costBilled?: boolean;
   busyAnswers?: number;
   retried: boolean;
-  redone?: boolean;
   check?: string;
   mishaps?: Mishap[];
   error?: string;
@@ -955,8 +955,22 @@ function withMishapsOfOldJobs(job: VideoJob): VideoJob {
   };
 }
 
+type FrameSavedWithRedo = JobFrame & { redone?: boolean };
+
+function withoutAutomaticRedo(frame: FrameSavedWithRedo): JobFrame {
+  if (!("redone" in frame)) return frame;
+  const { redone, check, ...rest } = frame;
+  const waitingForTheRedo = redone && !frame.file;
+  return waitingForTheRedo || check === undefined ? rest : { ...rest, check };
+}
+
+const withoutAutomaticRedos = (job: VideoJob): VideoJob => ({
+  ...job,
+  frames: job.frames.map(withoutAutomaticRedo),
+});
+
 export const migrateJob = (raw: unknown): VideoJob =>
-  withMishapsOfOldJobs(withCurrentModels(migratedVersion(raw as SavedJob)));
+  withoutAutomaticRedos(withMishapsOfOldJobs(withCurrentModels(migratedVersion(raw as SavedJob))));
 
 export function stopJob(job: VideoJob, now: string): VideoJob {
   if (job.status !== "running" && job.status !== "waiting") return job;
@@ -1446,20 +1460,14 @@ export function wentOffline(
 export const waitLine = (offline: VideoJob["offline"]) =>
   offline?.busy ? SERVICE_BUSY_MESSAGE : OFFLINE_MESSAGE;
 
-export const stillToDrawAgain = (
+export const stillKeptWithFlag = (
   frame: JobFrame,
   problem: string,
   model?: string,
   at = new Date().toISOString(),
 ): JobFrame => ({
-  ...withMishaps(frame, stillProblemMishaps(problem), at, model),
-  redone: true,
+  ...withKeptMishaps(frame, stillProblemMishaps(problem), at, model),
   check: problem,
-  requestId: undefined,
-  resultUrl: undefined,
-  submittedAt: undefined,
-  costUsd: undefined,
-  costBilled: undefined,
 });
 
 export const stillRefused = (frame: JobFrame, message: string): JobFrame => ({
@@ -1477,6 +1485,15 @@ export const stillRefused = (frame: JobFrame, message: string): JobFrame => ({
 
 export const plannedFrame = (job: Pick<VideoJob, "live">, frame: JobFrame) =>
   Boolean(job.live && frame.keyframe && !frame.fallback);
+
+export function plannedRequestText(
+  job: Pick<VideoJob, "live">,
+  frame: JobFrame,
+): string | undefined {
+  if (!plannedFrame(job, frame)) return undefined;
+  const prompt = job.live?.plan.keyframes.find((k) => k.id === frame.keyframe)?.input.prompt;
+  return typeof prompt === "string" ? prompt : undefined;
+}
 
 function frameAttemptFailed(
   job: Pick<VideoJob, "live">,

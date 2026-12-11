@@ -25,11 +25,12 @@ import {
   type JobFrame,
   type JobShot,
   jobPhase,
+  plannedRequestText,
   stepReportedFailure,
   stepThrew,
+  stillKeptWithFlag,
   stillModelId,
   stillRefused,
-  stillToDrawAgain,
   type VideoJob,
 } from "../../../shared/video-job";
 import { getBoard } from "../../board";
@@ -492,24 +493,20 @@ export async function runPollFrame(key: string, job: VideoJob, frameId: string) 
     await download(url, path, { framePath: await fixtureStill(job, frame) });
     await online(key);
     const check = job.plan
-      ? await checkStill(frame, path, job.plan, job.sessionId, await productsShownIn(job, frame))
+      ? await checkStill(
+          frame,
+          path,
+          job.plan,
+          job.sessionId,
+          await productsShownIn(job, frame),
+          plannedRequestText(job, frame),
+        )
       : NO_PROBLEM;
     problem = check.problem;
-    const verdict = stillVerdict(check, frame, Boolean(job.speechReadOnly));
-    if (verdict === "refuse") {
+    if (stillVerdict(check, Boolean(job.speechReadOnly)) === "refuse") {
       await update(key, (j) => ({
         ...j,
         frames: j.frames.map((f) => (f.id === frameId ? stillRefused(f, FACE_STILL_SHOWN) : f)),
-      }));
-      return;
-    }
-    if (verdict === "draw-again" && jobs.get(key)?.status === "running") {
-      const rejected = check.problem ?? "";
-      await update(key, (j) => ({
-        ...j,
-        frames: j.frames.map((f) =>
-          f.id === frameId ? stillToDrawAgain(f, rejected, frameModelId(j, f)) : f,
-        ),
       }));
       return;
     }
@@ -520,17 +517,11 @@ export async function runPollFrame(key: string, job: VideoJob, frameId: string) 
   await update(key, (j) => {
     const done = {
       ...j,
-      frames: j.frames.map((f) =>
-        f.id === frameId
-          ? {
-              ...f,
-              file,
-              source: "generated" as const,
-              reuseSavedUsd: undefined,
-              ...(problem ? { check: problem } : {}),
-            }
-          : f,
-      ),
+      frames: j.frames.map((f) => {
+        if (f.id !== frameId) return f;
+        const made = { ...f, file, source: "generated" as const, reuseSavedUsd: undefined };
+        return problem ? stillKeptWithFlag(made, problem, frameModelId(j, f)) : made;
+      }),
     };
     return jobPhase(done) === "shots" ? { ...done, phaseStartedAt: nowIso() } : done;
   });

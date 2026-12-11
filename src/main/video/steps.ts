@@ -17,6 +17,7 @@ import {
   PRODUCT_IN_THE_SCENE,
   PRODUCT_PHOTO_PEOPLE,
   productSizeSentence,
+  withCorrection,
 } from "../../shared/prompt-text";
 import { type Gaze, type ShotPlan, withoutProducts } from "../../shared/shot-plan";
 import {
@@ -240,9 +241,6 @@ export async function submitFrame(
     return `fixture-${randomUUID()}`;
   }
   const { paths, prompt } = frameRequest(job, frame, inputs);
-  if (frame.redone && frame.check) {
-    prompt.push(`A previous attempt was rejected because it showed: ${frame.check}. Avoid that.`);
-  }
   prompt.push(correctionLine(frame.note));
   const client = await fal();
   const urls = await uploadImages(client, paths);
@@ -412,14 +410,8 @@ async function resolveInput(
 }
 
 function withCorrections(input: Record<string, unknown>, frame: JobFrame): Record<string, unknown> {
-  const extra = [
-    frame.redone && frame.check
-      ? `A previous attempt was rejected because it showed: ${frame.check}. Avoid that.`
-      : "",
-    correctionLine(frame.note),
-  ].filter(Boolean);
-  if (!extra.length || typeof input.prompt !== "string") return input;
-  return { ...input, prompt: `${input.prompt} ${extra.join(" ")}` };
+  if (typeof input.prompt !== "string") return input;
+  return { ...input, prompt: withCorrection(input.prompt, frame.note) };
 }
 
 function stillRequest(
