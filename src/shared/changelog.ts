@@ -23,6 +23,7 @@ export const nextBuildChanges: string[] = [
   "Giá mỗi ảnh cảnh nay tính theo số ảnh tham chiếu; rê chuột vào giá để xem cách tính.",
   "Ảnh bị đánh dấu không còn tự làm lại; bạn tự quyết định có làm lại hay không.",
   "Nhân vật được yêu cầu nhìn vào máy quay không còn bị đánh dấu nhìn sai hướng.",
+  "Lời thoại trên ảnh cảnh hiện tối đa bốn dòng.",
 ];
 
 const RELEASES: Release[] = [

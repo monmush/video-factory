@@ -153,14 +153,16 @@ export function ShotTile({
     </span>
   );
   const notesMark = notes.length > 0 && <NotesMark notes={notes} />;
+  const spoken = words ?? shot.text;
   const caption = (
     <span
+      title={spoken}
       className={cn(
-        "absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 to-transparent px-1.5 pt-4 pb-1.5 text-2xs leading-snug text-white",
+        "absolute inset-x-0 bottom-0 line-clamp-4 bg-linear-to-t from-black/80 to-transparent px-1.5 pt-4 pb-1.5 text-2xs leading-snug text-white",
         notesMark && "pr-6",
       )}
     >
-      {words ?? shot.text}
+      {spoken}
     </span>
   );
   const againMark = again && (
