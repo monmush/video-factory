@@ -218,4 +218,5 @@ export const planningWork = (script: Script, staging: ScriptStaging, job: VideoJ
   agentWork(
     `staging:${script.id}`,
     staging.status === "staging" && (job?.planningSteps?.at(-1) ?? "Đọc kịch bản"),
+    "director",
   );

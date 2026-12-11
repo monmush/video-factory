@@ -52,32 +52,9 @@
   --chart-6: #3f3f46;
   --chart-7: #8b8b93;
   --chart-8: #e4e4e7;
-
-  --agent-1: #27272a;
-  --agent-2: #52525b;
-  --agent-3: #3f3f46;
-  --agent-4: #71717a;
-  --agent-5: #18181b;
-  --agent-6: #5f5f68;
-  --agent-7: #34343a;
-  --agent-8: #7c7c85;
-  --agent-9: #46464d;
-  --agent-10: #65656e;
-  --agent-foreground: #ffffff;
 }
 
 .dark {
-  --agent-1: #f5f5f5;
-  --agent-2: #c4c4cc;
-  --agent-3: #e4e4e7;
-  --agent-4: #a1a1aa;
-  --agent-5: #fafafa;
-  --agent-6: #b4b4bd;
-  --agent-7: #d4d4d8;
-  --agent-8: #9a9aa3;
-  --agent-9: #ececef;
-  --agent-10: #bdbdc5;
-  --agent-foreground: #18181b;
   color-scheme: dark;
   --background: #0a0a0a;
   --foreground: #f5f5f5;
@@ -250,71 +227,298 @@
   animation: shimmer 1.6s linear infinite;
 }
 
-@keyframes agent-in {
+@keyframes wow-doing-in {
   from {
     opacity: 0;
-    scale: 0.4;
+    translate: 0 5px;
   }
 }
-@keyframes agent-bob {
+@keyframes wow-typing {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes wow-sweep {
   from {
-    translate: -1px 0.5px;
-    rotate: -2deg;
+    transform: translateX(-100%);
   }
   to {
-    translate: 1px -1px;
-    rotate: 2deg;
+    transform: translateX(350%);
   }
 }
-@utility agent-cursor {
+@keyframes wow-light-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@keyframes wow-done-fade {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wow-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes wow-beam {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+@keyframes wow-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(340%) skewX(-18deg);
+  }
+}
+@keyframes wow-island-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.6);
+  }
+}
+@keyframes wow-island-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.6);
+  }
+}
+@utility wow-badge {
   position: absolute;
   top: 0;
   left: 0;
-  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 0 0;
+  visibility: hidden;
   will-change: transform;
+  &[data-narrow="true"] .wow-doing {
+    display: none;
+  }
 }
-@utility agent-cursor-body {
+@utility wow-tag {
   display: flex;
-  align-items: flex-start;
-  transform-origin: 2px 2px;
-  filter: drop-shadow(0 2px 6px color-mix(in oklab, currentColor 45%, transparent));
-  animation:
-    agent-in 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards,
-    agent-bob 1600ms ease-in-out infinite alternate;
-}
-@utility agent-name {
-  margin: 14px 0 0 -2px;
-  padding: 1px 7px;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  max-width: max(var(--room, 20rem), 3.5rem);
+  padding: 0 7px;
+  overflow: hidden;
+  translate: 0 -50%;
   border-radius: 999px;
-  background: currentColor;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--foreground) 76%, var(--background)),
+    var(--foreground) 55%
+  );
+  color: var(--background);
   font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  display: flex;
+  line-height: 18px;
   white-space: nowrap;
-  -webkit-text-fill-color: var(--agent-foreground);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 2px 8px color-mix(in oklab, var(--foreground) 22%, transparent);
 }
-@utility agent-doing {
-  margin-left: 5px;
-  font-weight: 400;
-  opacity: 0.85;
-  max-width: 11rem;
+@utility wow-role {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+@utility wow-doing {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  opacity: 0.88;
+  animation: wow-doing-in 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-@utility agent-tail {
+@utility wow-typing {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-left: 1px;
+  & > i {
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background: currentColor;
+    animation: wow-typing 1s ease-in-out infinite;
+  }
+  & > i:nth-child(2) {
+    animation-delay: 160ms;
+  }
+  & > i:nth-child(3) {
+    animation-delay: 320ms;
+  }
+}
+@utility wow-light {
   position: absolute;
-  top: -14px;
-  left: -14px;
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  background: radial-gradient(circle, currentColor, transparent 70%);
-  opacity: 0.35;
-  filter: blur(6px);
-  transition: transform 1600ms cubic-bezier(0.22, 1, 0.36, 1);
+  top: 0;
+  left: 0;
+  visibility: hidden;
   will-change: transform;
-  animation: agent-in 400ms ease-out backwards;
+}
+@utility wow-light-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--r, 8px);
+  background: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--foreground) 5%, transparent),
+    color-mix(in oklab, var(--foreground) 1.5%, transparent) 42%,
+    color-mix(in oklab, var(--foreground) 4%, transparent)
+  );
+  box-shadow: 0 8px 24px -10px color-mix(in oklab, var(--foreground) 30%, transparent);
+}
+@utility wow-light-enter {
+  animation: wow-light-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@utility wow-light-done {
+  animation: wow-done-fade 700ms ease-out forwards;
+}
+@utility wow-light-out {
+  animation: wow-out 300ms ease-out forwards;
+}
+@utility wow-light-rim {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    color-mix(in oklab, var(--foreground) 50%, transparent),
+    color-mix(in oklab, var(--foreground) 10%, transparent) 26%,
+    color-mix(in oklab, var(--foreground) 34%, transparent) 50%,
+    color-mix(in oklab, var(--foreground) 8%, transparent) 74%,
+    color-mix(in oklab, var(--foreground) 50%, transparent)
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+@utility wow-light-ring {
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+@utility wow-light-beam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 150px;
+  height: 150px;
+  background: radial-gradient(
+    closest-side,
+    var(--foreground),
+    color-mix(in oklab, var(--foreground) 55%, transparent) 45%,
+    transparent
+  );
+  offset-path: rect(0 100% 100% 0 round var(--r, 8px));
+  offset-rotate: 0deg;
+  animation: wow-beam 3.4s linear infinite;
+  animation-delay: calc(var(--seat, 0) * -0.62s);
+}
+@utility wow-light-sheen {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--foreground) 5%, transparent) 30%,
+    color-mix(in oklab, var(--background) 70%, transparent) 50%,
+    color-mix(in oklab, var(--foreground) 5%, transparent) 70%,
+    transparent
+  );
+  will-change: transform;
+  animation: wow-sheen 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation-delay: calc(var(--seat, 0) * -0.47s);
+}
+@utility wow-light-flash {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--foreground) 16%, transparent),
+    transparent
+  );
+  will-change: transform;
+  animation: wow-sweep 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@utility wow-island {
+  --island: #0a0a0a;
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  height: 28px;
+  margin-inline: auto;
+  padding: 0 12px 0 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--island);
+  color: #ffffff;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow:
+    0 6px 20px rgb(0 0 0 / 0.18),
+    0 1px 2px rgb(0 0 0 / 0.2);
+  transform-origin: 50% 0;
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  @variant dark {
+    --island: #fafafa;
+    color: #0a0a0a;
+  }
+}
+@utility wow-island-hidden {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.6);
+}
+@utility wow-island-shown {
+  animation: wow-island-in 380ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+@utility wow-island-leaving {
+  animation: wow-island-out 260ms ease-in forwards;
+}
+@utility wow-island-content {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+@utility wow-island-live {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: wow-typing 1.4s ease-in-out infinite;
 }
 
 @keyframes line-in {

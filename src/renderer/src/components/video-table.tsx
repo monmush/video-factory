@@ -8,6 +8,7 @@ import { Button } from "./ui/button";
 import { Kbd } from "./ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { useListMotion } from "./wow/list-motion";
 
 export const WIDE_CELL = "hidden @3xl:block";
 export const NUMBER_CELL = "text-right tabular-nums";
@@ -47,9 +48,11 @@ export function VideoTable({
   columns: readonly VideoColumn[];
   children: ReactNode;
 }) {
+  const section = useRef<HTMLElement>(null);
+  useListMotion(section);
   return (
     <div className="@container mx-auto w-full max-w-6xl">
-      <section aria-label={label} className={cn("grid gap-x-4", grid)}>
+      <section ref={section} aria-label={label} className={cn("grid gap-x-4", grid)}>
         <div className="col-span-full grid grid-cols-subgrid border-b px-3 pb-1.5 text-xs text-muted-foreground">
           <span />
           <span />
@@ -86,6 +89,7 @@ export function VideoRow({
 }) {
   return (
     <div
+      data-motion-key={script.id}
       {...row}
       className={cn(
         "col-span-full grid grid-cols-subgrid grid-rows-[1.75rem] items-center border-b px-3 py-2 text-sm last:border-b-0",

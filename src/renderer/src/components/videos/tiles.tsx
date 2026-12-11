@@ -270,7 +270,7 @@ export function ShotTile({
     return (
       <div
         className={cn(base, shot.end === undefined && "border-dashed", drawing && "shimmer")}
-        {...agentWork(shotWork, drawing && `Vẽ cảnh ${shot.index + 1}`)}
+        {...agentWork(shotWork, drawing && `Vẽ cảnh ${shot.index + 1}`, "artist")}
       >
         {number}
         <span className="absolute inset-0 overflow-hidden px-1.5 pt-5 pb-1.5 text-2xs leading-snug text-muted-foreground">
@@ -315,7 +315,7 @@ export function ShotTile({
     <Viewable onView={onView}>
       <div
         className={cn(base, shot.state === "stopped" && "opacity-40")}
-        {...agentWork(shotWork, rendering && `Quay cảnh ${shot.index + 1}`)}
+        {...agentWork(shotWork, rendering && `Quay cảnh ${shot.index + 1}`, "camera")}
       >
         <img
           ref={thumbRef}
