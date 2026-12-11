@@ -7,6 +7,7 @@ import {
   typicalReadingUsdPerSec,
   unitUsdOf,
 } from "./before-staging";
+import type { ClipRates } from "./clip-rates";
 import { costToFinishUsd, frameUsd, shotToMakeUsd, takenFromMaterial } from "./estimate";
 
 const FEWEST_PICTURES = 1;
@@ -15,25 +16,26 @@ export const SHARE_OF_FULL_VIDEO_KEPT_UNDER_BUDGET = 0.5;
 
 const keptUnderBudget = (full: number) => full * SHARE_OF_FULL_VIDEO_KEPT_UNDER_BUDGET;
 
-const motionUnitUsd = (models: JobModels) => unitUsdOf("motion", models);
+const motionUnitUsd = (models: JobModels, rates: ClipRates) => unitUsdOf("motion", models, rates);
 
 export function limitsFromBudget(
   models: JobModels,
   promisedSec: number,
   budgetUsd: number,
+  rates: ClipRates,
   speaks = true,
 ): DirectorLimits {
   const shape = TYPICAL_SHAPE_PER_PLANNED_SEC;
-  const pictureUsd = unitUsdOf("image", models);
+  const pictureUsd = unitUsdOf("image", models, rates);
   const speakingUsd = speaks
-    ? promisedSec * shape.speakingClipSec * unitUsdOf("speech", models)
+    ? promisedSec * shape.speakingClipSec * unitUsdOf("speech", models, rates)
     : 0;
   const fixedUsd =
     speakingUsd +
-    promisedSec * shape.sounds * unitUsdOf("sound", models) +
+    promisedSec * shape.sounds * unitUsdOf("sound", models, rates) +
     promisedSec * typicalReadingUsdPerSec(speaks);
   const room = Math.max(0, budgetUsd - fixedUsd);
-  const motionUsd = motionUnitUsd(models);
+  const motionUsd = motionUnitUsd(models, rates);
   const fullPictures = Math.ceil(promisedSec * shape.pictures);
   const fewestMovingSec = Math.ceil(keptUnderBudget(promisedSec * shape.movingClipSec));
   const pictures = Math.max(
@@ -52,10 +54,15 @@ const movingShots = (job: VideoJob) => job.shots.filter((s) => s.route === "moti
 
 const stagedPictures = (job: VideoJob) => job.frames.filter((f) => !takenFromMaterial(f));
 
-export function tighterLimits(job: VideoJob, models: JobModels, budgetUsd: number): DirectorLimits {
-  const over = Math.max(0, (costToFinishUsd(job) ?? 0) - budgetUsd);
-  const unit = motionUnitUsd(models);
-  const movingUsd = movingShots(job).reduce((n, s) => n + shotToMakeUsd(job, s), 0);
+export function tighterLimits(
+  job: VideoJob,
+  models: JobModels,
+  budgetUsd: number,
+  rates: ClipRates,
+): DirectorLimits {
+  const over = Math.max(0, (costToFinishUsd(job, rates) ?? 0) - budgetUsd);
+  const unit = motionUnitUsd(models, rates);
+  const movingUsd = movingShots(job).reduce((n, s) => n + shotToMakeUsd(job, s, rates), 0);
   const movingSec = Math.round(movingUsd / unit);
   const cutSec = Math.min(movingSec, Math.ceil(over / unit));
   const left = over - cutSec * unit;
@@ -84,9 +91,15 @@ export function priceBeforeStagingUsd(
   if (budgetUsd === undefined || !Number.isFinite(budgetUsd)) {
     return withoutBudgetUsd(pricing, seconds);
   }
-  const { models, perSec, speaks } = pricing;
-  const limits = limitsFromBudget(models, seconds, budgetUsd, speaks);
-  const pictures = limitedUsd(seconds * perSec.image, limits.pictures * unitUsdOf("image", models));
-  const moving = limitedUsd(seconds * perSec.motion, limits.movingSec * motionUnitUsd(models));
+  const { models, perSec, speaks, rates } = pricing;
+  const limits = limitsFromBudget(models, seconds, budgetUsd, rates, speaks);
+  const pictures = limitedUsd(
+    seconds * perSec.image,
+    limits.pictures * unitUsdOf("image", models, rates),
+  );
+  const moving = limitedUsd(
+    seconds * perSec.motion,
+    limits.movingSec * motionUnitUsd(models, rates),
+  );
   return seconds * (perSec.speech + perSec.sound + perSec.reading) + pictures + moving;
 }

@@ -2,15 +2,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Zippable } from "fflate";
 import type { ActivityRecord } from "../shared/activity";
-import {
-  type CostReport,
-  type CurrentVideos,
-  costReport,
-  toCsv,
-  type UsageLine,
-} from "../shared/cost-report";
+import { latestBalanceCheck } from "../shared/balance-check";
+import { type CurrentVideos, costReport, toCsv, type UsageLine } from "../shared/cost-report";
 import type { Workspace } from "../shared/ipc";
 import { parseLines } from "../shared/request-reconcile";
+import { type UsageData, usageData } from "../shared/usage-stats";
 import { ACTIVITY_EVENTS_FILE } from "./activity";
 import { getBoard } from "./board";
 import { listMaterial } from "./material";
@@ -48,20 +44,17 @@ async function readReport(dataDir: string, workspace: Pick<Workspace, "series" |
     read(USAGE),
     currentVideos(workspace),
   ]);
-  const report = costReport(
-    parseLines<UsageLine>(usage),
-    parseLines<ActivityRecord>(events),
-    workspace,
-    current,
-  );
-  return { events, usage, report };
+  const records = parseLines<ActivityRecord>(events);
+  const report = costReport(parseLines<UsageLine>(usage), records, workspace, current);
+  return { events, usage, report, records };
 }
 
-export async function readCostReport(
+export async function readUsageData(
   dataDir: string,
   workspace: Pick<Workspace, "series" | "sessions">,
-): Promise<CostReport> {
-  return (await readReport(dataDir, workspace)).report;
+): Promise<UsageData> {
+  const { report, records } = await readReport(dataDir, workspace);
+  return usageData(report, latestBalanceCheck(records));
 }
 
 export async function writeActivityExport(input: {

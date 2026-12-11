@@ -28,7 +28,17 @@ import { followSubtitlesOf } from "./assembly";
 import { committedOrThrow, ensureLoaded, jobOf } from "./loading";
 import { scriptFollowsVideo } from "./script-follow";
 import { assertHasPlace, createJob, stage } from "./staging";
-import { assets, JOB_FILE, jobDir, jobKey, jobs, keyOf, nowIso, writes } from "./state";
+import {
+  assets,
+  clipRatesNow,
+  JOB_FILE,
+  jobDir,
+  jobKey,
+  jobs,
+  keyOf,
+  nowIso,
+  writes,
+} from "./state";
 import { update } from "./store";
 
 async function assertPlaceForFix(job: VideoJob, changes: FixChange[]) {
@@ -41,7 +51,7 @@ export async function priceFix(sessionId: string, scriptId: string, changes: Fix
   const job = await jobOf(sessionId, scriptId);
   await assertPlaceForFix(job, changes);
   return {
-    priceUsd: fixPriceUsd(job, changes, nowIso()),
+    priceUsd: fixPriceUsd(job, changes, nowIso(), clipRatesNow()),
     ...fixScope(job, changes, nowIso()),
     scenes: fixScenes(job, changes, nowIso()),
     rev: job.rev ?? 0,
@@ -59,8 +69,14 @@ export async function fix(
   if (rev !== undefined && rev !== (job.rev ?? 0)) {
     throw new Error("Video đã thay đổi sau đề xuất này");
   }
-  const run = (j: VideoJob) =>
-    raisedForWorkByHand(applyFix(j, changes, nowIso()), fixPriceUsd(j, changes, nowIso()));
+  const run = (j: VideoJob) => {
+    const rates = clipRatesNow();
+    return raisedForWorkByHand(
+      applyFix(j, changes, nowIso()),
+      fixPriceUsd(j, changes, nowIso(), rates),
+      rates,
+    );
+  };
   await assertPlaceForFix(job, changes);
   const reworded = rewordsRefusedLines(job, changes);
   if (reworded) await assertRoomFor(1);
@@ -140,7 +156,8 @@ export async function retryShot(
   await update(keyOf(sessionId, scriptId), (job) =>
     raisedForWorkByHand(
       retryShotState(job, shot, nowIso(), note, model),
-      retryPriceUsd(job, shot, note, model) ?? 0,
+      retryPriceUsd(job, shot, clipRatesNow(), note, model) ?? 0,
+      clipRatesNow(),
     ),
   );
   return null;

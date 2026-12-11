@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDirection } from "./build-direction";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import type { Script, Session } from "./ipc";
 import { AUTO_MODELS } from "./models";
 import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "./pace";
@@ -43,7 +44,7 @@ function staged(scriptId: string, fields: Partial<VideoJob> = {}): VideoJob {
   const { list } = readShotList(answer(), CTX, { motion: true, sound: true });
   const live = buildDirection({
     list,
-    recipe: builtinRecipe(AUTO_MODELS),
+    recipe: builtinRecipe(AUTO_MODELS, NO_MEASURED_RATES),
     cast: [
       { id: "a", name: "An", photos: 3 },
       { id: "b", name: "Ba", photos: 2 },

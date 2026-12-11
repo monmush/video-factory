@@ -29,6 +29,7 @@ export { finishRunner, flushRunner, startRunner } from "./runner/lifecycle";
 export {
   allJobs,
   changesInPlace,
+  clipRates,
   isMakingVideo,
   jobFor,
   jobsFor,
@@ -67,6 +68,6 @@ export {
   setFreshPicture,
   start,
 } from "./runner/starting";
-export { currentAverages } from "./runner/state";
+export { clipRatesNow, currentAverages } from "./runner/state";
 export { abandonSessions, stop, stopAll } from "./runner/stopping";
 export { followVoices } from "./runner/voices";

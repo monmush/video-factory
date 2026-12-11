@@ -19,6 +19,14 @@ export const nextBuildChanges: string[] = [
   "Khi Claude bên ngoài làm tiếp trong một loạt đã xong hoặc đã lưu trữ, loạt đó tự mở lại.",
   "Tắt Dùng lại tư liệu thì giá của video đã dàn dựng được tính lại ngay.",
   "Lỗi khi tải kịch bản, ghim, lưu trữ, đổi tên hay Đưa về ngân sách nay hiện ra thay vì im lặng.",
+  "Số Đã chi nay theo đúng hóa đơn thật với mọi mô hình.",
+  "Khi tài khoản tạo video bị từ chối, ứng dụng báo rõ điều đó và không thử lại vô ích.",
+  "Giá mỗi ảnh cảnh nay tính theo số ảnh tham chiếu; rê chuột vào giá để xem cách tính.",
+  "Thống kê báo khi số dư thật giảm khác với số ứng dụng ghi.",
+  "Giá ước tính của clip nay theo hóa đơn thật gần đây.",
+  "Ảnh bị đánh dấu không còn tự làm lại; bạn tự quyết định có làm lại hay không.",
+  "Nhân vật được yêu cầu nhìn vào máy quay không còn bị đánh dấu nhìn sai hướng.",
+  "Lời thoại trên ảnh cảnh hiện tối đa bốn dòng.",
 ];
 
 const RELEASES: Release[] = [

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
+import type { ClipRates } from "../../shared/cost/clip-rates";
 import { calculated, VOICE_SWAP_ENDPOINT, voiceSwapUsd } from "../../shared/cost/rates";
 import { readMediaUrl } from "../../shared/live-plan";
 import { OUTPUT_SIZE } from "../../shared/output-size";
@@ -216,10 +217,14 @@ async function pollReading(job: VideoJob, segment: JobSegment): Promise<StepPoll
   return { state: "done", url, cost: result.cost };
 }
 
-export async function pollSegment(job: VideoJob, segment: JobSegment): Promise<StepPoll> {
+export async function pollSegment(
+  job: VideoJob,
+  segment: JobSegment,
+  rates: ClipRates,
+): Promise<StepPoll> {
   if (isRead(segment)) return pollReading(job, segment);
   const model = videoModel(segment.model);
-  const usd = speechUsd(model, segment.seconds ?? 0);
+  const usd = speechUsd(model, segment.seconds ?? 0, rates);
   if (isFixture()) {
     fixtureNetwork();
     const elapsed = elapsedSince(segment);

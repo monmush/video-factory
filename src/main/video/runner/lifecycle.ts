@@ -40,6 +40,7 @@ import { followMaterial } from "./starting";
 import {
   actionsHeldUntil,
   busy,
+  clipRatesNow,
   inProgress,
   jobKey,
   jobs,
@@ -90,7 +91,7 @@ async function ceilingsOnRelaunch(resumed: readonly VideoJob[]) {
   for (const job of resumed) {
     const budgetUsd = ws.series.find((s) => s.id === job.seriesId)?.budget?.usd;
     if (budgetUsd !== undefined && job.ceilingUsd === undefined) {
-      await update(jobKey(job), (current) => ceilingOnRelaunch(current, budgetUsd));
+      await update(jobKey(job), (current) => ceilingOnRelaunch(current, budgetUsd, clipRatesNow()));
     }
   }
 }
@@ -176,7 +177,8 @@ function pump() {
     if (isAssembly(action) && assemblyRunning()) continue;
     if (isPoll(action)) lastPoll.set(busyKey, now);
     const work = () => perform(key, action);
-    const send = () => underway(busyKey, { action, priceUsd: sendPriceUsd(job, action) }, work);
+    const send = () =>
+      underway(busyKey, { action, priceUsd: sendPriceUsd(job, action, clipRatesNow()) }, work);
     void occupy(busyKey, sendsRequest(job, action) ? send : work).catch((error) =>
       console.error("[video]", action.kind, error),
     );
@@ -191,7 +193,7 @@ function pump() {
 }
 
 const passUnderCeiling = (job: VideoJob, key: string) =>
-  withinCeiling(job, nextActions(job, busyFor(key)), underwayOf(key));
+  withinCeiling(job, nextActions(job, busyFor(key)), clipRatesNow(), underwayOf(key));
 
 function actionsUnderCeiling(job: VideoJob, key: string): JobAction[] {
   const pass = passUnderCeiling(job, key);
@@ -199,7 +201,7 @@ function actionsUnderCeiling(job: VideoJob, key: string): JobAction[] {
     void update(key, (j) => {
       const current = passUnderCeiling(j, key);
       return stuckAtCeiling(j, current, busyFor(key))
-        ? heldAtCeiling(j, current.held, nowIso())
+        ? heldAtCeiling(j, current.held, nowIso(), clipRatesNow())
         : j;
     }).then((saved) =>
       console.log(

@@ -25,6 +25,11 @@ async function mediaBalance(): Promise<MediaBalance> {
   }
 }
 
+export async function readBalanceUsd(): Promise<number | null> {
+  const read = await mediaBalance();
+  return read.status === "ok" ? read.balance : null;
+}
+
 export async function readMediaBalance(): Promise<MediaBalance> {
   const result = await mediaBalance();
   for (const win of BrowserWindow.getAllWindows()) {

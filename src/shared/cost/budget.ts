@@ -12,6 +12,7 @@ import {
 import { GUIDE_LENGTH_CHOICES } from "../series-guide";
 import type { VideoModelId } from "../video-models";
 import { kindsMade, type Pricing, ROOM_ABOVE_ESTIMATE } from "./before-staging";
+import type { ClipRates } from "./clip-rates";
 import { priceBeforeStagingUsd } from "./director-limits";
 
 const TALKING_STEPS_UNDER_BUDGET = [
@@ -52,6 +53,7 @@ export interface BudgetPrices {
   speaks: boolean;
   perSec: Readonly<Record<ModelKind, Readonly<Record<string, number>>>>;
   readingPerSec: number;
+  rates: ClipRates;
 }
 
 const CENT_ROUNDING_USD = 0.005;
@@ -102,6 +104,7 @@ export function budgetPricesOf(
   speaks: boolean,
   usdPerSecOf: (kind: ModelKind, models: JobModels) => number,
   readingPerSec: number,
+  rates: ClipRates,
 ): BudgetPrices {
   const used = kindsMade(speaks);
   const perSec = {} as Record<ModelKind, Record<string, number>>;
@@ -112,12 +115,13 @@ export function budgetPricesOf(
       perSec[kind][id] = usdPerSecOf(kind, resolvedModels({ [kind]: id }));
     }
   }
-  return { speaks, perSec, readingPerSec };
+  return { speaks, perSec, readingPerSec, rates };
 }
 
 export const pricingFor = (table: BudgetPrices, models: JobModels): Pricing => ({
   models,
   speaks: table.speaks,
+  rates: table.rates,
   perSec: {
     image: table.perSec.image[models.image] ?? 0,
     speech: table.perSec.speech[models.speech] ?? 0,

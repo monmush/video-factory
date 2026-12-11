@@ -24,7 +24,7 @@ import { availabilityIn, stagingMaterial } from "../material-staging";
 import { StagingStopped } from "../staging";
 import { placedForStaging, seriesStaged } from "./pictures";
 import { fail } from "./plumbing";
-import { jobDir, nowIso } from "./state";
+import { clipRatesNow, jobDir, nowIso } from "./state";
 import { measuredSince, update } from "./store";
 
 export async function runPlan(key: string, given: VideoJob, signal: AbortSignal) {
@@ -81,7 +81,7 @@ export async function settleStaged(
         phaseStartedAt: nowIso(),
       }),
     );
-    return staging.status === "idle" ? staging : withFirstPass(staging, nowIso());
+    return staging.status === "idle" ? staging : withFirstPass(staging, nowIso(), clipRatesNow());
   });
 }
 

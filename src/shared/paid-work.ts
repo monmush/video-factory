@@ -1,8 +1,6 @@
-import { frameUsd, inFlightUsd, shotEstimateUsd, soundAskUsd } from "./cost/estimate";
-import { VOICE_SAMPLE_USD } from "./cost/rates";
-import { swapEstimateUsd } from "./cost/swap-cost";
+import type { ClipRates } from "./cost/clip-rates";
+import { inFlightUsd } from "./cost/estimate";
 import { formatCost } from "./credits";
-import { segmentEstimateUsd } from "./model-requests";
 import { soundInFlight } from "./sound";
 import { actionKey, type JobStep, requestWithdrawn, stopJob, type VideoJob } from "./video-job";
 import { voiceInFlight } from "./voice-step";
@@ -17,7 +15,6 @@ export interface PaidWork {
 export interface SentRequest {
   step: JobStep;
   requestId: string;
-  usd: number | null;
 }
 
 export const makingVideo = (job: Pick<VideoJob, "status">) =>
@@ -29,11 +26,10 @@ const awaitedRequest = (s: { requestId?: string; resultUrl?: string }) =>
 function sent<T extends { requestId?: string; resultUrl?: string }>(
   items: readonly T[],
   step: (item: T) => JobStep,
-  usd: (item: T) => number | null,
 ): SentRequest[] {
   return items.flatMap((item) => {
     const requestId = awaitedRequest(item);
-    return requestId ? [{ step: step(item), requestId, usd: usd(item) }] : [];
+    return requestId ? [{ step: step(item), requestId }] : [];
   });
 }
 
@@ -41,17 +37,14 @@ export const sentRequests = (job: VideoJob): SentRequest[] => [
   ...sent(
     job.frames.filter((f) => !f.file && !f.error),
     (f) => ({ frame: f.id }),
-    (f) => frameUsd(job, f),
   ),
   ...sent(
     job.shots.filter((s) => s.state === "rendering"),
     (s) => ({ shot: s.index }),
-    (s) => shotEstimateUsd(job, s),
   ),
   ...sent(
     (job.segments ?? []).filter((s) => s.state === "rendering"),
     (s) => ({ segment: s.id }),
-    (s) => segmentEstimateUsd(job, s),
   ),
   ...sent(
     (job.segments ?? [])
@@ -59,18 +52,9 @@ export const sentRequests = (job: VideoJob): SentRequest[] => [
       .filter((s) => s.swap.state === "rendering")
       .map((segment) => ({ segment, ...segment.swap })),
     ({ segment }) => ({ swap: segment.id }),
-    ({ segment }) => swapEstimateUsd(job, segment),
   ),
-  ...sent(
-    (job.sounds ?? []).filter(soundInFlight),
-    (s) => ({ sound: s.id }),
-    (s) => soundAskUsd(job, s),
-  ),
-  ...sent(
-    (job.voices ?? []).filter(voiceInFlight),
-    (v) => ({ voice: v.characterId }),
-    () => VOICE_SAMPLE_USD,
-  ),
+  ...sent((job.sounds ?? []).filter(soundInFlight), (s) => ({ sound: s.id })),
+  ...sent((job.voices ?? []).filter(voiceInFlight), (v) => ({ voice: v.characterId })),
 ];
 
 export const stepKey = (step: JobStep) =>
@@ -128,12 +112,12 @@ export function stoppedWithNothingInFlight(job: VideoJob, now: string): VideoJob
 export const sentRequestOf = (job: VideoJob, step: JobStep) =>
   sentRequests(job).find((r) => stepKey(r.step) === stepKey(step)) ?? null;
 
-export function paidWork(jobs: readonly VideoJob[]): PaidWork {
+export function paidWork(jobs: readonly VideoJob[], rates: ClipRates): PaidWork {
   return jobs.reduce(
     (work, job) => ({
       videos: work.videos + (makingVideo(job) ? 1 : 0),
       requests: work.requests + sentRequests(job).length,
-      usd: work.usd + inFlightUsd(job),
+      usd: work.usd + inFlightUsd(job, rates),
     }),
     { videos: 0, requests: 0, usd: 0 },
   );

@@ -1,21 +1,23 @@
 import type { BatchLine } from "@shared/cost/budget-batch";
+import type { ClipRates } from "@shared/cost/clip-rates";
 import { costToFinishUsd } from "@shared/cost/estimate";
 import { costPanel, estimateText } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
 import type { VideoJob } from "@shared/video-job";
 import { cn } from "@/lib/utils";
+import { useClipRates } from "@/lib/video-jobs";
 import { overBudgetOnCard } from "./budget-bar";
 import { CostBreakdown, costHeadline, unknownMark } from "./live-plan";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 
-export function priceText(job: VideoJob): string | null {
-  const costs = costPanel(job);
+export function priceText(job: VideoJob, rates: ClipRates): string | null {
+  const costs = costPanel(job, rates);
   if (costs) {
     return job.status === "idle"
       ? `${estimateText(costs.estimateUsd)}${unknownMark(costs)}`
       : costHeadline(job, costs);
   }
-  const usd = costToFinishUsd(job);
+  const usd = costToFinishUsd(job, rates);
   return usd === null ? null : estimateText(usd);
 }
 
@@ -30,9 +32,10 @@ export function StagingPrice({
   budgetUsd: number | null;
   className?: string;
 }) {
-  const text = priceText(job);
+  const rates = useClipRates();
+  const text = priceText(job, rates);
   if (!text) return null;
-  const costs = costPanel(job);
+  const costs = costPanel(job, rates);
   const over = overBudgetOnCard(line);
   const shown = (
     <>

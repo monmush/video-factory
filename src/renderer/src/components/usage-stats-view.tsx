@@ -1,3 +1,4 @@
+import { type BalanceCheck, balanceDropUsd, balanceMismatch } from "@shared/balance-check";
 import { SPEAKING_SCENES } from "@shared/cost/group-names";
 import type { CostKind } from "@shared/cost-report";
 import { formatCost } from "@shared/credits";
@@ -17,6 +18,7 @@ import { formatClock } from "@shared/video-export";
 import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "./ui/tabs";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 const PERIOD_LABEL: Record<Period, string> = {
   "7d": "7 ngày",
@@ -91,6 +93,7 @@ export function UsageStatsView({ data }: { data: UsageData }) {
 
   return (
     <Tabs value={period} onValueChange={choose} className="flex flex-col gap-6">
+      <BalanceAlarm check={data.balanceCheck} />
       <TabsList className="self-end" aria-label="Khoảng thời gian">
         {PERIODS.map((p) => (
           <TabsTab key={p} value={p}>
@@ -108,6 +111,22 @@ export function UsageStatsView({ data }: { data: UsageData }) {
         )}
       </TabsPanel>
     </Tabs>
+  );
+}
+
+function BalanceAlarm({ check }: { check: BalanceCheck | null }) {
+  if (!check || !balanceMismatch(check)) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<p className="w-fit cursor-default text-destructive-foreground tabular-nums" />}
+      >
+        {`Số dư giảm ${formatCost(balanceDropUsd(check))}, ứng dụng ghi ${formatCost(check.recordedUsd)}.`}
+      </TooltipTrigger>
+      <TooltipPopup side="bottom" align="start" className="max-w-xs text-xs">
+        Số tiền thật rời tài khoản trong lần tạo gần nhất khác với số ứng dụng ghi lại.
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 

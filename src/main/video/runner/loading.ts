@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { seriesPickedModels } from "../../../shared/cost/budget";
 import { withRecordedCharges } from "../../../shared/cost/charges";
+import type { ClipRates } from "../../../shared/cost/clip-rates";
 import { editsInPlace, unstarted } from "../../../shared/edit-in-place";
 import type { Asset, Workspace } from "../../../shared/ipc";
 import { finishedVideo } from "../../../shared/material";
@@ -22,14 +23,17 @@ import { getWorkspace } from "../../store";
 import { openAttemptIds, removeUnreferencedAttempts } from "../../submit-attempts";
 import { openFalRequests } from "../../usage";
 import { availabilityIn } from "../material-staging";
-import { JOB_FILE, jobKey, jobs, keyOf, loadAverages, stagings } from "./state";
+import { clipRatesNow, JOB_FILE, jobKey, jobs, keyOf, loadAverages, stagings } from "./state";
 import { save } from "./store";
 
 export let loaded: Promise<void> | null = null;
 
 export async function paidWorkOf(sessionIds: readonly string[]): Promise<PaidWork> {
   await ensureLoaded();
-  return paidWork([...jobs.values()].filter((job) => sessionIds.includes(job.sessionId)));
+  return paidWork(
+    [...jobs.values()].filter((job) => sessionIds.includes(job.sessionId)),
+    clipRatesNow(),
+  );
 }
 
 const atWork = (key: string, job: VideoJob) =>
@@ -162,6 +166,11 @@ export const isMakingVideo = () => [...jobs.values()].some((job) => job.status =
 export async function jobsInSeries(seriesId: string): Promise<VideoJob[]> {
   await ensureLoaded();
   return [...jobs.values()].filter((j) => j.seriesId === seriesId);
+}
+
+export async function clipRates(): Promise<ClipRates> {
+  await ensureLoaded();
+  return clipRatesNow();
 }
 
 export async function allJobs(): Promise<VideoJob[]> {

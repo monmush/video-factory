@@ -41,6 +41,7 @@ import { askText, parseJsonObject, textAiMode } from "../text-ai";
 import PROMPT from "./director-prompt.md?raw";
 import { checkAnswer } from "./live-prompt";
 import { productSizeNote } from "./product-size";
+import { clipRatesNow } from "./runner/state";
 import { forSpeaker, seriesDirectionSlot, shotListPrompt } from "./shot-list-prompt";
 import { stageShotList } from "./staging";
 
@@ -157,7 +158,13 @@ function limitsOf(job: VideoJob, series: Series | undefined): DirectorLimits | n
   if (job.budgetLimits) return job.budgetLimits;
   const promised = promisedSec(job);
   return series?.budget && promised
-    ? limitsFromBudget(modelsOf(job), promised, series.budget.usd, !job.speechReadOnly)
+    ? limitsFromBudget(
+        modelsOf(job),
+        promised,
+        series.budget.usd,
+        clipRatesNow(),
+        !job.speechReadOnly,
+      )
     : null;
 }
 
@@ -199,7 +206,7 @@ export async function directJob(
     if (replay) return replay;
   }
 
-  const recipe = builtinRecipe(modelsOf(job));
+  const recipe = builtinRecipe(modelsOf(job), clipRatesNow());
   const save = (name: string, text: string) =>
     writeFile(join(dir, name), text, "utf8").catch(() => undefined);
   const offer = material?.offer ?? null;

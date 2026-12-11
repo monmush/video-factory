@@ -1,3 +1,4 @@
+import { type ClipRates, isMeasured } from "./cost/clip-rates";
 import { formatSmallCost } from "./credits";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -7,6 +8,8 @@ import {
   imageModelIdOf,
   isImageModelId,
   madeByImageModelName,
+  type PerReferencePrice,
+  picturePrice,
   VIDEO_IMAGE_MODELS,
 } from "./image-models";
 import type { Grouped } from "./model-groups";
@@ -21,6 +24,7 @@ import {
   AUTO_VIDEO_MODEL,
   isRoleModelId,
   roleModels,
+  sideOf,
   unitUsdPerSec,
   type VideoModelId,
   type VideoRole,
@@ -155,7 +159,7 @@ export interface UnitPrice {
   unit: PriceUnit;
 }
 
-export function unitPrice(kind: ModelKind, id: string): UnitPrice {
+export function unitPrice(kind: ModelKind, id: string, rates: ClipRates): UnitPrice {
   if (kind === "image") return { usd: imageModel(id).fallbackUsd, unit: "picture" };
   if (kind === "sound") {
     const { price } = soundModel(id);
@@ -163,12 +167,51 @@ export function unitPrice(kind: ModelKind, id: string): UnitPrice {
       ? { usd: price.usdPerClip, unit: "clip" }
       : { usd: price.usdPerSec, unit: "second" };
   }
-  return { usd: unitUsdPerSec(videoModel(id), kind), unit: "second" };
+  return { usd: unitUsdPerSec(videoModel(id), kind, rates), unit: "second" };
 }
 
 const UNIT_LABEL: Record<PriceUnit, string> = { picture: "ảnh", second: "giây", clip: "đoạn" };
 
-export function unitPriceLabel(kind: ModelKind, id: string): string {
-  const { usd, unit } = unitPrice(kind, id);
+const perReferenceOf = (kind: ModelKind, id: string) =>
+  kind === "image" ? imageModel(id).perReference : undefined;
+
+export function unitPriceLabel(kind: ModelKind, id: string, rates: ClipRates): string {
+  if (perReferenceOf(kind, id)) {
+    return `từ ${formatSmallCost(picturePrice(id, 1).usd)}/${UNIT_LABEL.picture}`;
+  }
+  const { usd, unit } = unitPrice(kind, id, rates);
   return `${formatSmallCost(usd)}/${UNIT_LABEL[unit]}`;
 }
+
+export const pictureRateText = (price: PerReferencePrice) =>
+  `${formatSmallCost(price.baseUsd)} mỗi ảnh + ${formatSmallCost(price.usdPerReference)} cho mỗi ảnh tham chiếu`;
+
+export const pictureRuleText = (price: PerReferencePrice) =>
+  `Giá tăng theo số ảnh tham chiếu: ${pictureRateText(price)} (nhân vật, bối cảnh, sản phẩm). Ảnh có ít nhân vật và ít ảnh sản phẩm thì rẻ hơn.`;
+
+const CLIP_PRICE_SOURCE = {
+  measured: { rule: "Theo hóa đơn gần đây.", fact: "theo hóa đơn gần đây" },
+  listed: { rule: "Giá niêm yết, chưa có hóa đơn.", fact: "giá niêm yết, chưa có hóa đơn" },
+} as const;
+
+const isVideoKind = (kind: ModelKind): kind is VideoRole => kind === "speech" || kind === "motion";
+
+const clipPriceSource = (kind: VideoRole, id: string, rates: ClipRates) =>
+  CLIP_PRICE_SOURCE[isMeasured(sideOf(videoModel(id), kind), rates) ? "measured" : "listed"];
+
+export function unitPriceRule(kind: ModelKind, id: string, rates: ClipRates): string | null {
+  if (isVideoKind(kind)) return clipPriceSource(kind, id, rates).rule;
+  const price = perReferenceOf(kind, id);
+  return price ? pictureRuleText(price) : null;
+}
+
+export function unitPriceFact(kind: ModelKind, id: string, rates: ClipRates): string | null {
+  if (isVideoKind(kind)) return clipPriceSource(kind, id, rates).fact;
+  const price = perReferenceOf(kind, id);
+  return price ? pictureRateText(price) : null;
+}
+
+export const pictureSumText = (
+  picture: PerReferencePrice & { references: number; referencesKnown: boolean },
+) =>
+  `${formatSmallCost(picture.baseUsd)} mỗi ảnh + ${picture.referencesKnown ? "" : "khoảng "}${picture.references} ảnh tham chiếu × ${formatSmallCost(picture.usdPerReference)}`;

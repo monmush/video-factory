@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type ActivityEvent, jobEvents, scriptEvents } from "./activity";
 import { continuedPastCeiling, heldAtCeiling, stoppedAtCeiling } from "./cost/ceiling";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import type { Script } from "./ipc";
 import { finished, NOW, plannedJob, running } from "./job.fixture";
 import { nextActions, type VideoJob } from "./video-job";
@@ -29,7 +30,7 @@ describe("jobEvents", () => {
   it("logs a video waiting at its ceiling once, then whether it went on", () => {
     const going = { ...running(plannedJob()), ceilingUsd: 0.1 };
     const sends = nextActions(going, new Set()).filter((a) => sendsRequest(going, a));
-    const held = heldAtCeiling(going, sends, LATER);
+    const held = heldAtCeiling(going, sends, LATER, NO_MEASURED_RATES);
     const [waiting] = named(jobEvents(going, held), "video-ceiling");
     expect(waiting?.state).toBe("waiting");
     expect(named(jobEvents(held, { ...held, updatedAt: LATER }), "video-ceiling")).toEqual([]);

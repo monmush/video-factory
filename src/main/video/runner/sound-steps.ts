@@ -1,10 +1,10 @@
 import { join } from "node:path";
 import { STEP } from "../../../shared/cost/charges";
 import { soundAskUsd } from "../../../shared/cost/estimate";
-import { isNetworkError, providerBusy } from "../../../shared/net-error";
+import { accountRefused, isNetworkError, providerBusy } from "../../../shared/net-error";
 import { timedOutMessage } from "../../../shared/request-deadline";
 import { type JobSound, soundToSend } from "../../../shared/sound";
-import { revFile, stepReportedFailure, type VideoJob } from "../../../shared/video-job";
+import { revFile, stepReportedFailure, stepThrew, type VideoJob } from "../../../shared/video-job";
 import { probeSeconds } from "../ffmpeg";
 import { soundMaker } from "../sounds";
 import {
@@ -48,7 +48,9 @@ export async function runSubmitSound(key: string, job: VideoJob, id: string) {
   } catch (error) {
     if (await uncertainSubmission(key, { sound: id }, error)) return;
     if (isNetworkError(error) && !providerBusy(error)) await offline(key, error);
-    else await soundFailed(key, id, (error as Error).message || String(error));
+    else if (accountRefused(error)) {
+      await update(key, (j) => stepThrew(j, { sound: id }, error, Date.now()));
+    } else await soundFailed(key, id, (error as Error).message || String(error));
   }
 }
 

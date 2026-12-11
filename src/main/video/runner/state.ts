@@ -1,6 +1,8 @@
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SendUnderway } from "../../../shared/cost/ceiling";
+import { clipRatesOf } from "../../../shared/cost/clip-bills";
+import type { ClipRates } from "../../../shared/cost/clip-rates";
 import type { Asset } from "../../../shared/ipc";
 import {
   type JobFrame,
@@ -27,6 +29,8 @@ export const jobDir = (job: Pick<VideoJob, "seriesId" | "sessionId" | "scriptId"
 export const nowIso = () => new Date().toISOString();
 
 export const jobs = new Map<string, VideoJob>();
+
+export const clipRatesNow = (): ClipRates => clipRatesOf([...jobs.values()]);
 
 export const busy = new Set<string>();
 

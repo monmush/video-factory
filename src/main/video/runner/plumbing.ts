@@ -45,7 +45,15 @@ import { attemptVerdict } from "../../submit-attempts";
 import { audioPart, probeSeconds } from "../ffmpeg";
 import type { StepPoll } from "../steps";
 import { holdStep, underwayBesides } from "./slots";
-import { actionsHeldUntil, fileExists, jobDir, jobs, nowIso, pollTroubles } from "./state";
+import {
+  actionsHeldUntil,
+  clipRatesNow,
+  fileExists,
+  jobDir,
+  jobs,
+  nowIso,
+  pollTroubles,
+} from "./state";
 import { update } from "./store";
 
 let providerReachedAtMs: number | null = null;
@@ -156,11 +164,11 @@ export async function markSending(key: string, step: JobStep): Promise<VideoJob 
       return j;
     }
     const kept = keepModels(j, picked);
-    if (!mayStartSend(kept, step, underwayBesides(key, step))) {
+    if (!mayStartSend(kept, step, underwayBesides(key, step), clipRatesNow())) {
       refused = true;
       return refusedAtCeiling(j, step);
     }
-    return withSending(kept, step, randomUUID(), stepPriceUsd(kept, step));
+    return withSending(kept, step, randomUUID(), stepPriceUsd(kept, step, clipRatesNow()));
   });
   return refused ? null : marked;
 }

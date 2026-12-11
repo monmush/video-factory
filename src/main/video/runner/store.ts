@@ -22,6 +22,7 @@ import {
   abandoned,
   averages,
   awaitingTrim,
+  clipRatesNow,
   currentAverages,
   JOB_FILE,
   jobDir,
@@ -44,7 +45,11 @@ export function measuredSince(step: keyof StepAverages, startedMs: number) {
 
 export function emit(job: VideoJob) {
   for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send("video:job", { job, averages: currentAverages() });
+    win.webContents.send("video:job", {
+      job,
+      averages: currentAverages(),
+      clipRates: clipRatesNow(),
+    });
   }
   noticeMaking();
 }

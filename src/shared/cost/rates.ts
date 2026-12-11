@@ -80,37 +80,6 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [VOICE_SWAP_ENDPOINT]: 0.6 / 60,
 };
 
-export const UNVERIFIED_UNIT_PRICE_ENDPOINTS: ReadonlySet<string> = new Set([
-  "alibaba/wan-3.0-prime/reference-to-video",
-  "alibaba/wan-3.0-prime/image-to-video",
-  "alibaba/happy-wan/reference-to-video",
-  "alibaba/happy-wan/image-to-video",
-  "alibaba/happy-wan/prime/reference-to-video",
-  "alibaba/happy-wan/prime/image-to-video",
-  "minimax/h3-max-turbo/reference-to-video",
-  "minimax/h3-max-turbo/image-to-video",
-  "bytedance/seedance-2.5/us/reference-to-video",
-  "bytedance/seedance-2.5/us/image-to-video",
-  "bytedance/seedance-2.5/flash/reference-to-video",
-  "bytedance/seedance-2.5/flash/image-to-video",
-  "fal-ai/vidu/q4/reference-to-video",
-  "fal-ai/vidu/q4/image-to-video",
-  "kling/v4/image-to-video",
-  "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
-  "fal-ai/veo3.1/image-to-video",
-  "fal-ai/veo3.1/fast/image-to-video",
-  "fal-ai/veo3.1/lite/image-to-video",
-  "google/gemini-omni-flash/v1.2/image-to-video",
-  "blackforestlabs/flux-3-max/image-to-video",
-  "fal-ai/pixverse/v6/image-to-video",
-  "xai/grok-imagine-video/v1.5/image-to-video",
-  "heygen/heygen-video/image-to-video",
-  "fal-ai/stable-audio-25/text-to-audio",
-]);
-
-export const billedUnitsTrusted = (endpoint: string) =>
-  !UNVERIFIED_UNIT_PRICE_ENDPOINTS.has(endpoint);
-
 export const listUnitPriceUsd = (endpoint: string): number | null =>
   LIST_UNIT_PRICE_USD[endpoint] ?? null;
 
@@ -121,9 +90,10 @@ const WAN_720P_SILENT_BILLED_UNITS_PER_SEC_UNMEASURED = 2;
 const MINIMAX_H3_768P_REFERENCES_BILLED_UNITS_PER_SEC_UNMEASURED = 1.6;
 const MINIMAX_H3_768P_BILLED_UNITS_PER_SEC_UNMEASURED = 1.6;
 const SPEECH_BILLED_UNITS_PER_SPOKEN_CHAR = 1 / 1000;
-const GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_ROUNDED_UP = 0.07;
-const GPT_IMAGE_TEXT_BILLED_UNITS_PER_PICTURE_ROUNDED_UP = 0.035;
-const GPT_IMAGE_EDIT_BILLED_UNITS_PER_PICTURE_UNMEASURED = 0.045;
+const GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_MEASURED_ON_370_BILLS = 0.0195;
+const GPT_IMAGE_EDIT_BILLED_UNITS_PER_REFERENCE_MEASURED_ON_370_BILLS = 0.0123;
+const GPT_IMAGE_TEXT_BILLED_UNITS_PER_PICTURE_MEASURED_ON_2_BILLS = 0.035;
+const GPT_IMAGE_EDIT_BILLED_UNITS_PER_PICTURE_MEASURED_ON_4_BILLS = 0.045;
 const FLUX_3_1_FAST_1K_BILLED_UNITS_PER_STILL = 1;
 const MUSE_BILLED_UNITS_PER_PICTURE = 1;
 const MAI_IMAGE_PIXELS_PER_IMAGE_TOKEN = 1024;
@@ -141,8 +111,16 @@ const NANO_BANANA_3_2K_BILLED_UNITS_PER_PICTURE_ROUNDED_UP = 0.07;
 const FLUX_3_1_2K_BILLED_UNITS_PER_PICTURE = 2;
 const MEGAPIXEL = 1024 * 1024;
 
+export const TYPICAL_STILL_REFERENCES = 4;
+
+export const STILL_PRICE = {
+  baseUsd: GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_MEASURED_ON_370_BILLS * unitPrice(GPT_IMAGE_EDIT),
+  usdPerReference:
+    GPT_IMAGE_EDIT_BILLED_UNITS_PER_REFERENCE_MEASURED_ON_370_BILLS * unitPrice(GPT_IMAGE_EDIT),
+} as const;
+
 export const STILL_USD =
-  GPT_IMAGE_EDIT_BILLED_UNITS_PER_STILL_ROUNDED_UP * unitPrice(GPT_IMAGE_EDIT);
+  STILL_PRICE.baseUsd + TYPICAL_STILL_REFERENCES * STILL_PRICE.usdPerReference;
 
 export const SCENE_PICTURE_USD = {
   flux31Fast: FLUX_3_1_FAST_1K_BILLED_UNITS_PER_STILL * unitPrice(FLUX_3_1_FAST_EDIT),
@@ -151,8 +129,9 @@ export const SCENE_PICTURE_USD = {
 
 export const PICTURE_USD = {
   gptImage: {
-    text: GPT_IMAGE_TEXT_BILLED_UNITS_PER_PICTURE_ROUNDED_UP * unitPrice(GPT_IMAGE_TEXT),
-    reference: GPT_IMAGE_EDIT_BILLED_UNITS_PER_PICTURE_UNMEASURED * unitPrice(GPT_IMAGE_EDIT),
+    text: GPT_IMAGE_TEXT_BILLED_UNITS_PER_PICTURE_MEASURED_ON_2_BILLS * unitPrice(GPT_IMAGE_TEXT),
+    reference:
+      GPT_IMAGE_EDIT_BILLED_UNITS_PER_PICTURE_MEASURED_ON_4_BILLS * unitPrice(GPT_IMAGE_EDIT),
   },
   muse: {
     text: MUSE_BILLED_UNITS_PER_PICTURE * unitPrice(MUSE_TEXT),

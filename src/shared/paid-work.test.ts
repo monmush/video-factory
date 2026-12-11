@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { SOUND_EFFECT_USD_PER_SEC, STILL_USD } from "./cost/rates";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
+import { frameUsd } from "./cost/estimate";
+import { SOUND_EFFECT_USD_PER_SEC } from "./cost/rates";
 import { placed, plannedJob, running, spoken, withStills } from "./job.fixture";
 import {
   deleteWarning,
@@ -17,7 +19,7 @@ import type { JobSegment } from "./speech";
 import { nextActions, resumesOnStart, type VideoJob } from "./video-job";
 import { motionUsd, speechUsd, videoModel } from "./video-models";
 
-const MOVING_USD = motionUsd(videoModel("wan-3"), 1);
+const MOVING_USD = motionUsd(videoModel("wan-3"), 1, NO_MEASURED_RATES);
 const MOVING = 1;
 
 function made(sessionId: string, patch: Partial<VideoJob> = {}): VideoJob {
@@ -84,15 +86,19 @@ function speechWaiting(): VideoJob {
 describe("paid work in progress", () => {
   it("counts videos being made and every request still out, with its calculated cost", () => {
     const idle = made("s3", { status: "idle" });
-    const work = paidWork([shotsRunning(), stoppedWithClipOut(), speechWaiting(), idle]);
+    const running = shotsRunning();
+    const work = paidWork(
+      [running, stoppedWithClipOut(), speechWaiting(), idle],
+      NO_MEASURED_RATES,
+    );
     expect(work.videos).toBe(2);
     expect(work.requests).toBe(5);
     expect(work.usd).toBeCloseTo(
       MOVING_USD +
-        STILL_USD +
+        frameUsd(running, running.frames[0] as VideoJob["frames"][number]) +
         2 * SOUND_EFFECT_USD_PER_SEC +
         MOVING_USD +
-        speechUsd(videoModel("wan-3"), 4),
+        speechUsd(videoModel("wan-3"), 4, NO_MEASURED_RATES),
     );
   });
 
@@ -104,9 +110,9 @@ describe("paid work in progress", () => {
       frames: job.frames.map((f) => ({ ...f, file: `${f.id}.png` })),
       sounds: [{ ...sound("n1"), resultUrl: "https://sound" }],
     };
-    expect(paidWork([received])).toEqual({ videos: 1, requests: 0, usd: 0 });
+    expect(paidWork([received], NO_MEASURED_RATES)).toEqual({ videos: 1, requests: 0, usd: 0 });
     const spoken = { ...speechWaiting(), segments: [segment({ resultUrl: "https://clip" })] };
-    expect(paidWork([spoken])).toEqual({ videos: 1, requests: 0, usd: 0 });
+    expect(paidWork([spoken], NO_MEASURED_RATES)).toEqual({ videos: 1, requests: 0, usd: 0 });
   });
 
   it("lists, per session, only the videos being made", () => {

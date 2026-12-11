@@ -33,7 +33,7 @@ import { availabilityIn } from "../material-staging";
 import { boardNow, committedOrThrow, ensureLoaded } from "./loading";
 import { seriesModelsOf } from "./plumbing";
 import { createJob } from "./staging";
-import { assets, jobKey, jobs, keyOf, nowIso } from "./state";
+import { assets, clipRatesNow, jobKey, jobs, keyOf, nowIso } from "./state";
 import { update } from "./store";
 import { voiceChoicesOf } from "./voices";
 
@@ -147,7 +147,13 @@ export async function start(sessionId: string, scriptId: string): Promise<null> 
 }
 
 const overBudgetError = (job: VideoJob, series: Series, budgetUsd: number) =>
-  new Error(overBudgetRefusal(followSeriesModels(job, seriesPickedModels(series)), budgetUsd));
+  new Error(
+    overBudgetRefusal(
+      followSeriesModels(job, seriesPickedModels(series)),
+      budgetUsd,
+      clipRatesNow(),
+    ),
+  );
 
 function assertWithinBudget(job: VideoJob | undefined, series: Series | undefined) {
   if (!job || !series?.budget) return;
@@ -176,8 +182,9 @@ function narrationUnreadText(job: VideoJob, all: readonly Asset[]): string | nul
 
 function spendingStarts(job: VideoJob, series: Series | undefined, now: string): BudgetStart {
   const ready = followSeriesModels(job, series ? seriesPickedModels(series) : undefined);
-  const first = ready.status === "idle" ? withFirstPass(ready, now) : ready;
-  return startUnderBudget(first, series?.budget?.usd);
+  const rates = clipRatesNow();
+  const first = ready.status === "idle" ? withFirstPass(ready, now, rates) : ready;
+  return startUnderBudget(first, series?.budget?.usd, rates);
 }
 
 export async function followModels(seriesId: string): Promise<void> {

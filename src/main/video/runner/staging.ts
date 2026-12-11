@@ -43,7 +43,7 @@ import { noticeMaking } from "./notices";
 import { withPlacePicture } from "./pictures";
 import { restageBasis, syncScripts } from "./script-follow";
 import { runPlan, settleStaged } from "./staging-run";
-import { assets, jobDir, jobKey, jobs, keyOf, nowIso, stagings } from "./state";
+import { assets, clipRatesNow, jobDir, jobKey, jobs, keyOf, nowIso, stagings } from "./state";
 import { emit, save, update } from "./store";
 import { followVoicesOf } from "./voices";
 
@@ -410,10 +410,10 @@ export async function seriesBudgetOf(sessionId: string) {
 export async function noteOverBudget(key: string, when: "after-staging" | "budget-changed") {
   const job = jobs.get(key);
   const budget = job ? await seriesBudgetOf(job.sessionId) : null;
-  if (!job || !budget || !waitsForBudgetChoice(job, budget.usd)) return;
+  if (!job || !budget || !waitsForBudgetChoice(job, budget.usd, clipRatesNow())) return;
   if (when === "budget-changed" && job.overBudgetNotedUsd === budget.usd) return;
   await update(key, (j) => ({ ...j, overBudgetNotedUsd: budget.usd }));
-  const usd = priceWithSpentUsd(job);
+  const usd = priceWithSpentUsd(job, clipRatesNow());
   record({
     name: "video-over-budget",
     sessionId: job.sessionId,

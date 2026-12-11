@@ -1,5 +1,5 @@
 import { jobRemoved } from "../../../shared/activity";
-import { stoppedAtCeiling } from "../../../shared/cost/ceiling";
+import { stepPriceUsd, stoppedAtCeiling } from "../../../shared/cost/ceiling";
 import {
   makingVideo,
   type SentRequest,
@@ -21,7 +21,17 @@ import { cancelFrame, cancelShot } from "../steps";
 import { ensureLoaded } from "./loading";
 import { noticeMaking } from "./notices";
 import { occupyWhenFree } from "./slots";
-import { abandoned, jobKey, jobs, keyOf, nowIso, settledWithin, stagings, writes } from "./state";
+import {
+  abandoned,
+  clipRatesNow,
+  jobKey,
+  jobs,
+  keyOf,
+  nowIso,
+  settledWithin,
+  stagings,
+  writes,
+} from "./state";
 import { update } from "./store";
 
 async function stopAtOnce(key: string): Promise<void> {
@@ -110,7 +120,7 @@ async function logAbandoned(job: VideoJob, request: SentRequest, outcome: Cancel
     provider: "fal",
     purpose: "video-abandoned",
     requestId: request.requestId,
-    cost: request.usd,
+    cost: stepPriceUsd(job, request.step, clipRatesNow()),
     costIsEstimate: true,
     abandoned: true,
     sessionId: job.sessionId,

@@ -76,7 +76,7 @@ import {
   voiceSampleFor,
 } from "./plumbing";
 import { underwayOf } from "./slots";
-import { jobDir, jobs, nowIso } from "./state";
+import { clipRatesNow, jobDir, jobs, nowIso } from "./state";
 import { measuredSince, update } from "./store";
 
 function withSegmentModelsPassedOver(
@@ -279,7 +279,7 @@ export async function runPollSegment(key: string, job: VideoJob, id: string) {
   let url = segment.resultUrl;
   if (!url) {
     const result = await pollAnswer(key, { segment: id }, "clip", segment, () =>
-      pollSegment(job, segment),
+      pollSegment(job, segment, clipRatesNow()),
     );
     if (!result) return;
     const outcome = await afterTheDeadline(
@@ -300,7 +300,7 @@ export async function runPollSegment(key: string, job: VideoJob, id: string) {
             j,
             segmentChargeKind(segment),
             segmentStep(id),
-            segmentEstimateUsd(j, segment),
+            segmentEstimateUsd(j, segment, clipRatesNow()),
             segment.requestId,
           ),
           { segment: id },
@@ -349,7 +349,7 @@ export async function runPollSegment(key: string, job: VideoJob, id: string) {
   }
   const step = { segment: id };
   const current = jobs.get(key) ?? job;
-  const added = redoFits(rejectSegmentClip(current, id, url), step, underwayOf(key))
+  const added = redoFits(rejectSegmentClip(current, id, url), step, underwayOf(key), clipRatesNow())
     ? await clipAddedLettering({
         clipPath: join(dir, clip),
         stillPath: join(dir, frame.file),
@@ -361,7 +361,7 @@ export async function runPollSegment(key: string, job: VideoJob, id: string) {
   const next = added
     ? await update(key, (j) => {
         const redone = rejectSegmentClip(j, id, url);
-        setAsideNow = redone !== j && redoFits(redone, step, underwayOf(key));
+        setAsideNow = redone !== j && redoFits(redone, step, underwayOf(key), clipRatesNow());
         return setAsideNow ? redone : j;
       })
     : null;
@@ -393,6 +393,7 @@ export async function runPollSegment(key: string, job: VideoJob, id: string) {
       url,
       { clip, clipSec, speech, cutOff },
       underwayOf(key),
+      clipRatesNow(),
     );
     return jobPhase(heard) === "voice" ? { ...heard, phaseStartedAt: nowIso() } : heard;
   });

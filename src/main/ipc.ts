@@ -18,7 +18,6 @@ import {
 import { isPictureShape, pictureModelIdOf } from "../shared/picture-models";
 import { isChangeFor, isPictureKind } from "../shared/picture-prompt";
 import { isStarterKind } from "../shared/starters";
-import { usageData } from "../shared/usage-stats";
 import { isRoleModelId } from "../shared/video-models";
 import {
   cleanSpoken,
@@ -29,7 +28,7 @@ import {
 import { isVoiceSampleFile, isVoiceVariant } from "../shared/voice-takes";
 import { cleanVoiceText, guessVoiceTraits } from "../shared/voices";
 import { appAbout, installId, record } from "./activity";
-import { readCostReport, writeActivityExport } from "./activity-export";
+import { readUsageData, writeActivityExport } from "./activity-export";
 import { agentSpending, setDailyLimit, startSpendingOver } from "./agent/agent-spending";
 import { connectClaude } from "./agent/claude-bundle";
 import { afterAssetSaved, followVoices } from "./asset-saved";
@@ -60,6 +59,7 @@ import {
 } from "./data-copy-file";
 import { describeAsset } from "./describe";
 import { devFeatures } from "./dev";
+import { sayingAccountRefusal } from "./fal";
 import { actionEvent, QUIET_CHANNELS, sessionWorkedOn } from "./ipc-activity";
 import { editLine, removeLine } from "./line-edit";
 import {
@@ -425,7 +425,9 @@ export function registerIpc() {
     if (stagedIds.length > MAX_IMPORT_PHOTOS) {
       throw new Error(`Tối đa ${MAX_IMPORT_PHOTOS} ảnh mỗi lần nhập`);
     }
-    return groupProducts(stagedIds.map((id) => imageRefPath({ source: "staged", id })));
+    return sayingAccountRefusal(
+      groupProducts(stagedIds.map((id) => imageRefPath({ source: "staged", id }))),
+    );
   });
   handle("assets:update", async (id, input) => afterAssetSaved(await updateAsset(id, input)));
   handle("assets:delete", async (id) => {
@@ -437,7 +439,9 @@ export function registerIpc() {
   });
   const askedText = (value: unknown) => (typeof value === "string" ? value : "");
   handle("assets:describe", async ({ kind, name, text, images }) =>
-    describeAsset(kind, name, askedText(text), await Promise.all(images.map(pictureRefPath))),
+    sayingAccountRefusal(
+      describeAsset(kind, name, askedText(text), await Promise.all(images.map(pictureRefPath))),
+    ),
   );
 
   handle("voices:suggest", suggestVoices);
@@ -472,7 +476,7 @@ export function registerIpc() {
   };
   handle("voices:default-take", (ask) => automaticTake(askedText(ask.text), characterOf(ask)));
   handle("voices:make", async (ask) => {
-    const take = await makeTake(voiceAskOf(ask));
+    const take = await sayingAccountRefusal(makeTake(voiceAskOf(ask)));
     followVoices();
     const url = await sampleUrl(take.file);
     if (!url) throw new Error("Không tìm thấy giọng vừa tạo");
@@ -498,13 +502,15 @@ export function registerIpc() {
       referencePath: ask.reference ? await pictureRefPath(ask.reference) : null,
     };
   };
-  handle("pictures:make", async (ask) => makePicture(await pictureOrderOf(ask)));
+  handle("pictures:make", async (ask) =>
+    sayingAccountRefusal(makePicture(await pictureOrderOf(ask))),
+  );
 
   handle("assets:check-place", ({ images }) => checkPlaceImages(images));
   handle("assets:estimate-clean", estimateClean);
   handle("assets:accept-place-finding", acceptPlaceFinding);
   handle("assets:clean-place-photo", async ({ image, finding }) =>
-    cleanPlacePhoto(await pictureRefPath(image), finding),
+    sayingAccountRefusal(cleanPlacePhoto(await pictureRefPath(image), finding)),
   );
 
   handle("material:list", listMaterial);
@@ -519,7 +525,9 @@ export function registerIpc() {
   handle("video:jobs", async (sessionId) => ({
     jobs: await video.jobsFor(sessionId),
     averages: video.currentAverages(),
+    clipRates: await video.clipRates(),
   }));
+  handle("video:clip-rates", video.clipRates);
   handle("video:paid-work", (sessionIds) =>
     video.paidWorkOf(
       Array.isArray(sessionIds) ? sessionIds.filter((id) => typeof id === "string") : [],
@@ -659,9 +667,7 @@ export function registerIpc() {
 
   handle("usage:balances", balances);
   handle("usage:media-balance", readMediaBalance);
-  handle("usage:stats", async () =>
-    usageData(await readCostReport(dataDir(), await getWorkspace())),
-  );
+  handle("usage:stats", async () => readUsageData(dataDir(), await getWorkspace()));
 
   handle("product-key:status", productKeyStatus);
   handle("product-key:save", async (key) => {

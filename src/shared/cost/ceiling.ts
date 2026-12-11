@@ -13,6 +13,7 @@ import {
 import { sendsRequest } from "../video-queue";
 import { mayPayUnderCeiling } from "./budget";
 import { spentUsd } from "./charges";
+import type { ClipRates } from "./clip-rates";
 import {
   costToFinishUsd,
   frameUsd,
@@ -25,7 +26,8 @@ import {
 import { VOICE_SAMPLE_USD } from "./rates";
 import { swapEstimateUsd } from "./swap-cost";
 
-export const committedUsd = (job: VideoJob) => spentUsd(job) + inFlightUsd(job) + reservedUsd(job);
+export const committedUsd = (job: VideoJob, rates: ClipRates) =>
+  spentUsd(job) + inFlightUsd(job, rates) + reservedUsd(job);
 
 export function stepOfSend(action: JobAction): JobStep | null {
   switch (action.kind) {
@@ -46,18 +48,18 @@ export function stepOfSend(action: JobAction): JobStep | null {
   }
 }
 
-export function stepPriceUsd(job: VideoJob, step: JobStep): number {
+export function stepPriceUsd(job: VideoJob, step: JobStep, rates: ClipRates): number {
   if ("frame" in step) {
     const frame = job.frames.find((f) => f.id === step.frame);
     return frame ? frameUsd(job, frame) : 0;
   }
   if ("shot" in step) {
     const shot = job.shots.find((s) => s.index === step.shot);
-    return shot ? shotEstimateUsd(job, shot) : 0;
+    return shot ? shotEstimateUsd(job, shot, rates) : 0;
   }
   if ("segment" in step) {
     const segment = job.segments?.find((s) => s.id === step.segment);
-    return (segment && segmentEstimateUsd(job, segment)) ?? 0;
+    return (segment && segmentEstimateUsd(job, segment, rates)) ?? 0;
   }
   if ("swap" in step) {
     const segment = job.segments?.find((s) => s.id === step.swap);
@@ -87,10 +89,10 @@ const markedSending = (job: VideoJob, action: JobAction) => {
   return Boolean(step && sendingOf(job, step));
 };
 
-export function sendPriceUsd(job: VideoJob, action: JobAction): number {
+export function sendPriceUsd(job: VideoJob, action: JobAction, rates: ClipRates): number {
   const step = stepOfSend(action);
   if (!step || sendingOf(job, step) || mayStillBeFree(job, step)) return 0;
-  return stepPriceUsd(job, step);
+  return stepPriceUsd(job, step, rates);
 }
 
 export interface SendUnderway {
@@ -120,11 +122,12 @@ export interface CeilingPass {
 export function withinCeiling(
   job: VideoJob,
   actions: readonly JobAction[],
+  rates: ClipRates,
   underway: readonly SendUnderway[] = [],
 ): CeilingPass {
   const ceiling = job.ceilingUsd;
   if (ceiling === undefined) return { allowed: [...actions], held: [] };
-  let committed = committedUsd(job) + underwayUsd(job, underway);
+  let committed = committedUsd(job, rates) + underwayUsd(job, underway);
   const allowed: JobAction[] = [];
   const held: JobAction[] = [];
   for (const action of actions) {
@@ -132,7 +135,7 @@ export function withinCeiling(
       allowed.push(action);
       continue;
     }
-    const price = sendPriceUsd(job, action);
+    const price = sendPriceUsd(job, action, rates);
     if (mayPayUnderCeiling(committed, price, ceiling)) {
       committed += price;
       allowed.push(action);
@@ -158,11 +161,12 @@ export function mayStartSend(
   job: VideoJob,
   step: JobStep,
   others: readonly SendUnderway[],
+  rates: ClipRates,
 ): boolean {
   if (job.ceilingUsd === undefined) return true;
   return mayPayUnderCeiling(
-    committedUsd(job) + underwayUsd(job, others),
-    stepPriceUsd(job, step),
+    committedUsd(job, rates) + underwayUsd(job, others),
+    stepPriceUsd(job, step, rates),
     job.ceilingUsd,
   );
 }
@@ -179,11 +183,12 @@ export function redoFits(
   redone: VideoJob,
   step: JobStep,
   underway: readonly SendUnderway[],
+  rates: ClipRates,
 ): boolean {
   if (redone.ceilingUsd === undefined) return true;
   return mayPayUnderCeiling(
-    committedUsd(redone) + underwayUsd(redone, underway),
-    stepPriceUsd(redone, step),
+    committedUsd(redone, rates) + underwayUsd(redone, underway),
+    stepPriceUsd(redone, step, rates),
     redone.ceilingUsd,
   );
 }
@@ -194,49 +199,62 @@ export function heardWithinCeiling(
   resultUrl: string,
   heard: Parameters<typeof segmentHeard>[3],
   underway: readonly SendUnderway[],
+  rates: ClipRates,
 ): VideoJob {
   const next = segmentHeard(job, id, resultUrl, heard);
-  if (!heard.cutOff || redoFits(next, { segment: id }, underway)) return next;
+  if (!heard.cutOff || redoFits(next, { segment: id }, underway, rates)) return next;
   return segmentHeard(job, id, resultUrl, heard, false);
 }
 
-export function shortfallUsd(job: VideoJob): number {
+export function shortfallUsd(job: VideoJob, rates: ClipRates): number {
   if (job.ceilingUsd === undefined) return 0;
-  return Math.max(0, committedUsd(job) + (costToFinishUsd(job) ?? 0) - job.ceilingUsd);
+  return Math.max(
+    0,
+    committedUsd(job, rates) + (costToFinishUsd(job, rates) ?? 0) - job.ceilingUsd,
+  );
 }
 
 const centsUp = (usd: number) => Math.ceil(usd * 100 - 1e-9) / 100;
 
-export const cannotGoOnUnderCeiling = (job: VideoJob) =>
+export const cannotGoOnUnderCeiling = (job: VideoJob, rates: ClipRates) =>
   job.ceilingUsd !== undefined &&
   !job.atCeiling &&
   job.status !== "running" &&
   job.status !== "waiting" &&
   job.status !== "done" &&
-  !mayPayUnderCeiling(committedUsd(job), costToFinishUsd(job) ?? 0, job.ceilingUsd);
+  !mayPayUnderCeiling(committedUsd(job, rates), costToFinishUsd(job, rates) ?? 0, job.ceilingUsd);
 
-export function ceilingWait(job: VideoJob): AtCeiling | undefined {
+export function ceilingWait(job: VideoJob, rates: ClipRates): AtCeiling | undefined {
   if (job.atCeiling) return job.atCeiling;
-  if (!cannotGoOnUnderCeiling(job)) return undefined;
-  return { neededUsd: centsUp(shortfallUsd(job)), at: job.updatedAt };
+  if (!cannotGoOnUnderCeiling(job, rates)) return undefined;
+  return { neededUsd: centsUp(shortfallUsd(job, rates)), at: job.updatedAt };
 }
 
-export function heldBeforeGoingOn(job: VideoJob): VideoJob {
-  const wait = ceilingWait(job);
+export function heldBeforeGoingOn(job: VideoJob, rates: ClipRates): VideoJob {
+  const wait = ceilingWait(job, rates);
   return wait && !job.atCeiling ? { ...job, atCeiling: wait } : job;
 }
 
-export function neededToGoOnUsd(job: VideoJob, held: readonly JobAction[]): number {
+export function neededToGoOnUsd(
+  job: VideoJob,
+  held: readonly JobAction[],
+  rates: ClipRates,
+): number {
   if (job.ceilingUsd === undefined || !held.length) return 0;
-  const room = job.ceilingUsd - committedUsd(job);
-  const cheapestHeld = Math.min(...held.map((action) => sendPriceUsd(job, action)));
-  return centsUp(Math.max(shortfallUsd(job), cheapestHeld - room));
+  const room = job.ceilingUsd - committedUsd(job, rates);
+  const cheapestHeld = Math.min(...held.map((action) => sendPriceUsd(job, action, rates)));
+  return centsUp(Math.max(shortfallUsd(job, rates), cheapestHeld - room));
 }
 
-export function heldAtCeiling(job: VideoJob, held: readonly JobAction[], now: string): VideoJob {
+export function heldAtCeiling(
+  job: VideoJob,
+  held: readonly JobAction[],
+  now: string,
+  rates: ClipRates,
+): VideoJob {
   const stopped = stopJob(job, now);
   if (stopped === job || !held.length) return job;
-  return { ...stopped, atCeiling: { neededUsd: neededToGoOnUsd(job, held), at: now } };
+  return { ...stopped, atCeiling: { neededUsd: neededToGoOnUsd(job, held, rates), at: now } };
 }
 
 export function continuedPastCeiling(job: VideoJob, now: string): VideoJob {
@@ -252,7 +270,7 @@ export function stoppedAtCeiling(job: VideoJob): VideoJob {
   return rest;
 }
 
-export const raisedForWorkByHand = (job: VideoJob, priceUsd: number): VideoJob =>
+export const raisedForWorkByHand = (job: VideoJob, priceUsd: number, rates: ClipRates): VideoJob =>
   job.ceilingUsd === undefined
     ? job
-    : { ...job, ceilingUsd: Math.max(job.ceilingUsd, committedUsd(job) + priceUsd) };
+    : { ...job, ceilingUsd: Math.max(job.ceilingUsd, committedUsd(job, rates) + priceUsd) };

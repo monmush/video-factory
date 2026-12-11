@@ -79,7 +79,7 @@ async function heldAtCeilingOf(sessionId: string, number: number) {
   const { scripts } = await pick(sessionId, [number]);
   const script = scripts[0] as Script;
   const job = await video.jobFor(sessionId, script.id);
-  const held = job && ceilingWait(job);
+  const held = job && ceilingWait(job, video.clipRatesNow());
   if (!job || !held) throw new Error(`Video #${number} không chờ ở trần ngân sách.`);
   return {
     scriptId: script.id,
@@ -130,8 +130,8 @@ export const videoTools = [
             spent,
             review:
               job?.status === "review" &&
-              !ceilingWait(job) &&
-              !waitsForBudgetChoice(job, series.budget?.usd)
+              !ceilingWait(job, video.clipRatesNow()) &&
+              !waitsForBudgetChoice(job, series.budget?.usd, video.clipRatesNow())
                 ? number
                 : null,
             line: `#${number} "${script.title}": ${state}${spent > 0 ? `; đã dùng ${moneyText(paidSoFar(job as VideoJob))}` : ""}`,
@@ -280,11 +280,11 @@ export const videoTools = [
         await video.stopAtCeiling(host.sessionId, script.id);
         return `Đã dừng #${number}; video không chi thêm.`;
       }
-      if (job && ceilingWait(job)) {
+      if (job && ceilingWait(job, video.clipRatesNow())) {
         return `Video #${number} đã dừng ở trần ngân sách và không chi thêm; chỉ tạo tiếp khi người dùng đồng ý (continue_video).`;
       }
       if (!job || !makingVideo(job)) return `Video #${number} không đang tạo.`;
-      const owed = inFlightUsd(job);
+      const owed = inFlightUsd(job, video.clipRatesNow());
       await video.stop(host.sessionId, script.id);
       return `Đã dừng #${number}.${owed > 0 ? ` Phần đã gửi đi vẫn có thể tính tối đa khoảng ${formatCost(owed)}.` : ""}`;
     },

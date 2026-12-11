@@ -1,4 +1,4 @@
-import { SCENE_PICTURE_USD, STILL_USD } from "./cost/rates";
+import { SCENE_PICTURE_USD, STILL_PRICE, STILL_USD, TYPICAL_STILL_REFERENCES } from "./cost/rates";
 import type { Grouped } from "./model-groups";
 import {
   currentPictureModelId,
@@ -9,10 +9,16 @@ import {
 
 export type ImageShape = "2:3" | "9:16";
 
+export interface PerReferencePrice {
+  baseUsd: number;
+  usdPerReference: number;
+}
+
 export interface ImageModel extends Grouped {
   endpoint: string;
   name: string;
   fallbackUsd: number;
+  perReference?: PerReferencePrice;
   maxReferences: number;
   input: (prompt: string, urls: string[], shape?: ImageShape) => Record<string, unknown>;
 }
@@ -50,6 +56,7 @@ export const VIDEO_IMAGE_MODELS = {
     group: "standard",
     recommended: true,
     fallbackUsd: STILL_USD,
+    perReference: STILL_PRICE,
     maxReferences: 8,
     input: (prompt, image_urls, shape = "2:3") => ({
       prompt,
@@ -143,3 +150,27 @@ export const madeByStillEndpoint = (id?: string | null): string =>
 
 export const madeByImageModelName = (id: string): string | undefined =>
   isReplacedPictureModelId(id) ? REPLACED_PICTURE_MODELS[id].name : undefined;
+
+export const TYPICAL_REFERENCES = TYPICAL_STILL_REFERENCES;
+
+export interface PicturePrice {
+  usd: number;
+  baseUsd: number;
+  references: number;
+  usdPerReference: number;
+}
+
+export function picturePrice(id: string | null | undefined, references: number): PicturePrice {
+  const model = imageModel(id);
+  const count = Math.max(0, Math.min(references, model.maxReferences));
+  if (!model.perReference) {
+    return {
+      usd: model.fallbackUsd,
+      baseUsd: model.fallbackUsd,
+      references: count,
+      usdPerReference: 0,
+    };
+  }
+  const { baseUsd, usdPerReference } = model.perReference;
+  return { usd: baseUsd + count * usdPerReference, baseUsd, references: count, usdPerReference };
+}

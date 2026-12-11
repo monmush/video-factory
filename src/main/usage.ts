@@ -40,9 +40,11 @@ export async function logUsage(entry: UsageLine) {
   if (typeof entry.requestId === "string") (await loggedRequestIds()).add(entry.requestId);
 }
 
-export async function logRequestUsageOnce(entry: UsageLine & { requestId: string }) {
+export async function logRequestUsageOnce(
+  entry: UsageLine & { requestId: string },
+): Promise<boolean> {
   const logged = await loggedRequestIds();
-  if (logged.has(entry.requestId)) return;
+  if (logged.has(entry.requestId)) return false;
   logged.add(entry.requestId);
   try {
     await appendLineDurably(LOG, entry);
@@ -50,6 +52,7 @@ export async function logRequestUsageOnce(entry: UsageLine & { requestId: string
     logged.delete(entry.requestId);
     throw error;
   }
+  return true;
 }
 
 export async function recordSubmitted(

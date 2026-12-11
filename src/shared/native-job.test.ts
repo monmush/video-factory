@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { rejectSegmentClip } from "./clip-check";
 import { redoneCharges, spentUsd } from "./cost/charges";
 import { withInUsePaid } from "./cost/charges.fixture";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import {
   batchToMake,
   costToFinishUsd,
   costToPreviewUsd,
+  frameUsd,
   inFlightUsd,
   shotEstimateUsd,
 } from "./cost/estimate";
@@ -91,7 +93,8 @@ describe("making a video: the video model speaks", () => {
 
   it("the first hold stops after the stills and is priced for the stills only", () => {
     const job = { ...plannedJob(), pause: true, status: "running" as const };
-    expect(costToPreviewUsd(job)).toBeCloseTo(job.frames.length * STILL_USD);
+    const stillsUsd = job.frames.reduce((n, f) => n + frameUsd(job, f), 0);
+    expect(costToPreviewUsd(job)).toBeCloseTo(stillsUsd);
     const stills = withStills(job);
     expect(kinds(stills)).toEqual([]);
     expect(settle(stills).status).toBe("review");
@@ -109,20 +112,22 @@ describe("making a video: the video model speaks", () => {
 describe("costs", () => {
   it("count segments and moving shots; there is no voice row", () => {
     const job = plannedJob();
-    const table = costPanel(job);
+    const table = costPanel(job, NO_MEASURED_RATES);
     const steps = table?.steps.map((r) => r.label) ?? [];
     expect(steps).not.toContain("Giọng đọc");
     expect(steps.filter((s) => s.endsWith(": Nói"))).toHaveLength(3);
     expect(steps).toContain("Cảnh 2: Chuyển động");
-    expect(costToFinishUsd(job)).toBeCloseTo(table?.estimateUsd ?? 0);
+    expect(costToFinishUsd(job, NO_MEASURED_RATES)).toBeCloseTo(table?.estimateUsd ?? 0);
   });
 
   it("a moving shot is priced at the video model's silent rate for its whole seconds", () => {
     const job = placed(spoken(withStills(plannedJob())));
     const wide = job.shots[1] as VideoJob["shots"][number];
-    expect(shotEstimateUsd(job, wide)).toBeCloseTo(motionUsd(videoModel("wan-3"), 1));
-    expect(motionUsd(videoModel("wan-3"), 1)).toBeCloseTo(2 * 0.1);
-    expect(motionUsd(videoModel("minimax-h3-max"), 3.2)).toBeCloseTo(4 * 0.08);
+    expect(shotEstimateUsd(job, wide, NO_MEASURED_RATES)).toBeCloseTo(
+      motionUsd(videoModel("wan-3"), 1, NO_MEASURED_RATES),
+    );
+    expect(motionUsd(videoModel("wan-3"), 1, NO_MEASURED_RATES)).toBeCloseTo(2 * 0.1);
+    expect(motionUsd(videoModel("minimax-h3-max"), 3.2, NO_MEASURED_RATES)).toBeCloseTo(4 * 0.08);
   });
 
   it("follow the series' models", () => {
@@ -136,9 +141,11 @@ describe("costs", () => {
     expect(costToPreviewUsd(h3)).toBeCloseTo(
       h3.frames.length * imageModel("nano-banana-3").fallbackUsd,
     );
-    expect(costToFinishUsd(h3)).not.toBeCloseTo(costToFinishUsd(wan) ?? Number.NaN);
-    expect(costToFinishUsd(followSeriesModels(wan, h3.models))).toBeCloseTo(
-      costToFinishUsd(h3) ?? Number.NaN,
+    expect(costToFinishUsd(h3, NO_MEASURED_RATES)).not.toBeCloseTo(
+      costToFinishUsd(wan, NO_MEASURED_RATES) ?? Number.NaN,
+    );
+    expect(costToFinishUsd(followSeriesModels(wan, h3.models), NO_MEASURED_RATES)).toBeCloseTo(
+      costToFinishUsd(h3, NO_MEASURED_RATES) ?? Number.NaN,
     );
   });
 
@@ -155,7 +162,9 @@ describe("costs", () => {
     const frames = job.frames.reduce((n, f) => n + (f.costUsd ?? 0), 0);
     const paid = withInUsePaid(sending);
     expect(spentUsd(paid)).toBeCloseTo(frames);
-    expect(inFlightUsd(paid)).toBeCloseTo(speechUsd(videoModel("wan-3"), 4));
+    expect(inFlightUsd(paid, NO_MEASURED_RATES)).toBeCloseTo(
+      speechUsd(videoModel("wan-3"), 4, NO_MEASURED_RATES),
+    );
     expect(spentUsd(withInUsePaid(spoken(job)))).toBeCloseTo(frames + 3 * 0.18);
   });
 });
@@ -381,7 +390,8 @@ describe("each character's voice sample", () => {
       ready: true,
       uploaded: true as const,
     };
-    const voiceGroup = (job: VideoJob) => costPanel(job)?.groups.map((g) => g.label);
+    const voiceGroup = (job: VideoJob) =>
+      costPanel(job, NO_MEASURED_RATES)?.groups.map((g) => g.label);
     const withUpload = withVoiceChoices(staged, [uploaded]);
     expect(withUpload.voices?.[0]).toMatchObject({ file: uploaded.file, uploaded: true });
     expect(withUpload.voices?.[0]?.toMake).toBeUndefined();
@@ -409,11 +419,15 @@ describe("each character's voice sample", () => {
     expect((costToPreviewUsd(missing) ?? 0) - (costToPreviewUsd(made) ?? 0)).toBeCloseTo(
       2 * VOICE_SAMPLE_USD,
     );
-    expect(costPanel(missing)?.groups.map((g) => g.label)).toContain("Giọng nhân vật");
-    expect(costPanel(made)?.groups.map((g) => g.label)).not.toContain("Giọng nhân vật");
+    expect(costPanel(missing, NO_MEASURED_RATES)?.groups.map((g) => g.label)).toContain(
+      "Giọng nhân vật",
+    );
+    expect(costPanel(made, NO_MEASURED_RATES)?.groups.map((g) => g.label)).not.toContain(
+      "Giọng nhân vật",
+    );
     const other = { ...missing, scriptId: "y" };
-    expect(batchToMake([missing, other]).usd).toBeCloseTo(
-      2 * (costToFinishUsd(missing) ?? 0) - 2 * VOICE_SAMPLE_USD,
+    expect(batchToMake([missing, other], NO_MEASURED_RATES).usd).toBeCloseTo(
+      2 * (costToFinishUsd(missing, NO_MEASURED_RATES) ?? 0) - 2 * VOICE_SAMPLE_USD,
     );
   });
 

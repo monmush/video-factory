@@ -7,6 +7,7 @@ import { answer, LINES } from "../shot-list.fixture";
 import { newJob, type VideoJob, withShotTimes } from "../video-job";
 import { STEP } from "./charges";
 import { withInUsePaid } from "./charges.fixture";
+import { NO_MEASURED_RATES } from "./clip-rates";
 import {
   batchToMake,
   costToFinishUsd,
@@ -45,13 +46,13 @@ const staged = (): VideoJob => plannedJob(AUTO_MODELS, moving());
 describe("a price needs a staging", () => {
   it("a video without staging has no price, and a batch counts only staged videos", () => {
     const unstaged = fresh();
-    expect(costToFinishUsd(unstaged)).toBeNull();
+    expect(costToFinishUsd(unstaged, NO_MEASURED_RATES)).toBeNull();
     expect(costToPreviewUsd(unstaged)).toBeNull();
     const ready = staged();
     const remade = { ...staged(), planning: true };
-    expect(batchToMake([unstaged, ready, remade, undefined])).toEqual({
+    expect(batchToMake([unstaged, ready, remade, undefined], NO_MEASURED_RATES)).toEqual({
       count: 1,
-      usd: costToFinishUsd(ready),
+      usd: costToFinishUsd(ready, NO_MEASURED_RATES),
     });
   });
 });
@@ -60,23 +61,31 @@ describe("a place added for its script", () => {
   const inNewPlace = (placeId: string): VideoJob => ({ ...staged(), placeId, placePicture: {} });
 
   it("adds its picture to the price until the picture is made", () => {
-    const plain = costToFinishUsd(staged()) ?? 0;
-    expect(costToFinishUsd(inNewPlace("market"))).toBeCloseTo(plain + placePictureUsd());
+    const plain = costToFinishUsd(staged(), NO_MEASURED_RATES) ?? 0;
+    expect(costToFinishUsd(inNewPlace("market"), NO_MEASURED_RATES)).toBeCloseTo(
+      plain + placePictureUsd(),
+    );
     const drawn = { ...inNewPlace("market"), placePicture: { made: true as const } };
-    expect(costToFinishUsd(drawn)).toBeCloseTo(plain);
+    expect(costToFinishUsd(drawn, NO_MEASURED_RATES)).toBeCloseTo(plain);
   });
 
   it("counts one picture for videos that share the new place", () => {
-    const plain = costToFinishUsd(staged()) ?? 0;
-    const batch = batchToMake([inNewPlace("market"), inNewPlace("market"), inNewPlace("pier")]);
+    const plain = costToFinishUsd(staged(), NO_MEASURED_RATES) ?? 0;
+    const batch = batchToMake(
+      [inNewPlace("market"), inNewPlace("market"), inNewPlace("pier")],
+      NO_MEASURED_RATES,
+    );
     expect(batch.usd).toBeCloseTo(3 * plain + 2 * placePictureUsd());
   });
 });
 
 describe("the frozen estimate", () => {
   it("does not move when clip lengths become known or a clip is redone", () => {
-    const started = withFirstPass({ ...staged(), status: "waiting" }, NOW);
-    const frozen = costPanel(started)?.groups.map((g) => [g.label, g.estimateUsd]);
+    const started = withFirstPass({ ...staged(), status: "waiting" }, NOW, NO_MEASURED_RATES);
+    const frozen = costPanel(started, NO_MEASURED_RATES)?.groups.map((g) => [
+      g.label,
+      g.estimateUsd,
+    ]);
     const timed = withShotTimes(
       { ...started, dialogue: "d.mp3" },
       started.shots.map((_, i) => ({
@@ -86,8 +95,12 @@ describe("the frozen estimate", () => {
         audioSec: 9,
       })),
     );
-    expect(stepEstimates(timed)).not.toEqual(stepEstimates(started));
-    expect(costPanel(timed)?.groups.map((g) => [g.label, g.estimateUsd])).toEqual(frozen);
+    expect(stepEstimates(timed, NO_MEASURED_RATES)).not.toEqual(
+      stepEstimates(started, NO_MEASURED_RATES),
+    );
+    expect(
+      costPanel(timed, NO_MEASURED_RATES)?.groups.map((g) => [g.label, g.estimateUsd]),
+    ).toEqual(frozen);
     const sent = withInUsePaid({
       ...timed,
       status: "running" as const,
@@ -99,12 +112,17 @@ describe("the frozen estimate", () => {
     });
     const redone = rejectClip(sent, WIDE, "u");
     expect(redone.firstPass).toBe(started.firstPass);
-    expect(costPanel(redone)?.groups.map((g) => [g.label, g.estimateUsd])).toEqual(frozen);
-    expect(costPanel(redone)?.redone).toMatchObject({ count: 1, paid: { usd: 2.27 } });
+    expect(
+      costPanel(redone, NO_MEASURED_RATES)?.groups.map((g) => [g.label, g.estimateUsd]),
+    ).toEqual(frozen);
+    expect(costPanel(redone, NO_MEASURED_RATES)?.redone).toMatchObject({
+      count: 1,
+      paid: { usd: 2.27 },
+    });
   });
 
   it("still shows for a video whose estimate was saved before the groups were renamed", () => {
-    const started = withFirstPass({ ...staged(), status: "waiting" }, NOW);
+    const started = withFirstPass({ ...staged(), status: "waiting" }, NOW, NO_MEASURED_RATES);
     const firstPass = started.firstPass as NonNullable<VideoJob["firstPass"]>;
     const { "Cảnh nói": speaking, ...others } = firstPass.groups;
     const old: VideoJob = {
@@ -112,7 +130,7 @@ describe("the frozen estimate", () => {
       firstPass: { ...firstPass, groups: { ...others, "Khẩu hình": speaking as number } },
     };
     const shown = (job: VideoJob) =>
-      new Map(costPanel(job)?.groups.map((g) => [g.label, g.estimateUsd]));
+      new Map(costPanel(job, NO_MEASURED_RATES)?.groups.map((g) => [g.label, g.estimateUsd]));
     expect(speaking).toBeGreaterThan(0);
     expect(shown(old)).toEqual(shown(started));
   });
@@ -143,7 +161,7 @@ describe("material the series already has", () => {
   }
 
   const usdOf = (job: VideoJob, key: string) =>
-    stepEstimates(job).find((s) => s.key === key)?.usd ?? Number.NaN;
+    stepEstimates(job, NO_MEASURED_RATES).find((s) => s.key === key)?.usd ?? Number.NaN;
 
   it("prices a picture and a clip the store holds at nothing, in every total alike", () => {
     const made = staged();
@@ -155,16 +173,20 @@ describe("material the series already has", () => {
     expect(usdOf(reused, STEP.frame(AN))).toBe(0);
     expect(usdOf(reused, STEP.shot(WIDE))).toBe(0);
     expect(costToPreviewUsd(reused)).toBeCloseTo((costToPreviewUsd(made) ?? 0) - stills);
-    expect(costToFinishUsd(reused)).toBeCloseTo((costToFinishUsd(made) ?? 0) - stills - clip);
-    expect(withFirstPass(reused, NOW).firstPass?.usd).toBeCloseTo(
-      (withFirstPass(made, NOW).firstPass?.usd ?? 0) - stills - clip,
+    expect(costToFinishUsd(reused, NO_MEASURED_RATES)).toBeCloseTo(
+      (costToFinishUsd(made, NO_MEASURED_RATES) ?? 0) - stills - clip,
+    );
+    expect(withFirstPass(reused, NOW, NO_MEASURED_RATES).firstPass?.usd).toBeCloseTo(
+      (withFirstPass(made, NOW, NO_MEASURED_RATES).firstPass?.usd ?? 0) - stills - clip,
     );
   });
 
   it("a fresh picture costs as before, and so does the clip that starts from it", () => {
     const made = staged();
     const fresh = reusing([MASTER, AN]);
-    expect(costToFinishUsd(fresh)).toBeCloseTo(costToFinishUsd(made) ?? 0);
+    expect(costToFinishUsd(fresh, NO_MEASURED_RATES)).toBeCloseTo(
+      costToFinishUsd(made, NO_MEASURED_RATES) ?? 0,
+    );
     expect(usdOf(fresh, STEP.shot(WIDE))).toBeCloseTo(usdOf(made, STEP.shot(WIDE)));
   });
 });

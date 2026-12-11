@@ -41,7 +41,7 @@ import {
   uncertainSubmission,
 } from "./plumbing";
 import { underwayOf } from "./slots";
-import { jobDir, jobs, nowIso } from "./state";
+import { clipRatesNow, jobDir, jobs, nowIso } from "./state";
 import { measuredSince, update } from "./store";
 
 export async function runSubmitShot(key: string, job: VideoJob, index: number) {
@@ -121,7 +121,7 @@ export async function runPollShot(key: string, job: VideoJob, index: number) {
   let url = shot.resultUrl;
   if (!url) {
     const result = await pollAnswer(key, { shot: index }, "clip", shot, () =>
-      pollMotion(job, shot),
+      pollMotion(job, shot, clipRatesNow()),
     );
     if (!result) return;
     const outcome = await afterTheDeadline(key, { shot: index }, "clip", shot, result.state, () =>
@@ -136,7 +136,7 @@ export async function runPollShot(key: string, job: VideoJob, index: number) {
             j,
             shotChargeKind(shot),
             STEP.shot(index),
-            shotEstimateUsd(j, shot),
+            shotEstimateUsd(j, shot, clipRatesNow()),
             shot.requestId,
           ),
           { shot: index },
@@ -200,7 +200,8 @@ async function clipRejected(
   if (!frame?.file) return false;
   const step = { shot: shot.index };
   const current = jobs.get(key) ?? job;
-  if (!redoFits(rejectClip(current, shot.index, url), step, underwayOf(key))) return false;
+  if (!redoFits(rejectClip(current, shot.index, url), step, underwayOf(key), clipRatesNow()))
+    return false;
   const dir = jobDir(job);
   const added = await clipAddedLettering({
     clipPath: join(dir, clip),
@@ -212,7 +213,7 @@ async function clipRejected(
   let setAsideNow = false;
   const next = await update(key, (j) => {
     const redone = rejectClip(j, shot.index, url);
-    setAsideNow = redone !== j && redoFits(redone, step, underwayOf(key));
+    setAsideNow = redone !== j && redoFits(redone, step, underwayOf(key), clipRatesNow());
     return setAsideNow ? redone : j;
   });
   if (!setAsideNow) return false;

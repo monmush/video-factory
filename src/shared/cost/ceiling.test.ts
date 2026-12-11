@@ -17,6 +17,7 @@ import {
   stuckAtCeiling,
   withinCeiling,
 } from "./ceiling";
+import { NO_MEASURED_RATES } from "./clip-rates";
 
 const NOW = "2026-12-09T10:00:00.000Z";
 const LATER = "2026-12-09T10:01:00.000Z";
@@ -43,24 +44,26 @@ const stepOf = (action: JobAction) => {
 describe("the ceiling while making", () => {
   const job = paidFrames(running(withVoices(plannedJob())));
   const frame = firstOf(job, "frame");
-  const framePrice = sendPriceUsd(job, frame);
+  const framePrice = sendPriceUsd(job, frame, NO_MEASURED_RATES);
 
   it("lets every step through without a ceiling", () => {
-    expect(withinCeiling(job, [...sendsOf(job), ...sendsOf(job)]).held).toEqual([]);
+    expect(withinCeiling(job, [...sendsOf(job), ...sendsOf(job)], NO_MEASURED_RATES).held).toEqual(
+      [],
+    );
   });
 
   it("holds the steps that would pass the ceiling, counting the ones let through before", () => {
     const capped = { ...job, ceilingUsd: framePrice };
-    const pass = withinCeiling(capped, [frame, frame]);
+    const pass = withinCeiling(capped, [frame, frame], NO_MEASURED_RATES);
     expect(pass.allowed).toEqual([frame]);
     expect(pass.held).toEqual([frame]);
   });
 
   it("counts sends still underway before letting another through", () => {
     const capped = { ...job, ceilingUsd: framePrice * 1.5 };
-    expect(withinCeiling(capped, [frame]).allowed).toEqual([frame]);
+    expect(withinCeiling(capped, [frame], NO_MEASURED_RATES).allowed).toEqual([frame]);
     const underway = [{ action: frame, priceUsd: framePrice }];
-    expect(withinCeiling(capped, [frame], underway).held).toEqual([frame]);
+    expect(withinCeiling(capped, [frame], NO_MEASURED_RATES, underway).held).toEqual([frame]);
   });
 });
 
@@ -73,40 +76,52 @@ function otherFrame(job: VideoJob): JobAction {
 describe("a send whose answer was lost", () => {
   const job = { ...paidFrames(running(withVoices(plannedJob()))), ceilingUsd: 1 };
   const frame = firstOf(job, "frame");
-  const price = stepPriceUsd(job, stepOf(frame));
+  const price = stepPriceUsd(job, stepOf(frame), NO_MEASURED_RATES);
   const marked = withSending(job, stepOf(frame), "attempt-1", price);
 
   it("keeps its price counted once the send has ended without a request id", () => {
-    expect(committedUsd(marked)).toBeCloseTo(committedUsd(job) + price);
-    const nearlyFull = { ...marked, ceilingUsd: committedUsd(marked) + price / 2 };
+    expect(committedUsd(marked, NO_MEASURED_RATES)).toBeCloseTo(
+      committedUsd(job, NO_MEASURED_RATES) + price,
+    );
+    const nearlyFull = {
+      ...marked,
+      ceilingUsd: committedUsd(marked, NO_MEASURED_RATES) + price / 2,
+    };
     const other = otherFrame(nearlyFull);
-    expect(withinCeiling(nearlyFull, [other]).held).toEqual([other]);
+    expect(withinCeiling(nearlyFull, [other], NO_MEASURED_RATES).held).toEqual([other]);
   });
 
   it("counts it once while the send is still underway", () => {
     const underway = [{ action: frame, priceUsd: price }];
-    const roomForOneMore = { ...marked, ceilingUsd: committedUsd(marked) + price };
+    const roomForOneMore = {
+      ...marked,
+      ceilingUsd: committedUsd(marked, NO_MEASURED_RATES) + price,
+    };
     const other = otherFrame(roomForOneMore);
-    expect(withinCeiling(roomForOneMore, [other], underway).allowed).toEqual([other]);
+    expect(withinCeiling(roomForOneMore, [other], NO_MEASURED_RATES, underway).allowed).toEqual([
+      other,
+    ]);
   });
 
   it("still lets the app ask what became of it when no room is left", () => {
     const full = { ...marked, ceilingUsd: 0 };
-    expect(withinCeiling(full, [frame]).allowed).toEqual([frame]);
+    expect(withinCeiling(full, [frame], NO_MEASURED_RATES).allowed).toEqual([frame]);
   });
 
   it("frees the money only once the send is known not to have happened", () => {
-    expect(committedUsd(withoutSending(marked, stepOf(frame)))).toBeCloseTo(committedUsd(job));
+    expect(committedUsd(withoutSending(marked, stepOf(frame)), NO_MEASURED_RATES)).toBeCloseTo(
+      committedUsd(job, NO_MEASURED_RATES),
+    );
   });
 });
 
 describe("a step that may be free until it turns out to need paying", () => {
   const job = running(withVoices(plannedJob()));
   const frame = firstOf(job, "frame");
-  const full = { ...job, ceilingUsd: committedUsd(job) };
+  const full = { ...job, ceilingUsd: committedUsd(job, NO_MEASURED_RATES) };
 
   it("lets a picture that may be reused run without room", () => {
-    expect(withinCeiling(full, [frame]).allowed).toEqual([frame]);
+    expect(withinCeiling(full, [frame], NO_MEASURED_RATES).allowed).toEqual([frame]);
   });
 
   it("lets a picture already found in Tư liệu run without room", () => {
@@ -119,15 +134,15 @@ describe("a step that may be free until it turns out to need paying", () => {
         paidNeeded: true as const,
       })),
     };
-    expect(withinCeiling(reused, [frame]).allowed).toEqual([frame]);
+    expect(withinCeiling(reused, [frame], NO_MEASURED_RATES).allowed).toEqual([frame]);
   });
 
   it("refuses the paid send it turns into, and is held at its price after that", () => {
-    expect(mayStartSend(full, stepOf(frame), [])).toBe(false);
+    expect(mayStartSend(full, stepOf(frame), [], NO_MEASURED_RATES)).toBe(false);
     const refused = refusedAtCeiling(full, stepOf(frame));
-    const pass = withinCeiling(refused, [frame]);
+    const pass = withinCeiling(refused, [frame], NO_MEASURED_RATES);
     expect(pass.held).toEqual([frame]);
-    expect(sendPriceUsd(refused, frame)).toBeGreaterThan(0);
+    expect(sendPriceUsd(refused, frame, NO_MEASURED_RATES)).toBeGreaterThan(0);
   });
 
   it("prices a moving clip at nothing while it replays one from Tư liệu, and in full once that is gone", () => {
@@ -139,18 +154,18 @@ describe("a step that may be free until it turns out to need paying", () => {
     const clip = { id: "m", file: "m.mp4", seconds: 3 };
     const replaying = {
       ...made,
-      ceilingUsd: committedUsd(made),
+      ceilingUsd: committedUsd(made, NO_MEASURED_RATES),
       shots: made.shots.map((s) => (s.index === index ? { ...s, materialClip: clip } : s)),
     };
-    expect(withinCeiling(replaying, [shot]).allowed).toEqual([shot]);
-    expect(mayStartSend(replaying, stepOf(shot), [])).toBe(false);
+    expect(withinCeiling(replaying, [shot], NO_MEASURED_RATES).allowed).toEqual([shot]);
+    expect(mayStartSend(replaying, stepOf(shot), [], NO_MEASURED_RATES)).toBe(false);
     const gone = {
       ...replaying,
       shots: replaying.shots.map((s) =>
         s.index === index ? { ...s, materialClip: undefined } : s,
       ),
     };
-    expect(withinCeiling(gone, [shot]).held).toEqual([shot]);
+    expect(withinCeiling(gone, [shot], NO_MEASURED_RATES).held).toEqual([shot]);
   });
 });
 
@@ -158,14 +173,14 @@ describe("a video held at its ceiling", () => {
   const job = running(withVoices(plannedJob()));
 
   function stuck(given: VideoJob): VideoJob {
-    const pass = withinCeiling(given, sendsOf(given));
+    const pass = withinCeiling(given, sendsOf(given), NO_MEASURED_RATES);
     expect(stuckAtCeiling(given, pass, new Set())).toBe(true);
-    return heldAtCeiling(given, pass.held, NOW);
+    return heldAtCeiling(given, pass.held, NOW, NO_MEASURED_RATES);
   }
 
   it("always needs more than nothing, even when the plan costs nothing more to finish", () => {
     const refused = refusedAtCeiling(
-      { ...job, ceilingUsd: committedUsd(job) },
+      { ...job, ceilingUsd: committedUsd(job, NO_MEASURED_RATES) },
       stepOf(firstOf(job, "frame")),
     );
     const onlyThatFrame = {
@@ -179,7 +194,7 @@ describe("a video held at its ceiling", () => {
     const held = stuck(onlyThatFrame);
     expect(held.atCeiling?.neededUsd).toBeGreaterThan(0);
     const going = continuedPastCeiling(held, LATER);
-    expect(withinCeiling(going, sendsOf(going)).held).toEqual([]);
+    expect(withinCeiling(going, sendsOf(going), NO_MEASURED_RATES).held).toEqual([]);
   });
 
   it("is never resumed by holding to make every video, only by Tiếp tục", () => {
@@ -210,17 +225,30 @@ describe("a speaking clip cut off at its end", () => {
 
   it("is asked again longer when the longer clip fits under the ceiling", () => {
     const roomy = { ...sent, ceilingUsd: 100 };
-    expect(segmentOf(heardWithinCeiling(roomy, first.id, "u", heard, []))?.state).not.toBe("done");
+    expect(
+      segmentOf(heardWithinCeiling(roomy, first.id, "u", heard, [], NO_MEASURED_RATES))?.state,
+    ).not.toBe("done");
   });
 
   it("is kept when the longer clip would pass the ceiling, counting sends underway", () => {
-    const asked = heardWithinCeiling({ ...sent, ceilingUsd: 100 }, first.id, "u", heard, []);
-    const longer = stepPriceUsd(asked, { segment: first.id });
-    const tight = { ...sent, ceilingUsd: committedUsd(asked) + longer };
-    expect(segmentOf(heardWithinCeiling(tight, first.id, "u", heard, []))?.state).not.toBe("done");
+    const asked = heardWithinCeiling(
+      { ...sent, ceilingUsd: 100 },
+      first.id,
+      "u",
+      heard,
+      [],
+      NO_MEASURED_RATES,
+    );
+    const longer = stepPriceUsd(asked, { segment: first.id }, NO_MEASURED_RATES);
+    const tight = { ...sent, ceilingUsd: committedUsd(asked, NO_MEASURED_RATES) + longer };
+    expect(
+      segmentOf(heardWithinCeiling(tight, first.id, "u", heard, [], NO_MEASURED_RATES))?.state,
+    ).not.toBe("done");
     const frame = { kind: "frame" as const, frame: "elsewhere" };
     const underway = [{ action: frame, priceUsd: 0.01 }];
-    const kept = segmentOf(heardWithinCeiling(tight, first.id, "u", heard, underway));
+    const kept = segmentOf(
+      heardWithinCeiling(tight, first.id, "u", heard, underway, NO_MEASURED_RATES),
+    );
     expect(kept?.state).toBe("done");
     expect(kept?.clip).toBe("c.mp4");
   });

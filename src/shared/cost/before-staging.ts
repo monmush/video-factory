@@ -7,6 +7,8 @@ import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
 import { VOICE_MODELS } from "../voice-models";
 import type { Charge } from "./charges";
+import { clipRatesOf } from "./clip-bills";
+import { type ClipRates, median } from "./clip-rates";
 import { costToFinishUsd, unknownPriceSteps } from "./estimate";
 import { spokenTextUsd } from "./rates";
 import { swapStep } from "./swap-cost";
@@ -54,12 +56,12 @@ export const READ_ONLY_KINDS: readonly ModelKind[] = MODEL_KIND_ORDER.filter((k)
 export const kindsMade = (speaks: boolean): readonly ModelKind[] =>
   speaks ? SPEAKING_KINDS : READ_ONLY_KINDS;
 
-export function unitUsdOf(kind: ModelKind, models: JobModels): number {
+export function unitUsdOf(kind: ModelKind, models: JobModels, rates: ClipRates): number {
   switch (kind) {
     case "image":
     case "speech":
     case "motion":
-      return unitPrice(kind, models[kind]).usd;
+      return unitPrice(kind, models[kind], rates).usd;
     case "sound":
       return soundUsd(soundModel(models.sound), SOUND_SEC_PRICED_PER_SOUND);
   }
@@ -76,14 +78,14 @@ const DEAREST_READING_USD_PER_SEC = Math.max(
   ...VOICE_MODELS.map((m) => spokenTextUsd(m.endpoint, "x".repeat(TYPICAL_READ_CHARS_PER_SEC))),
 );
 
-export const typicalUsdPerSecOf = (kind: ModelKind, models: JobModels): number =>
-  TYPICAL_UNITS_PER_SEC[kind] * unitUsdOf(kind, models);
+export const typicalUsdPerSecOf = (kind: ModelKind, models: JobModels, rates: ClipRates): number =>
+  TYPICAL_UNITS_PER_SEC[kind] * unitUsdOf(kind, models, rates);
 
 export const typicalReadingUsdPerSec = (speaks: boolean) =>
   speaks ? 0 : DEAREST_READING_USD_PER_SEC;
 
-export const typicalUsdPerSec = (models: JobModels, speaks = true): number =>
-  kindsMade(speaks).reduce((n, kind) => n + typicalUsdPerSecOf(kind, models), 0) +
+export const typicalUsdPerSec = (models: JobModels, rates: ClipRates, speaks = true): number =>
+  kindsMade(speaks).reduce((n, kind) => n + typicalUsdPerSecOf(kind, models, rates), 0) +
   typicalReadingUsdPerSec(speaks);
 
 function firstCharges(charges: readonly Charge[]): Charge[] {
@@ -106,15 +108,6 @@ export function firstPassByKind(job: VideoJob): Record<PriceKind, number> | null
   };
   for (const charge of firstCharges(job.charges)) byKind[kindOfCharge(charge)] += charge.usd;
   return byKind;
-}
-
-function median(values: readonly number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[middle] as number)
-    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
 }
 
 function paidPerSec(job: VideoJob): Record<PriceKind, number> | null {
@@ -146,12 +139,13 @@ export function shapeUsdPerSecOf(
   kind: ModelKind,
   models: JobModels,
   jobs: readonly VideoJob[],
+  rates: ClipRates,
 ): number | null {
   const perSec: number[] = [];
   for (const job of jobs) {
     const paid = paidPerSec(job);
-    const unitThen = job.models && unitUsdOf(kind, job.models);
-    if (paid && unitThen) perSec.push((paid[kind] / unitThen) * unitUsdOf(kind, models));
+    const unitThen = job.models && unitUsdOf(kind, job.models, rates);
+    if (paid && unitThen) perSec.push((paid[kind] / unitThen) * unitUsdOf(kind, models, rates));
   }
   return median(perSec);
 }
@@ -168,18 +162,25 @@ function learnedReadingUsdPerSec(jobs: readonly VideoJob[]): number | null {
 export interface MadeBefore {
   seriesJobs: readonly VideoJob[];
   allJobs: readonly VideoJob[];
+  rates: ClipRates;
 }
+
+export const madeBefore = (
+  seriesJobs: readonly VideoJob[],
+  allJobs: readonly VideoJob[],
+): MadeBefore => ({ seriesJobs, allJobs, rates: clipRatesOf(allJobs) });
 
 const madeTheSameWay = (made: MadeBefore, speaks: boolean): MadeBefore => ({
   seriesJobs: made.seriesJobs.filter(sameMaking(speaks)),
   allJobs: made.allJobs.filter(sameMaking(speaks)),
+  rates: made.rates,
 });
 
 const usdPerSecOf = (kind: ModelKind, models: JobModels, made: MadeBefore): number =>
   learnedUsdPerSecOf(kind, models, made.seriesJobs) ??
-  shapeUsdPerSecOf(kind, models, made.seriesJobs) ??
+  shapeUsdPerSecOf(kind, models, made.seriesJobs, made.rates) ??
   learnedUsdPerSecOf(kind, models, made.allJobs) ??
-  typicalUsdPerSecOf(kind, models);
+  typicalUsdPerSecOf(kind, models, made.rates);
 
 const readingUsdPerSecOf = (made: MadeBefore, speaks: boolean): number =>
   learnedReadingUsdPerSec(made.seriesJobs) ??
@@ -192,6 +193,7 @@ export interface Pricing {
   models: JobModels;
   speaks: boolean;
   perSec: UsdPerSecByKind;
+  rates: ClipRates;
 }
 
 export const kindUsdPerSec = (
@@ -208,6 +210,7 @@ export const readingUsdPerSec = (made: MadeBefore, speaks: boolean): number =>
 export const pricingOf = (models: JobModels, made: MadeBefore, speaks = true): Pricing => ({
   models,
   speaks,
+  rates: made.rates,
   perSec: {
     image: kindUsdPerSec("image", models, made, speaks),
     speech: kindUsdPerSec("speech", models, made, speaks),
@@ -242,6 +245,7 @@ export interface OrderPriceInput {
   usdOfSeconds: (seconds: number) => number;
   seriesTargetSec: number;
   places: SeriesPlaces;
+  rates: ClipRates;
 }
 
 export function orderPrice({
@@ -250,6 +254,7 @@ export function orderPrice({
   usdOfSeconds,
   seriesTargetSec,
   places,
+  rates,
 }: OrderPriceInput): OrderPrice {
   const unpricedNow = (script: Script) => {
     const job = jobOf(script.id);
@@ -260,7 +265,7 @@ export function orderPrice({
     .map((script): OrderLine => {
       const job = jobOf(script.id);
       return readyToMake(job, script, places)
-        ? { scriptId: script.id, usd: costToFinishUsd(job) ?? 0, staged: true }
+        ? { scriptId: script.id, usd: costToFinishUsd(job, rates) ?? 0, staged: true }
         : {
             scriptId: script.id,
             usd: usdOfSeconds(scriptSeconds(script, seriesTargetSec)),

@@ -10,11 +10,13 @@ import {
   modelName,
   type SeriesModels,
   unitPriceLabel,
+  unitPriceRule,
   withModel,
 } from "@shared/models";
 import { AudioLines, Clapperboard, Image, type LucideIcon, MessagesSquare } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { useClipRates } from "@/lib/video-jobs";
 import {
   Menu,
   MenuGroup,
@@ -29,6 +31,7 @@ import {
   MenuTrigger,
 } from "./ui/menu";
 import { SettingChip } from "./ui/setting-chip";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 const FOLLOW = "follow";
 
@@ -47,16 +50,40 @@ export interface KindPricing {
   allowed: (kind: ModelKind, id: string) => boolean;
 }
 
-export function PickerRow({ name, note, price }: { name: string; note?: string; price?: string }) {
+const PRICE_CLASS = "ml-auto shrink-0 text-xs text-muted-foreground tabular-nums";
+
+function PriceText({ price, rule }: { price: string; rule?: string | null | undefined }) {
+  if (!rule) return <span className={PRICE_CLASS}>{price}</span>;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className={cn(PRICE_CLASS, "underline decoration-dotted")} />}>
+        {price}
+      </TooltipTrigger>
+      <TooltipPopup side="right" align="center" className="max-w-xs text-xs">
+        {rule}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
+export function PickerRow({
+  name,
+  note,
+  price,
+  priceRule,
+}: {
+  name: string;
+  note?: string;
+  price?: string;
+  priceRule?: string | null;
+}) {
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-3">
       <span className="min-w-0 truncate">
         {name}
         {note && <span className="ml-1.5 text-xs text-muted-foreground">{note}</span>}
       </span>
-      {price && (
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{price}</span>
-      )}
+      {price && <PriceText price={price} rule={priceRule} />}
     </span>
   );
 }
@@ -64,10 +91,12 @@ export function PickerRow({ name, note, price }: { name: string; note?: string; 
 export function ModelChoiceRows({
   choices,
   price,
+  priceRule,
   disabled,
 }: {
   choices: readonly ModelChoice[];
   price: (id: string) => string;
+  priceRule?: (id: string) => string | null;
   disabled?: (id: string) => boolean;
 }) {
   return inGroups(choices).map((group, index) => (
@@ -79,6 +108,7 @@ export function ModelChoiceRows({
             name={model.name}
             {...(model.recommended ? { note: RECOMMENDED_LABEL } : {})}
             price={price(model.id)}
+            priceRule={priceRule?.(model.id) ?? null}
           />
         </MenuRadioItem>
       ))}
@@ -103,6 +133,7 @@ export function KindChoices({
   followed: string;
   pricing?: KindPricing | undefined;
 }) {
+  const rates = useClipRates();
   const models = MODEL_KINDS.find((k) => k.kind === kind)?.models ?? [];
   const auto = pricing?.autoModel(kind) ?? followed;
   return (
@@ -114,13 +145,15 @@ export function KindChoices({
         <PickerRow
           name={followLabel}
           note={modelName(kind, auto)}
-          price={unitPriceLabel(kind, auto)}
+          price={unitPriceLabel(kind, auto, rates)}
+          priceRule={unitPriceRule(kind, auto, rates)}
         />
       </MenuRadioItem>
       <ModelChoiceRows
         choices={models}
         disabled={(id) => (pricing ? !pricing.allowed(kind, id) : false)}
-        price={(id) => pricing?.overBudget(kind, id) ?? unitPriceLabel(kind, id)}
+        price={(id) => pricing?.overBudget(kind, id) ?? unitPriceLabel(kind, id, rates)}
+        priceRule={(id) => (pricing?.overBudget(kind, id) ? null : unitPriceRule(kind, id, rates))}
       />
     </MenuRadioGroup>
   );

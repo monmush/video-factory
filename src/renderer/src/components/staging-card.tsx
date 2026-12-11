@@ -209,7 +209,7 @@ export function Versions({
     const status = batch.stagingOfScript(member).status;
     if (status === "started") return MADE;
     const job = batch.jobOf(member.id);
-    return job && status === "ready" ? priceText(job) : null;
+    return job && status === "ready" ? priceText(job, batch.rates) : null;
   };
   return <VersionControl sessionId={sessionId} script={script} keyOf={keyOf} onPick={onPick} />;
 }

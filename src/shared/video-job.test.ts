@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import type { ScriptLine } from "./ipc";
 import { finished, NOW, placed, plannedJob, running, spoken, withStills } from "./job.fixture";
+import { ACCOUNT_REFUSED } from "./mishaps";
 import { keepsRunnerBusy, sentRequests } from "./paid-work";
+import type { JobSegment } from "./speech";
 import { retryPriceUsd } from "./video-fix";
 import {
   frameFor,
@@ -23,6 +26,7 @@ import {
   shotFailed,
   stepGaveUp,
   stepReportedFailure,
+  stepThrew,
   stopJob,
   type VideoJob,
 } from "./video-job";
@@ -62,7 +66,7 @@ describe("a new job", () => {
     ]);
     expect(jobPhase({ ...j, status: "running" })).toBe("plan");
     expect(nextActions({ ...j, status: "running" }, new Set())).toEqual([{ kind: "plan" }]);
-    expect(costToFinishUsd(j)).toBeNull();
+    expect(costToFinishUsd(j, NO_MEASURED_RATES)).toBeNull();
   });
 
   it("is saved and read back unchanged", () => {
@@ -100,7 +104,7 @@ describe("transitions", () => {
       "queued",
     ]);
     expect(resumed.dialogue).toBe("dialogue.mp3");
-    expect(costToFinishUsd(resumed)).toBe(0);
+    expect(costToFinishUsd(resumed, NO_MEASURED_RATES)).toBe(0);
   });
 
   it("making everything continues a paused, stopped or running job without stopping again", () => {
@@ -326,6 +330,36 @@ describe("jobs saved before there was one way of making videos", () => {
     ]);
     expect(frameFor(j, j.shots[0] as JobShot)?.file).toBe("frame-a.png");
   });
+
+  it("a picture saved waiting for its automatic redraw is drawn once more, without the old flag", () => {
+    const job = running(plannedJob());
+    const wide = job.frames.find((f) => f.kind === "wide");
+    const saved = {
+      ...job,
+      frames: job.frames.map((f) =>
+        f.id === wide?.id ? { ...f, redone: true, check: "unexpected text OPEN" } : f,
+      ),
+    };
+    const loaded = roundTrip(saved);
+    const frame = loaded.frames.find((f) => f.id === wide?.id);
+    expect(frame).not.toHaveProperty("redone");
+    expect(frame?.check).toBeUndefined();
+    expect(nextActions(loaded, new Set())).toContainEqual({ kind: "frame", frame: wide?.id });
+  });
+
+  it("a picture kept after its automatic redraw keeps its flag", () => {
+    const job = running(withStills(plannedJob()));
+    const wide = job.frames.find((f) => f.kind === "wide");
+    const saved = {
+      ...job,
+      frames: job.frames.map((f) =>
+        f.id === wide?.id ? { ...f, redone: true, check: "unexpected text OPEN" } : f,
+      ),
+    };
+    const frame = roundTrip(saved).frames.find((f) => f.id === wide?.id);
+    expect(frame).not.toHaveProperty("redone");
+    expect(frame?.check).toBe("unexpected text OPEN");
+  });
 });
 
 describe("a paid result the app could not save", () => {
@@ -385,15 +419,19 @@ describe("a paid result the app could not save", () => {
     const retried = retryShot(failed, MOVING, NOW, undefined, madeWith);
     expect(retried.shots[MOVING]).toMatchObject({ requestId: "c1", resultUrl: URL });
     expect(actions(running(retried))).toContainEqual({ kind: "poll-shot", index: MOVING });
-    expect(retryPriceUsd(failed, MOVING, undefined, madeWith)).toBe(0);
-    expect(costToFinishUsd(failed)).toBe(costToFinishUsd(clipAnswered()));
+    expect(retryPriceUsd(failed, MOVING, NO_MEASURED_RATES, undefined, madeWith)).toBe(0);
+    expect(costToFinishUsd(failed, NO_MEASURED_RATES)).toBe(
+      costToFinishUsd(clipAnswered(), NO_MEASURED_RATES),
+    );
   });
 
   it("Thử lại with another model or a wish asks for a new clip at its price", () => {
     const failed = settle(twice(clipAnswered(), { shot: MOVING }, "c1"));
     const remade = retryShot(failed, MOVING, NOW, undefined, OTHER_MOTION);
     expect(remade.shots[MOVING]).toMatchObject({ state: "queued", requestId: undefined });
-    expect(retryPriceUsd(failed, MOVING, undefined, OTHER_MOTION)).toBeGreaterThan(0);
+    expect(
+      retryPriceUsd(failed, MOVING, NO_MEASURED_RATES, undefined, OTHER_MOTION),
+    ).toBeGreaterThan(0);
     const noted = retryShot(failed, MOVING, NOW, "calmer", failed.shots[MOVING]?.model);
     expect(noted.shots[MOVING]).toMatchObject({ state: "queued", requestId: undefined });
   });
@@ -415,7 +453,7 @@ describe("a paid result the app could not save", () => {
     const same = retryShot(failed, shot, NOW, undefined, "wan-3");
     expect(same.segments?.[0]).toMatchObject({ requestId: "g1", resultUrl: URL });
     expect(actions(running(same))).toContainEqual({ kind: "poll-segment", segment: id });
-    expect(retryPriceUsd(failed, shot, undefined, "wan-3")).toBe(0);
+    expect(retryPriceUsd(failed, shot, NO_MEASURED_RATES, undefined, "wan-3")).toBe(0);
     const other = retryShot(failed, shot, NOW, undefined, "minimax-h3-max");
     expect(other.segments?.[0]).toMatchObject({ state: "queued", requestId: undefined });
     const noted = retryShot(failed, shot, NOW, "slower", "wan-3");
@@ -508,10 +546,11 @@ describe("a paid result the app could not save", () => {
     const kept = twice(clipAnswered(), { shot: MOVING }, "c1");
     const gaveUp = stepGaveUp(kept, { shot: MOVING }, "gone");
     const shot = gaveUp.shots[MOVING] as JobShot;
-    expect(costToFinishUsd(gaveUp)).toBeCloseTo(
-      (costToFinishUsd(kept) ?? 0) + shotEstimateUsd(gaveUp, shot),
+    expect(costToFinishUsd(gaveUp, NO_MEASURED_RATES)).toBeCloseTo(
+      (costToFinishUsd(kept, NO_MEASURED_RATES) ?? 0) +
+        shotEstimateUsd(gaveUp, shot, NO_MEASURED_RATES),
     );
-    expect(shotEstimateUsd(gaveUp, shot)).toBeGreaterThan(0);
+    expect(shotEstimateUsd(gaveUp, shot, NO_MEASURED_RATES)).toBeGreaterThan(0);
   });
 
   const unread = (job: VideoJob): VideoJob =>
@@ -576,11 +615,55 @@ describe("a paid result the app could not save", () => {
       resumeJob({ ...twice(clipAnswered(), { shot: MOVING }, "c1"), status: "failed" }, NOW),
     );
     const refused = stepReportedFailure(resumed, { shot: MOVING }, "Runner crashed");
-    expect(costToFinishUsd(refused)).toBeGreaterThan(costToFinishUsd(resumed) ?? 0);
+    expect(costToFinishUsd(refused, NO_MEASURED_RATES)).toBeGreaterThan(
+      costToFinishUsd(resumed, NO_MEASURED_RATES) ?? 0,
+    );
   });
 
   it("never touches a step that has moved on to another request", () => {
     const j = clipAnswered();
     expect(localWorkFailed(j, { shot: MOVING }, "older", "disk full")).toEqual(j);
+  });
+});
+
+describe("an account the provider refuses", () => {
+  const T0 = Date.parse(NOW);
+  const REASON = "User is locked. Reason: Exhausted balance.";
+  const answered = (status: number) => Object.assign(new Error(REASON), { status });
+  const ready = () => running(withStills(plannedJob()));
+  const firstSegment = (job: VideoJob) => job.segments?.[0] as JobSegment;
+  const sendsSegment = (job: VideoJob, id: string) =>
+    nextActions(job, new Set()).some((a) => a.kind === "submit-segment" && a.segment === id);
+
+  it("fails the clip at once with a plain message, keeping the provider's words for the log", () => {
+    const job = ready();
+    const id = firstSegment(job).id;
+    expect(firstSegment(job)).toMatchObject({ state: "queued", retried: false });
+    const refused = stepThrew(job, { segment: id }, answered(403), T0);
+    expect(firstSegment(refused)).toMatchObject({ state: "failed", error: ACCOUNT_REFUSED });
+    expect(firstSegment(refused).mishaps).toEqual([
+      expect.objectContaining({ kind: "account", detail: REASON }),
+    ]);
+    expect(sendsSegment(refused, id)).toBe(false);
+    expect(refused.offline).toBeUndefined();
+  });
+
+  it("sends the clip again when the operator retries", () => {
+    const job = ready();
+    const segment = firstSegment(job);
+    const refused = stepThrew(job, { segment: segment.id }, answered(403), T0);
+    const retried = retryShot({ ...refused, status: "failed" }, segment.speakerShot as number, NOW);
+    expect(firstSegment(retried)).toMatchObject({ state: "queued", error: undefined });
+  });
+
+  it("leaves a refused request and a provider failure on their old path", () => {
+    const job = ready();
+    const id = firstSegment(job).id;
+    const unprocessable = firstSegment(stepThrew(job, { segment: id }, answered(422), T0));
+    expect(unprocessable).toMatchObject({ state: "queued", retried: true });
+    expect(unprocessable.mishaps?.map((m) => m.kind)).not.toContain("account");
+    const busy = stepThrew(job, { segment: id }, answered(500), T0);
+    expect(busy.offline).toBeDefined();
+    expect(firstSegment(busy).state).toBe("queued");
   });
 });

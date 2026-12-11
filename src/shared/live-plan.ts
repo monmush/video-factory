@@ -606,6 +606,7 @@ export function modelName(schemas: Record<string, ModelSchema>, endpoint: string
 export interface Rate {
   usd: number | null;
   unit: string;
+  perReferenceUsd?: number;
   perRequestUsd?: number;
   minSeconds?: number;
 }
@@ -735,7 +736,14 @@ export function requestCost(
         : `${units} lần`;
   if (rate?.usd !== null && rate?.usd !== undefined) {
     const units = unitsFor(rate.unit, body, schema, billed);
-    if (units !== null) return { usd: units * rate.usd, quantity: label(rate.unit, units) };
+    if (units !== null) {
+      const references =
+        route === "keyframe" && rate.perReferenceUsd ? placeholdersIn(body).length : 0;
+      return {
+        usd: units * rate.usd + references * (rate.perReferenceUsd ?? 0),
+        quantity: `${label(rate.unit, units)}${references ? `, ${references} ảnh tham chiếu` : ""}`,
+      };
+    }
   }
   if (rate?.perRequestUsd !== undefined) return { usd: rate.perRequestUsd, quantity: "1 lần" };
   return { usd: null, quantity: route === "keyframe" ? "" : `${round1(billed)} giây` };

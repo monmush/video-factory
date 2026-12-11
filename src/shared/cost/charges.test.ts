@@ -5,9 +5,10 @@ import { PACE_OF_VIDEOS_MADE_BEFORE_PACES } from "../pace";
 import { builtinRecipe } from "../recipe";
 import { readShotList } from "../shot-list";
 import { answer, CTX, LINES, PRODUCTS } from "../shot-list.fixture";
-import { applyLivePlan, newJob, stillToDrawAgain, type VideoJob } from "../video-job";
+import { applyLivePlan, newJob, type VideoJob } from "../video-job";
 import { redoneCharges, spentUsd, withRecordedCharges } from "./charges";
 import { withInUsePaid } from "./charges.fixture";
+import { NO_MEASURED_RATES } from "./clip-rates";
 import { resultCost } from "./rates";
 import { costPanel, moneyText, paidSoFar } from "./table";
 
@@ -18,7 +19,7 @@ function staged(): VideoJob {
   expect(errors).toEqual([]);
   const live = buildDirection({
     list,
-    recipe: builtinRecipe(AUTO_MODELS),
+    recipe: builtinRecipe(AUTO_MODELS, NO_MEASURED_RATES),
     cast: [
       { id: "a", name: "An", photos: 3 },
       { id: "b", name: "Ba", photos: 2 },
@@ -58,7 +59,7 @@ describe("what a finished request cost", () => {
   });
 });
 
-describe("a still drawn again after a failed check", () => {
+describe("a still made again", () => {
   it("shows the still in use on its row and the earlier one as redone", () => {
     const job = staged();
     const master = job.frames[0]?.id as string;
@@ -72,13 +73,9 @@ describe("a still drawn again after a failed check", () => {
         ),
       });
     const first = paint(job, "r1", 0.0855);
-    const again = {
-      ...first,
-      frames: first.frames.map((f) => (f.id === master ? stillToDrawAgain(f, "text") : f)),
-    };
-    const second = paint(again, "r2", 0.065);
+    const second = paint(first, "r2", 0.065);
     expect(spentUsd(second)).toBeCloseTo(0.0855 + 0.065);
-    const panel = costPanel(second);
+    const panel = costPanel(second, NO_MEASURED_RATES);
     expect(panel?.groups.find((g) => g.label === "Ảnh")?.paid).toEqual({
       usd: 0.065,
       billed: true,

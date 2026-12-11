@@ -1,3 +1,4 @@
+import type { ClipRates } from "./cost/clip-rates";
 import { splitTrailingCue } from "./cues";
 import { type MishapKind, withMishaps } from "./mishaps";
 import {
@@ -167,11 +168,15 @@ export function segmentAskedSec(job: VideoJob, segment: JobSegment): number | nu
   return model ? speechAskedSec(model, wantedSec(segment)) : null;
 }
 
-export function segmentEstimateUsd(job: VideoJob, segment: JobSegment): number | null {
+export function segmentEstimateUsd(
+  job: VideoJob,
+  segment: JobSegment,
+  rates: ClipRates,
+): number | null {
   if (isRead(segment)) return readingEstimateUsd(job, segment);
   const model = segmentModelOf(job, segment);
   const asked = segmentAskedSec(job, segment);
-  return model && asked ? speechUsd(model, asked) : null;
+  return model && asked ? speechUsd(model, asked, rates) : null;
 }
 
 export function withModelsPassedOver<

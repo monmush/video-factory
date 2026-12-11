@@ -7,6 +7,7 @@ import { readyToMake } from "../staging-status";
 import type { VideoJob } from "../video-job";
 import { overBudget } from "./budget";
 import { committedUsd } from "./ceiling";
+import type { ClipRates } from "./clip-rates";
 import { costToFinishUsd, stagedToMake } from "./estimate";
 
 export interface BatchLine {
@@ -24,7 +25,8 @@ export const notMakingNow = (job: Pick<VideoJob, "status">) =>
 export const beforeItsCeiling = (job: VideoJob) =>
   job.ceilingUsd === undefined && notMakingNow(job);
 
-export const priceWithSpentUsd = (job: VideoJob) => committedUsd(job) + (costToFinishUsd(job) ?? 0);
+export const priceWithSpentUsd = (job: VideoJob, rates: ClipRates) =>
+  committedUsd(job, rates) + (costToFinishUsd(job, rates) ?? 0);
 
 export const mayKeepOverBudget = (job: VideoJob | null | undefined): job is VideoJob =>
   stagedToMake(job) && beforeItsCeiling(job);
@@ -34,17 +36,18 @@ export const fitsByStagingAgain = (job: VideoJob) => videoUntouched(job);
 export const waitsForBudgetChoice = (
   job: VideoJob | null | undefined,
   budgetUsd: number | undefined,
+  rates: ClipRates,
 ): job is VideoJob =>
   budgetUsd !== undefined &&
   mayKeepOverBudget(job) &&
   !job.keptOverBudget &&
-  overBudget(priceWithSpentUsd(job), budgetUsd);
+  overBudget(priceWithSpentUsd(job, rates), budgetUsd);
 
-export function overBudgetRefusal(job: VideoJob, budgetUsd: number): string {
-  const over = `${formatCost(priceWithSpentUsd(job))} trên ${formatCost(budgetUsd)}`;
+export function overBudgetRefusal(job: VideoJob, budgetUsd: number, rates: ClipRates): string {
+  const over = `${formatCost(priceWithSpentUsd(job, rates))} trên ${formatCost(budgetUsd)}`;
   return fitsByStagingAgain(job)
     ? `Video vượt ngân sách: ${over}. Chọn Đưa về ngân sách hoặc Giữ nguyên.`
-    : `Video bắt đầu trước khi có ngân sách và vượt: đã chi ${formatCost(committedUsd(job))}, tổng khoảng ${over}. Chọn Giữ nguyên để tạo tiếp.`;
+    : `Video bắt đầu trước khi có ngân sách và vượt: đã chi ${formatCost(committedUsd(job, rates))}, tổng khoảng ${over}. Chọn Giữ nguyên để tạo tiếp.`;
 }
 
 export interface BatchBudget {
@@ -59,12 +62,13 @@ export interface BatchLinesInput {
   seriesTargetSec: number;
   places: SeriesPlaces;
   budgetUsd: number;
+  rates: ClipRates;
 }
 
 function priceOf(input: BatchLinesInput, script: Script): { usd: number; exact: boolean } {
   const job = input.jobOf(script.id);
   if (readyToMake(job, script, input.places)) {
-    return { usd: costToFinishUsd(job) ?? 0, exact: true };
+    return { usd: costToFinishUsd(job, input.rates) ?? 0, exact: true };
   }
   return { usd: input.usdOfSeconds(scriptSeconds(script, input.seriesTargetSec)), exact: false };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inUseItems } from "./cost/charges";
 import { withInUsePaid } from "./cost/charges.fixture";
+import { NO_MEASURED_RATES } from "./cost/clip-rates";
 import { stepEstimates } from "./cost/estimate";
 import { segmentStep } from "./cost/speech-cost";
 import type { Asset, VoiceTake } from "./ipc";
@@ -270,7 +271,9 @@ describe("making a reading", () => {
 describe("the price and the models of a reading", () => {
   it("is its words at the voice model's price on its own row, without seconds", () => {
     const job = staged(elevenVoice);
-    const row = stepEstimates(job).find((s) => s.key === segmentStep(OFF_SCREEN_SEGMENT));
+    const row = stepEstimates(job, NO_MEASURED_RATES).find(
+      (s) => s.key === segmentStep(OFF_SCREEN_SEGMENT),
+    );
     expect(row).toMatchObject({ label: "Đoạn 3: Lồng tiếng", quantity: "" });
     expect(row?.usd).toBeCloseTo((LINES[2]?.text.length ?? 0) * (0.08 / 1000));
   });
@@ -302,7 +305,7 @@ describe("redoing a scene whose line is read", () => {
     expect(fixed.segments?.map((s) => s.state)).toEqual(["done", "done", "queued"]);
     expect(fixed.shots.filter((s) => s.state === "done" && s.clip).length).toBeGreaterThan(0);
     expect(fixed.shots[1]?.clip).toBe(done.shots[1]?.clip);
-    expect(fixPriceUsd(done, [change], LATER)).toBeCloseTo(
+    expect(fixPriceUsd(done, [change], LATER, NO_MEASURED_RATES)).toBeCloseTo(
       (LINES[2]?.text.length ?? 0) * (0.08 / 1000),
     );
   });
@@ -352,6 +355,6 @@ describe("a paid reading whose result could not be used on this machine", () => 
     const actions = nextActions(again, new Set());
     expect(actions).toContainEqual({ kind: "poll-segment", segment: OFF_SCREEN_SEGMENT });
     expect(actions).not.toContainEqual({ kind: "submit-segment", segment: OFF_SCREEN_SEGMENT });
-    expect(retryPriceUsd(failed, OFF_SCREEN_SHOT)).toBe(0);
+    expect(retryPriceUsd(failed, OFF_SCREEN_SHOT, NO_MEASURED_RATES)).toBe(0);
   });
 });

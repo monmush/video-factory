@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   billableUnits,
   cancelOutcome,
+  errorMessage,
   failedBrieflyInStatus,
   failureInStatus,
   mayStillBeBilled,
@@ -10,6 +11,7 @@ import {
   requestEndedIn,
   requestUrl,
   unitPriceFrom,
+  withProviderReason,
 } from "./fal-queue";
 
 const headers = (units?: string) =>
@@ -80,10 +82,49 @@ describe("a queued request's result", () => {
     expect(requestEndedIn(404, null)).toEqual({ busy: false });
   });
 
-  it("is priced from the unit price lookup only when it answers a positive number", () => {
-    expect(unitPriceFrom({ total_cost: 0.045 })).toBe(0.045);
-    expect(unitPriceFrom({ total_cost: 0 })).toBeNull();
-    expect(unitPriceFrom({ error: "x" })).toBeNull();
+  it("is priced at the listed unit price of the endpoint asked for, in dollars, when positive", () => {
+    const endpoint = "google/gemini-omni-flash/v1.2/image-to-video";
+    const listing = (entry: Record<string, unknown>) => ({
+      prices: [{ endpoint_id: endpoint, unit: "seconds", currency: "USD", ...entry }],
+      next_cursor: null,
+      has_more: false,
+    });
+    expect(unitPriceFrom(listing({ unit_price: 0.0273 }), endpoint)).toBe(0.0273);
+    expect(
+      unitPriceFrom(listing({ unit_price: 0.0273 }), "fal-ai/veo3.1/image-to-video"),
+    ).toBeNull();
+    expect(unitPriceFrom(listing({ unit_price: 0 }), endpoint)).toBeNull();
+    expect(unitPriceFrom(listing({}), endpoint)).toBeNull();
+    expect(unitPriceFrom(listing({ unit_price: 0.0273, currency: "EUR" }), endpoint)).toBeNull();
+    expect(unitPriceFrom({ detail: "Forbidden" }, endpoint)).toBeNull();
+  });
+});
+
+describe("a provider's refusal", () => {
+  it("is told in the provider's own words, whichever shape they come in", () => {
+    expect(errorMessage({ detail: "User is locked. Reason: Exhausted balance." }, 403)).toBe(
+      "User is locked. Reason: Exhausted balance.",
+    );
+    expect(errorMessage({ message: "Invalid key" }, 401)).toBe("Invalid key");
+    expect(errorMessage({ detail: [{ msg: "field required" }] }, 422)).toBe(
+      '[{"msg":"field required"}]',
+    );
+    expect(errorMessage(null, 403)).toBe("Lỗi 403");
+  });
+
+  it("keeps the reason and the status of an upload the provider refused", () => {
+    const refused = Object.assign(new Error("Forbidden"), {
+      status: 403,
+      body: { detail: "User is locked. Reason: Exhausted balance." },
+    });
+    const told = withProviderReason(refused) as Error & { status: number };
+    expect(told.message).toBe("User is locked. Reason: Exhausted balance.");
+    expect(told.status).toBe(403);
+  });
+
+  it("leaves an upload that never reached the provider as it was", () => {
+    const offline = new TypeError("fetch failed");
+    expect(withProviderReason(offline)).toBe(offline);
   });
 });
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { app } from "electron";
+import type { ClipRates } from "../../shared/cost/clip-rates";
 import { frameUsd, shotEstimateUsd } from "../../shared/cost/estimate";
 import { calculated, type ResultCost } from "../../shared/cost/rates";
 import { imageModel, madeByStillEndpoint } from "../../shared/image-models";
@@ -16,6 +17,7 @@ import {
   PRODUCT_IN_THE_SCENE,
   PRODUCT_PHOTO_PEOPLE,
   productSizeSentence,
+  withCorrection,
 } from "../../shared/prompt-text";
 import { type Gaze, type ShotPlan, withoutProducts } from "../../shared/shot-plan";
 import {
@@ -239,9 +241,6 @@ export async function submitFrame(
     return `fixture-${randomUUID()}`;
   }
   const { paths, prompt } = frameRequest(job, frame, inputs);
-  if (frame.redone && frame.check) {
-    prompt.push(`A previous attempt was rejected because it showed: ${frame.check}. Avoid that.`);
-  }
   prompt.push(correctionLine(frame.note));
   const client = await fal();
   const urls = await uploadImages(client, paths);
@@ -411,14 +410,8 @@ async function resolveInput(
 }
 
 function withCorrections(input: Record<string, unknown>, frame: JobFrame): Record<string, unknown> {
-  const extra = [
-    frame.redone && frame.check
-      ? `A previous attempt was rejected because it showed: ${frame.check}. Avoid that.`
-      : "",
-    correctionLine(frame.note),
-  ].filter(Boolean);
-  if (!extra.length || typeof input.prompt !== "string") return input;
-  return { ...input, prompt: `${input.prompt} ${extra.join(" ")}` };
+  if (typeof input.prompt !== "string") return input;
+  return { ...input, prompt: withCorrection(input.prompt, frame.note) };
 }
 
 function stillRequest(
@@ -499,12 +492,13 @@ export async function submitMotion(
   shot: JobShot,
   model: VideoModel,
   framePath: string,
-): Promise<{ requestId: string; endpoint: string; model: string }> {
+): Promise<{ requestId: string; endpoint: string; model: string; seconds: number }> {
   const { endpoint } = motionSide(model);
   const body = motionBody(job, shot, model);
+  const seconds = motionSec(model, liveSeconds(job, shot));
   if (isFixture()) {
     fixtureNetwork();
-    return { requestId: `fixture-${randomUUID()}`, endpoint, model: model.id };
+    return { requestId: `fixture-${randomUUID()}`, endpoint, model: model.id, seconds };
   }
   const client = await fal();
   const input = await resolveInput(client, body, new Map([["keyframe", { path: framePath }]]));
@@ -515,7 +509,7 @@ export async function submitMotion(
     {
       purpose: "video-shot",
       model: model.id,
-      seconds: motionSec(model, liveSeconds(job, shot)),
+      seconds,
       sessionId: job.sessionId,
       scriptId: job.scriptId,
       shot: shot.index,
@@ -523,11 +517,15 @@ export async function submitMotion(
     },
     "clip",
   );
-  return { requestId, endpoint, model: model.id };
+  return { requestId, endpoint, model: model.id, seconds };
 }
 
-export async function pollMotion(job: VideoJob, shot: JobShot): Promise<StepPoll> {
-  const usd = shotEstimateUsd(job, shot);
+export async function pollMotion(
+  job: VideoJob,
+  shot: JobShot,
+  rates: ClipRates,
+): Promise<StepPoll> {
+  const usd = shotEstimateUsd(job, shot, rates);
   if (isFixture()) {
     fixtureNetwork();
     const elapsed = Date.now() - Date.parse(shot.submittedAt ?? new Date().toISOString());

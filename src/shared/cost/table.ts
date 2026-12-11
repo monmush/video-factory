@@ -8,7 +8,8 @@ import {
   STEP,
   spentUsd,
 } from "./charges";
-import { stepEstimates, stillToPayUsd } from "./estimate";
+import type { ClipRates } from "./clip-rates";
+import { type PictureBreakdown, type StepEstimate, stepEstimates, stillToPayUsd } from "./estimate";
 import { withCurrentNames } from "./group-names";
 import { COST_PARTS } from "./parts";
 
@@ -24,6 +25,7 @@ export interface PanelLine {
   quantity: string;
   estimateUsd?: number | null;
   paid: Money | null;
+  picture?: PictureBreakdown;
 }
 
 export interface CostPanel {
@@ -99,16 +101,18 @@ const chargeMoney = (charges: readonly Charge[]): Money => ({
   billed: charges.every((c) => c.billed),
 });
 
-export function costPanel(job: VideoJob): CostPanel | null {
+export function costPanel(job: VideoJob, rates: ClipRates): CostPanel | null {
   if (!job.live) return null;
   const frozen = job.firstPass && {
     ...job.firstPass,
     groups: withCurrentNames(job.firstPass.groups),
   };
   const paidByStep = new Map(inUseItems(job).map((i) => [i.step, i]));
-  const steps: (PanelLine & { group: string })[] = stepEstimates(job)
+  const pictureOf = (s: StepEstimate) => (frozen ? frozen.pictures?.[s.key] : s.picture);
+  const steps: (PanelLine & { group: string })[] = stepEstimates(job, rates)
     .map((s) => {
       const item = paidByStep.get(s.key);
+      const picture = pictureOf(s);
       return {
         key: s.key,
         group: s.group,
@@ -117,6 +121,7 @@ export function costPanel(job: VideoJob): CostPanel | null {
         quantity: s.quantity,
         estimateUsd: frozen ? frozen.steps[s.key] : s.usd,
         paid: item ? { usd: item.usd, billed: item.billed } : null,
+        ...(picture ? { picture } : {}),
       };
     })
     .filter((line) => !costsNothing(line));
@@ -127,6 +132,7 @@ export function costPanel(job: VideoJob): CostPanel | null {
     if (group) {
       group.count++;
       group.paid = addMoney(group.paid, step.paid);
+      if (!group.picture && step.picture) group.picture = step.picture;
       if (!frozen) group.estimateUsd = addEstimate(group.estimateUsd, step.estimateUsd);
     } else {
       groups.push({
@@ -136,6 +142,7 @@ export function costPanel(job: VideoJob): CostPanel | null {
         quantity: "",
         estimateUsd: frozen ? frozen.groups[step.group] : step.estimateUsd,
         paid: step.paid,
+        ...(step.picture ? { picture: step.picture } : {}),
       });
     }
   }
@@ -179,6 +186,6 @@ export function costPanel(job: VideoJob): CostPanel | null {
           redone?.paid ?? null,
         )
       : null,
-    leftUsd: stillToPayUsd(job),
+    leftUsd: stillToPayUsd(job, rates),
   };
 }

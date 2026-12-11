@@ -57,6 +57,14 @@ export type ActivityEvent =
     }
   | { name: "app-quit" }
   | {
+      name: "balance-check";
+      beforeUsd: number;
+      afterUsd: number;
+      recordedUsd: number;
+      startedAt: string;
+      endedAt: string;
+    }
+  | {
       name: "crash";
       kind: CrashKind;
       message: string;
@@ -150,6 +158,7 @@ export type ActivityEvent =
       name: "video-mishap";
       kind: MishapKind;
       model?: string;
+      detail?: string;
       place: MishapPlace;
       index: number;
       id?: string;
@@ -291,6 +300,7 @@ function newMishaps(before: VideoJob | null, after: VideoJob): ActivityEvent[] {
         ...videoRef(after),
         kind: m.kind,
         ...(m.model ? { model: m.model } : {}),
+        ...(m.detail ? { detail: m.detail } : {}),
         place: h.place,
         index: h.index,
         ...(h.id ? { id: h.id } : {}),

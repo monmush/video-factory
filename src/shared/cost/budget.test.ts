@@ -16,13 +16,14 @@ import {
   startingCeilingUsd,
 } from "./budget";
 import { batchTotal, waitsForBudgetChoice } from "./budget-batch";
+import { NO_MEASURED_RATES } from "./clip-rates";
 import { tighterLimits } from "./director-limits";
 import { costToFinishUsd, takenFromMaterial } from "./estimate";
 
 type PerSec = Partial<Record<ModelKind, Record<string, number>>>;
 
 const pricesOf = (speaks: boolean, perSec: PerSec) =>
-  budgetPricesOf(speaks, (kind, models) => perSec[kind]?.[models[kind]] ?? 0, 0);
+  budgetPricesOf(speaks, (kind, models) => perSec[kind]?.[models[kind]] ?? 0, 0, NO_MEASURED_RATES);
 
 const SPEAKING_COSTS_MOST: PerSec = {
   speech: {
@@ -148,30 +149,35 @@ describe("what a budget allows", () => {
 
 describe("a staged video over budget", () => {
   const job = plannedJob();
-  const exact = costToFinishUsd(job) ?? 0;
+  const exact = costToFinishUsd(job, NO_MEASURED_RATES) ?? 0;
   const moving = job.shots.filter((s) => s.route === "motion");
 
   it("gives up moving seconds before pictures", () => {
-    const slightly = tighterLimits(job, WAN_3_MODELS, exact - 0.01);
+    const slightly = tighterLimits(job, WAN_3_MODELS, exact - 0.01, NO_MEASURED_RATES);
     const pictures = job.frames.filter((f) => !takenFromMaterial(f)).length;
     expect(moving.length).toBeGreaterThan(0);
     expect(slightly.pictures).toBe(pictures);
-    expect(slightly.movingSec).toBeLessThan(tighterLimits(job, WAN_3_MODELS, exact).movingSec);
+    expect(slightly.movingSec).toBeLessThan(
+      tighterLimits(job, WAN_3_MODELS, exact, NO_MEASURED_RATES).movingSec,
+    );
   });
 
   it("keeps one picture however small the budget", () => {
-    expect(tighterLimits(job, WAN_3_MODELS, 0)).toEqual({ pictures: 1, movingSec: 0 });
+    expect(tighterLimits(job, WAN_3_MODELS, 0, NO_MEASURED_RATES)).toEqual({
+      pictures: 1,
+      movingSec: 0,
+    });
   });
 });
 
 describe("a staged video over budget before it starts", () => {
   const job = plannedJob();
-  const exact = costToFinishUsd(job) ?? 0;
+  const exact = costToFinishUsd(job, NO_MEASURED_RATES) ?? 0;
 
   it("waits for the operator's choice instead of starting", () => {
-    expect(waitsForBudgetChoice(job, exact - 0.5)).toBe(true);
-    expect(waitsForBudgetChoice(job, exact + 0.5)).toBe(false);
-    expect(waitsForBudgetChoice(job, undefined)).toBe(false);
+    expect(waitsForBudgetChoice(job, exact - 0.5, NO_MEASURED_RATES)).toBe(true);
+    expect(waitsForBudgetChoice(job, exact + 0.5, NO_MEASURED_RATES)).toBe(false);
+    expect(waitsForBudgetChoice(job, undefined, NO_MEASURED_RATES)).toBe(false);
   });
 
   it("forgets it was brought to the budget once its models change", () => {
@@ -181,8 +187,12 @@ describe("a staged video over budget before it starts", () => {
   });
 
   it("starts once kept, and a video already started is never held back by it", () => {
-    expect(waitsForBudgetChoice({ ...job, keptOverBudget: true }, exact - 0.5)).toBe(false);
-    expect(waitsForBudgetChoice(running(withVoices(job)), exact - 0.5)).toBe(false);
+    expect(
+      waitsForBudgetChoice({ ...job, keptOverBudget: true }, exact - 0.5, NO_MEASURED_RATES),
+    ).toBe(false);
+    expect(waitsForBudgetChoice(running(withVoices(job)), exact - 0.5, NO_MEASURED_RATES)).toBe(
+      false,
+    );
   });
 });
 

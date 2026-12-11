@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { nativeImage } from "electron";
 import { z } from "zod";
+import { type BalanceCheck, balanceDropUsd, balanceMismatch } from "../../shared/balance-check";
 import { MAX_TARGET_SEC, MIN_TARGET_SEC } from "../../shared/board";
 import { kindsMade } from "../../shared/cost/before-staging";
 import { ceilingOfBudget, seriesPickedModels } from "../../shared/cost/budget";
@@ -46,17 +47,11 @@ import {
 } from "../../shared/series-guide";
 import { placeFits, type SeriesPlaces, seriesPlaces } from "../../shared/series-place";
 import { sessionSteps } from "../../shared/session-steps";
-import {
-  PERIODS,
-  type Period,
-  type UsageStats,
-  usageData,
-  usageStats,
-} from "../../shared/usage-stats";
+import { PERIODS, type Period, type UsageStats, usageStats } from "../../shared/usage-stats";
 import { frameFor } from "../../shared/video-job";
 import { voiceModel } from "../../shared/voice-models";
 import { voiceTakesOf } from "../../shared/voice-takes";
-import { readCostReport } from "../activity-export";
+import { readUsageData } from "../activity-export";
 import * as board from "../board";
 import { assetDir, videoFile } from "../media";
 import { dataDir, materialDir, mediaDir } from "../paths";
@@ -508,6 +503,12 @@ function usageText(stats: UsageStats, period: Period): string {
   ].join("\n");
 }
 
+function balanceCheckText(check: BalanceCheck | null): string {
+  if (!check) return "Kiểm tra số dư gần nhất: chưa có";
+  const verdict = balanceMismatch(check) ? "không khớp" : "khớp";
+  return `Kiểm tra số dư gần nhất (${check.startedAt} đến ${check.endedAt}): số dư từ ${formatCost(check.beforeUsd)} còn ${formatCost(check.afterUsd)}, giảm ${formatCost(balanceDropUsd(check))}; ứng dụng ghi ${formatCost(check.recordedUsd)}; ${verdict}`;
+}
+
 export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "list_series",
@@ -830,11 +831,14 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "read_usage",
     description:
-      "Mức sử dụng như tab Thống kê trong Cài đặt: tổng chi phí, số video hoàn thành, chi phí mỗi video hoàn thành, tiền làm lại và bỏ dở, tiền tiết kiệm nhờ dùng lại tư liệu. period: 7d, 30d (mặc định) hoặc all. Chỉ đọc, miễn phí.",
+      "Mức sử dụng như tab Thống kê trong Cài đặt: tổng chi phí, số video hoàn thành, chi phí mỗi video hoàn thành, tiền làm lại và bỏ dở, tiền tiết kiệm nhờ dùng lại tư liệu, và lần kiểm tra số dư gần nhất (số dư thật giảm bao nhiêu so với số ứng dụng ghi trong một lần tạo). period: 7d, 30d (mặc định) hoặc all. Chỉ đọc, miễn phí.",
     shape: { period: z.enum(PERIODS).default("30d") },
     async run(args) {
-      const report = await readCostReport(dataDir(), await getWorkspace());
-      return usageText(usageStats(usageData(report), args.period, new Date()), args.period);
+      const data = await readUsageData(dataDir(), await getWorkspace());
+      return [
+        usageText(usageStats(data, args.period, new Date()), args.period),
+        balanceCheckText(data.balanceCheck),
+      ].join("\n");
     },
   }),
 ];

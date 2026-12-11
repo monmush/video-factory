@@ -4,6 +4,7 @@ import { batchItemParts, batchSpending, started } from "../shared/cost/batch-spe
 import {
   kindUsdPerSec,
   type MadeBefore,
+  madeBefore,
   pricingOf,
   readingUsdPerSec,
 } from "../shared/cost/before-staging";
@@ -35,6 +36,7 @@ import {
 } from "../shared/cost/budget-batch";
 import { withCeilingFromBudget } from "../shared/cost/budget-start";
 import { ceilingWait } from "../shared/cost/ceiling";
+import type { ClipRates } from "../shared/cost/clip-rates";
 import { priceBeforeStagingUsd } from "../shared/cost/director-limits";
 import { formatCost } from "../shared/credits";
 import { editsInPlace } from "../shared/edit-in-place";
@@ -49,6 +51,7 @@ import {
   modelName,
   resolvedModels,
   type SeriesModels,
+  unitPriceFact,
   unitPriceLabel,
 } from "../shared/models";
 import { lengthFit, scriptSeconds } from "../shared/pace";
@@ -75,10 +78,7 @@ const speaksIn = (format: FormatKind | null | undefined) => !isSpeakerUnseen(for
 const madeIn = async (series: Series): Promise<MadeBefore> => {
   const pickedNow = seriesPickedModels(series);
   const follow = (job: VideoJob) => followSeriesModels(job, pickedNow);
-  return {
-    seriesJobs: (await video.jobsInSeries(series.id)).map(follow),
-    allJobs: await video.allJobs(),
-  };
+  return madeBefore((await video.jobsInSeries(series.id)).map(follow), await video.allJobs());
 };
 
 const pricesFrom = (made: MadeBefore, speaks: boolean): BudgetPrices =>
@@ -86,6 +86,7 @@ const pricesFrom = (made: MadeBefore, speaks: boolean): BudgetPrices =>
     speaks,
     (kind, models) => kindUsdPerSec(kind, models, made, speaks),
     readingUsdPerSec(made, speaks),
+    made.rates,
   );
 
 export async function budgetPrices(seriesId: string): Promise<BudgetPrices> {
@@ -94,7 +95,7 @@ export async function budgetPrices(seriesId: string): Promise<BudgetPrices> {
 }
 
 export async function newSeriesBudgetPrices(format: FormatKind | null | undefined) {
-  return pricesFrom({ seriesJobs: [], allJobs: await video.allJobs() }, speaksIn(format));
+  return pricesFrom(madeBefore([], await video.allJobs()), speaksIn(format));
 }
 
 export interface BudgetAsked {
@@ -271,7 +272,8 @@ async function priceLines(sessionId: string) {
   const picked = seriesPickedModels(series);
   const follow = (job: VideoJob) => followSeriesModels(job, picked);
   const jobs = new Map((await video.jobsFor(sessionId)).map((j) => [j.scriptId, follow(j)]));
-  const pricing = pricingOf(resolvedModels(picked), await madeIn(series), speaksIn(series.format));
+  const made = await madeIn(series);
+  const pricing = pricingOf(resolvedModels(picked), made, speaksIn(series.format));
   const allScripts = (await board.getBoard(sessionId)).scripts;
   const scripts = finishedScripts(allScripts).filter(stageable);
   const budgetUsd = series.budget?.usd ?? Number.POSITIVE_INFINITY;
@@ -282,8 +284,15 @@ async function priceLines(sessionId: string) {
     seriesTargetSec: seriesTargetSec(series),
     places: seriesPlaces(series, ws.assets),
     budgetUsd,
+    rates: made.rates,
   });
-  return { series, jobs, lines, sent: new Set(committedIds(session, allScripts)) };
+  return {
+    series,
+    jobs,
+    lines,
+    sent: new Set(committedIds(session, allScripts)),
+    rates: made.rates,
+  };
 }
 
 export async function batchBudget(sessionId: string): Promise<BatchBudget | null> {
@@ -291,16 +300,18 @@ export async function batchBudget(sessionId: string): Promise<BatchBudget | null
   return series.budget ? { budgetUsd: series.budget.usd, lines } : null;
 }
 
-function startedTags(job: VideoJob, budgetUsd: number | undefined): string[] {
-  const wait = job.status === "done" ? undefined : ceilingWait(job);
+function startedTags(job: VideoJob, budgetUsd: number | undefined, rates: ClipRates): string[] {
+  const wait = job.status === "done" ? undefined : ceilingWait(job, rates);
   const next =
-    job.ceilingUsd === undefined ? withCeilingFromBudget(job, budgetUsd).ceilingUsd : undefined;
+    job.ceilingUsd === undefined
+      ? withCeilingFromBudget(job, budgetUsd, rates).ceilingUsd
+      : undefined;
   return [
     job.ceilingUsd !== undefined ? `trần ${formatCost(job.ceilingUsd)}` : null,
     wait
       ? `đang chờ ở trần, cần thêm ${formatCost(wait.neededUsd)} để xong (continue_video hoặc stop_video)`
       : null,
-    waitsForBudgetChoice(job, budgetUsd)
+    waitsForBudgetChoice(job, budgetUsd, rates)
       ? "bắt đầu trước khi có ngân sách và vượt, chưa tạo tiếp được cho tới khi người dùng giữ nguyên (keep_over_budget)"
       : next !== undefined
         ? `bắt đầu trước khi có ngân sách; tạo tiếp thì có trần ${formatCost(next)}`
@@ -313,10 +324,11 @@ function lineText(
   line: BatchLine,
   job: VideoJob | undefined,
   budgetUsd: number | undefined,
+  rates: ClipRates,
 ): string {
   if (started(job)) {
-    const tags = startedTags(job, budgetUsd);
-    const { spent, underway, toMake } = batchItemParts({ priceUsd: line.usd, job });
+    const tags = startedTags(job, budgetUsd, rates);
+    const { spent, underway, toMake } = batchItemParts({ priceUsd: line.usd, job }, rates);
     return `#${number}: đã chi ${formatCost(spent)}, đang gửi ${formatCost(underway)}, còn tạo khoảng ${formatCost(toMake)}${tags.length ? ` (${tags.join("; ")})` : ""}`;
   }
   const price = `${line.exact ? "" : "khoảng "}${formatCost(line.usd)}`;
@@ -337,10 +349,12 @@ function sentBatchText(
   lines: readonly BatchLine[],
   jobs: ReadonlyMap<string, VideoJob>,
   budgetUsd: number | undefined,
+  rates: ClipRates,
 ): string {
   const made = batchSpending(
     lines.map((l) => ({ priceUsd: l.usd, job: jobs.get(l.scriptId) })),
     budgetUsd,
+    rates,
   );
   const against = budgetUsd === undefined ? "" : ` trên ${formatCost(made.capUsd)}`;
   const before = made.madeBeforeBudget
@@ -356,7 +370,7 @@ function unsentBatchText(lines: readonly BatchLine[], budgetUsd: number | undefi
 }
 
 export async function pricesText(sessionId: string, amountUsd?: number): Promise<string> {
-  const { series, jobs, lines, sent } = await priceLines(sessionId);
+  const { series, jobs, lines, sent, rates } = await priceLines(sessionId);
   const ordered = await board.orderedScripts(sessionId);
   const numberOf = (id: string) => numberIn(ordered, id);
   const budget = series.budget;
@@ -365,9 +379,9 @@ export async function pricesText(sessionId: string, amountUsd?: number): Promise
   const batch = lines.length
     ? [
         lines
-          .map((l) => lineText(numberOf(l.scriptId), l, jobs.get(l.scriptId), budget?.usd))
+          .map((l) => lineText(numberOf(l.scriptId), l, jobs.get(l.scriptId), budget?.usd, rates))
           .join("\n"),
-        sentLines.length ? sentBatchText(sentLines, jobs, budget?.usd) : "",
+        sentLines.length ? sentBatchText(sentLines, jobs, budget?.usd, rates) : "",
         unsentLines.length ? unsentBatchText(unsentLines, budget?.usd) : "",
       ]
         .filter(Boolean)
@@ -387,6 +401,11 @@ function groupText(kind: ModelKind, id: string): string {
   return note ? ` [${note}]` : "";
 }
 
+function factText(kind: ModelKind, id: string, rates: ClipRates): string {
+  const fact = unitPriceFact(kind, id, rates);
+  return fact ? `; ${fact}` : "";
+}
+
 function kindPricesText(
   table: BudgetPrices,
   picked: SeriesModels | undefined,
@@ -397,7 +416,7 @@ function kindPricesText(
   const at = usd ?? Number.POSITIVE_INFINITY;
   const rows = kindRows(table, picked, kind, at, seconds).models.map(
     (row) =>
-      `${modelName(kind, row.id)}${groupText(kind, row.id)} ${formatCost(row.priceUsd)} (${unitPriceLabel(kind, row.id)})${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
+      `${modelName(kind, row.id)}${groupText(kind, row.id)} ${formatCost(row.priceUsd)} (${unitPriceLabel(kind, row.id, table.rates)}${factText(kind, row.id, table.rates)})${usd !== undefined && !row.fits ? " (vượt)" : ""}`,
   );
   return `- ${KIND_LABEL[kind]} (${kind}): ${rows.join(", ")}`;
 }

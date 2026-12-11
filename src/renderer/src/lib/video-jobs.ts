@@ -1,3 +1,4 @@
+import { type ClipRates, NO_MEASURED_RATES } from "@shared/cost/clip-rates";
 import type { StepAverages, VideoJob } from "@shared/video-job";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api";
@@ -8,6 +9,8 @@ const sessions = new Map<string, SessionJobs>();
 const loading = new Set<string>();
 const failures = new Map<string, string>();
 const pushedWhileLoading = new Map<string, Map<string, VideoJob>>();
+let clipRates: ClipRates | null = null;
+let clipRatesAsked = false;
 const listeners = new Set<() => void>();
 const emit = () => {
   for (const listener of listeners) listener();
@@ -19,7 +22,19 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-api.on("video:job", ({ job, averages }) => {
+const sameRates = (a: ClipRates | null, b: ClipRates) =>
+  a !== null &&
+  Object.keys(a).length === Object.keys(b).length &&
+  Object.entries(b).every(([endpoint, usd]) => a[endpoint] === usd);
+
+function keepClipRates(rates: ClipRates) {
+  if (sameRates(clipRates, rates)) return;
+  clipRates = rates;
+  emit();
+}
+
+api.on("video:job", ({ job, averages, clipRates: rates }) => {
+  keepClipRates(rates);
   const current = sessions.get(job.sessionId);
   if (!current) {
     if (loading.has(job.sessionId)) {
@@ -51,7 +66,8 @@ function load(sessionId: string) {
   if (failures.delete(sessionId)) emit();
   api
     .invoke("video:jobs", sessionId)
-    .then(({ jobs, averages }) => {
+    .then(({ jobs, averages, clipRates: rates }) => {
+      keepClipRates(rates);
       const map = new Map(jobs.map((j) => [j.scriptId, j]));
       for (const [id, job] of pushedWhileLoading.get(sessionId) ?? []) map.set(id, job);
       pushedWhileLoading.delete(sessionId);
@@ -66,6 +82,25 @@ function load(sessionId: string) {
 }
 
 export const reloadVideoJobs = (sessionId: string) => load(sessionId);
+
+function askClipRates() {
+  if (clipRates || clipRatesAsked) return;
+  clipRatesAsked = true;
+  api
+    .invoke("video:clip-rates")
+    .then((rates) => {
+      if (!clipRates) keepClipRates(rates);
+    })
+    .catch(() => {
+      clipRatesAsked = false;
+    });
+}
+
+export function useClipRates(): ClipRates {
+  const value = useSyncExternalStore(subscribe, () => clipRates);
+  useEffect(askClipRates, []);
+  return value ?? NO_MEASURED_RATES;
+}
 
 export const useVideoJobsError = (sessionId: string) =>
   useSyncExternalStore(subscribe, () => failures.get(sessionId) ?? null);
