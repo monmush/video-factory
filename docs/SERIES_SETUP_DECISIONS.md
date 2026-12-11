@@ -87,7 +87,7 @@ Asked by the owner 3 December: until then a Bối cảnh picture had to be made 
 - **Guards**: while a picture is made or a reference is picked the dialog cannot close or save ("Đang tạo ảnh…"); made pictures not saved ask before closing. The hold button refuses a second hold while one is running.
 - **No dead end**: a place or character can be created with no photo and given a made picture in the same dialog, also from "Thêm bối cảnh" at the staging stop; in the picker a place without a picture shows "Thêm ảnh", which opens it.
 - **Channel**: `pictures:make` (kind, text, name, model, ratio, change, reference; paid through `orderPaid`, purpose `asset-picture`, counted as library spending, logged with `assetKind`, `pictureModel`, `shape`, `fromReference`, `change`). Fixture mode: every model waits four seconds and returns the reference, or a plain grey picture at the ratio; the cost is the estimate. `places:suggest` and its suggestion chips were removed.
-- **Not verified**: the models added after the live run of 4 December 2026 (FLUX 3.1, Nano Banana 3, MAI-Image 2.7, MAI-Image 2.7 Flash, Muse Image) have not run, and GPT Image 2.6 with a reference and at 1:1 and 16:9 is unmeasured.
+- **Not verified**: the models added after the live run of 4 December 2026 (FLUX 3.1, Nano Banana 3, MAI-Image 2.7, MAI-Image 2.7 Flash, Muse Image) have not run, and GPT Image 2.6 at 1:1 and 16:9 is unmeasured. Its 9:16 prices are measured on real bills: with a reference 0.045 units (four library pictures billed $0.0438 to $0.0467), from text 0.035 units (two bills, $0.0335 and $0.0349).
 
 ## Series page layout
 
