@@ -3,8 +3,15 @@ import { picturePrice, TYPICAL_REFERENCES } from "../image-models";
 import { plannedJob } from "../job.fixture";
 import { AUTO_MODELS, unitPrice } from "../models";
 import type { JobFrame, VideoJob } from "../video-job";
-import { costToFinishUsd, frameReferences, frameUsd, stepEstimates } from "./estimate";
+import {
+  costToFinishUsd,
+  frameReferences,
+  frameUsd,
+  stepEstimates,
+  withFirstPass,
+} from "./estimate";
 import { STILL_PRICE } from "./rates";
+import { costPanel } from "./table";
 
 const placeholders = (n: number) => Array.from({ length: n }, (_, i) => `place-${i + 1}`);
 
@@ -64,5 +71,33 @@ describe("a scene picture's price", () => {
     expect(picturePrice("nano-banana-3", 8).usd).toBe(picturePrice("nano-banana-3", 1).usd);
     const row = stepEstimates(job).find((s) => s.key === `frame:${frame.id}`);
     expect(row?.picture).toBeUndefined();
+  });
+});
+
+describe("the hover of a frozen first estimate", () => {
+  const NOW = "2026-12-11T10:00:00.000Z";
+  const pictureRow = (job: VideoJob, frame: JobFrame) =>
+    costPanel(job)?.steps.find((s) => s.key === `frame:${frame.id}`);
+
+  it("shows the sum frozen with the number, not the video as it is now", () => {
+    const job = plannedJob({ ...AUTO_MODELS, image: "gpt-image" });
+    const frame = drawnFrame(job);
+    const started = withFirstPass(withReferences(job, frame, 3), NOW);
+    const changed = { ...withReferences(started, frame, 7), firstPass: started.firstPass };
+    const row = pictureRow(changed, frame);
+    expect(row?.estimateUsd).toBeCloseTo(frameUsd(started, frame), 9);
+    expect(row?.picture?.references).toBe(3);
+    expect(row?.picture?.usd).toBeCloseTo(row?.estimateUsd ?? 0, 9);
+  });
+
+  it("shows no sum for an estimate frozen before the sum was kept", () => {
+    const job = plannedJob({ ...AUTO_MODELS, image: "gpt-image" });
+    const frame = drawnFrame(job);
+    const started = withFirstPass(job, NOW);
+    const { pictures: _, ...frozenBefore } = started.firstPass ?? ({} as never);
+    const old = { ...started, firstPass: frozenBefore };
+    expect(pictureRow(started, frame)?.picture).toBeDefined();
+    expect(pictureRow(old, frame)?.picture).toBeUndefined();
+    expect(costPanel(old)?.groups.some((g) => g.picture)).toBe(false);
   });
 });

@@ -282,6 +282,7 @@ export interface FirstPass {
   unknownSteps: number;
   groups: Record<string, number | null>;
   steps: Record<string, number | null>;
+  pictures?: Record<string, PictureBreakdown>;
 }
 
 export function firstPassOf(job: VideoJob, at: string): FirstPass {
@@ -297,6 +298,7 @@ export function firstPassOf(job: VideoJob, at: string): FirstPass {
     unknownSteps: steps.filter((s) => s.usd === null).length,
     groups,
     steps: Object.fromEntries(steps.map((s) => [s.key, s.usd])),
+    pictures: Object.fromEntries(steps.flatMap((s) => (s.picture ? [[s.key, s.picture]] : []))),
   };
 }
 
