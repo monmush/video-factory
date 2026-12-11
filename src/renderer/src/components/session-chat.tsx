@@ -757,7 +757,7 @@ function AssistantMessage({
       )}
       {thinking && (
         <p className="flex items-center gap-2 text-muted-foreground">
-          <span className="shimmer-text" {...agentWork("chat", "Suy nghĩ")}>
+          <span className="shimmer-text" {...agentWork("chat", "Suy nghĩ", "assistant")}>
             Đang nghĩ
           </span>
           <Elapsed since={message.at} />

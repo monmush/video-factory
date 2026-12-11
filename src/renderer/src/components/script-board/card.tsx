@@ -189,7 +189,7 @@ export function ScriptCard({
     <ContextCardMenu script={script} shared={shared}>
       <article
         data-reader={script.id}
-        {...agentWork(`script:${script.id}`, writing && "Viết kịch bản")}
+        {...agentWork(`script:${script.id}`, writing && "Đang viết lời thoại", "writer")}
         className="group relative flex min-h-full flex-col"
         {...shared.dragProps(script, number)}
       >

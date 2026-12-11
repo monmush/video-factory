@@ -30,6 +30,7 @@ import { HoldButton } from "../ui/hold-button";
 import { Switch } from "../ui/switch";
 import { seriesModelsView } from "../video-model-menu";
 import { placeIn } from "../video-table";
+import { useListMotion } from "../wow/list-motion";
 import type { VideoCardOpening, VideoCardProps } from "./card";
 import { STOP_HOLD_MS, VideoCard } from "./card";
 
@@ -51,6 +52,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
     card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   const sent = sentScripts(board?.scripts, session);
   const opened = route.video ? sent.find((s) => s.id === route.video) : undefined;
+  useListMotion(list, !opened);
   useEffect(() => {
     if (!revealId || opened) return;
     const card = cardOf(revealId);

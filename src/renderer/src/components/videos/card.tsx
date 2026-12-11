@@ -305,10 +305,12 @@ export function VideoCard({
   return (
     <li
       data-video-card={script.id}
+      data-motion-key={script.id}
       className={cn(!place && "scroll-mt-16 rounded-xl border bg-card p-4")}
       {...agentWork(
         `staging:${script.id}`,
         staging.status === "staging" && (job?.planningSteps?.at(-1) ?? "Đọc kịch bản"),
+        "director",
       )}
     >
       {place ? (

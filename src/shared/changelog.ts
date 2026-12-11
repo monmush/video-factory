@@ -5,6 +5,7 @@ export interface Release {
 }
 
 export const nextBuildChanges: string[] = [
+  "Chế độ wow mới: các agent bay ra làm việc, chỗ đang làm sáng lên theo màu từng agent.",
   "Cài đặt đổi tên vài mục: AI Provider, Log file và Xuất toàn bộ dữ liệu sử dụng.",
   "Bảng Tính năng mới chỉ hiện năm thay đổi chính của bản mới nhất; các bản cũ gập lại, bấm để mở.",
   "Menu mô hình ảnh chia hai nhóm Tiêu chuẩn và Tiết kiệm, mỗi nhóm có một mô hình Đề xuất, và có thêm FLUX 3.1 Fast, Muse Image, MAI-Image 2.7 giá rẻ hơn.",

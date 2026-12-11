@@ -85,6 +85,7 @@ function ScriptRow({ entry, number, ...shared }: SharedProps & { entry: Stack; n
         number={number}
         data-card
         data-script-id={script.id}
+        {...agentWork(`script:${script.id}`, writing && "Đang viết lời thoại", "writer")}
         className={cn(
           "group relative",
           shared.selected.includes(script.id) && "bg-accent/60",
@@ -111,7 +112,6 @@ function ScriptRow({ entry, number, ...shared }: SharedProps & { entry: Stack; n
         }
       >
         <span
-          {...agentWork(`script:${script.id}`, writing && "Viết kịch bản")}
           className={cn(LINE_CELL, "min-w-0 truncate text-muted-foreground", writing && "shimmer")}
         >
           {script.status === "failed" ? "Chưa viết được." : (firstLine ?? "Đang viết…")}

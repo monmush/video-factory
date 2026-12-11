@@ -20,7 +20,6 @@ import { usePersistentNumber, usePersistentToggle } from "@/lib/shell-state";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/lib/workspace";
 import { OnboardingScreen } from "@/screens/onboarding";
-import { AgentCursors } from "./agent-cursors";
 import { AssetsSidebar } from "./assets-sidebar";
 import { Breadcrumb } from "./breadcrumb";
 import { ChangelogDialog, useUnseenChanges } from "./changelog-dialog";
@@ -29,6 +28,7 @@ import { SessionChat } from "./session-chat";
 import { Sidebar } from "./sidebar";
 import { Button } from "./ui/button";
 import { UsageDialog } from "./usage-dialog";
+import { WowStage } from "./wow/stage";
 
 const CLEAR_OF_MAC_TRAFFIC_LIGHTS = "pl-[78px]";
 
@@ -144,7 +144,7 @@ function Shell() {
       />
       <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
       <ChangelogDialog open={changelogOpen} onOpenChange={setChangelogOpen} />
-      <AgentCursors />
+      <WowStage />
 
       <aside
         className={cn("relative min-h-0", !showSidebar && "invisible")}
