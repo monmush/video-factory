@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { plannedJob, running } from "../../shared/job.fixture";
+import { rejectedAttemptLine } from "../../shared/prompt-text";
 import {
   nextActions,
   settle,
   stillKeptWithFlag,
   stillRefused,
+  stillToDrawAgain,
   type VideoJob,
 } from "../../shared/video-job";
 import {
@@ -63,48 +65,94 @@ describe("a flagged picture", () => {
     problem: "1 readable face, should show none",
     facesShown: facesWhereNoneBelong({ kind: "wide" }, { people: 1, faces: 1 }, 0),
   };
+  const lettering: StillCheck = { problem: "unexpected text OPEN", facesShown: false };
 
-  function firstLook(check: StillCheck, speakerUnseen: boolean): VideoJob {
+  const wideOf = (job: VideoJob) => {
+    const wide = job.frames.find((f) => f.kind === "wide");
+    if (!wide) throw new Error("no master picture");
+    return wide;
+  };
+
+  function videoMaking(speakerUnseen: boolean): VideoJob {
     const planned = plannedJob();
-    const job = running(speakerUnseen ? { ...planned, speechReadOnly: true } : planned);
-    const frame = job.frames.find((f) => f.kind === "wide");
-    if (!frame) throw new Error("no master picture");
+    return running(speakerUnseen ? { ...planned, speechReadOnly: true } : planned);
+  }
+
+  function looked(job: VideoJob, check: StillCheck, autoFix: boolean): VideoJob {
+    const frame = wideOf(job);
     const returned = { ...frame, requestId: "r1", resultUrl: "u1" };
+    const situation = { redone: Boolean(frame.redone), speakerUnseen: Boolean(job.speechReadOnly) };
+    const verdict = stillVerdict(check, { ...situation, autoFix });
     const after =
-      stillVerdict(check, speakerUnseen) === "refuse"
-        ? stillRefused(returned, FACE_STILL_SHOWN)
-        : stillKeptWithFlag({ ...returned, file: "wide.png" }, check.problem ?? "", "gpt-image");
+      verdict === "draw-again"
+        ? stillToDrawAgain(returned, check.problem ?? "", "gpt-image")
+        : verdict === "refuse"
+          ? stillRefused(returned, FACE_STILL_SHOWN)
+          : stillKeptWithFlag({ ...returned, file: "wide.png" }, check.problem ?? "", "gpt-image");
     return settle({ ...job, frames: job.frames.map((f) => (f.id === frame.id ? after : f)) });
   }
 
-  const wideOf = (job: VideoJob) => job.frames.find((f) => f.kind === "wide");
+  const ordersAgain = (job: VideoJob) =>
+    nextActions(job, new Set()).some((a) => a.kind === "frame" && a.frame === wideOf(job).id);
 
-  it("is kept with its flag the first time, and nothing new is ordered for it", () => {
-    const job = firstLook({ problem: "unexpected text OPEN", facesShown: false }, false);
-    const wide = wideOf(job);
-    expect(wide).toMatchObject({
-      file: "wide.png",
-      requestId: "r1",
-      check: "unexpected text OPEN",
+  describe("with Tự sửa ảnh off", () => {
+    it("is kept with its flag the first time, and nothing new is ordered for it", () => {
+      const job = looked(videoMaking(false), lettering, false);
+      expect(wideOf(job)).toMatchObject({
+        file: "wide.png",
+        requestId: "r1",
+        check: "unexpected text OPEN",
+      });
+      expect(ordersAgain(job)).toBe(false);
+      expect(job.status).toBe("running");
     });
-    expect(nextActions(job, new Set())).not.toContainEqual(
-      expect.objectContaining({ frame: wide?.id }),
-    );
-    expect(job.status).toBe("running");
+
+    it("keeps a face in a video whose people are on screen", () => {
+      expect(wideOf(looked(videoMaking(false), face, false)).check).toBe(face.problem);
+    });
+
+    it("stops a video whose speaker is never seen at the first face, and asks for the picture again", () => {
+      const job = looked(videoMaking(true), face, false);
+      expect(job.status).toBe("failed");
+      expect(job.error).toBe(FACE_STILL_SHOWN);
+      expect(wideOf(job).file).toBeUndefined();
+    });
+
+    it("keeps a picture in such a video whose only problem is not a face", () => {
+      expect(wideOf(looked(videoMaking(true), lettering, false)).file).toBe("wide.png");
+    });
   });
 
-  it("keeps a face in a video whose people are on screen", () => {
-    expect(wideOf(firstLook(face, false))?.check).toBe(face.problem);
-  });
+  describe("with Tự sửa ảnh on", () => {
+    it("orders the picture once more, telling the model what was wrong", () => {
+      const job = looked(videoMaking(false), lettering, true);
+      const wide = wideOf(job);
+      expect(wide.file).toBeUndefined();
+      expect(wide.requestId).toBeUndefined();
+      expect(ordersAgain(job)).toBe(true);
+      expect(rejectedAttemptLine(wide)).toContain("unexpected text OPEN");
+    });
 
-  it("stops a video whose speaker is never seen at the first face, and asks for the picture again", () => {
-    const job = firstLook(face, true);
-    expect(job.status).toBe("failed");
-    expect(job.error).toBe(FACE_STILL_SHOWN);
-    expect(wideOf(job)?.file).toBeUndefined();
-  });
+    it("keeps the second flagged picture with its flag and orders nothing more", () => {
+      const twice = looked(looked(videoMaking(false), lettering, true), lettering, true);
+      expect(wideOf(twice)).toMatchObject({ file: "wide.png", check: "unexpected text OPEN" });
+      expect(ordersAgain(twice)).toBe(false);
+      expect(twice.status).toBe("running");
+    });
 
-  it("keeps a picture in such a video whose only problem is not a face", () => {
-    expect(stillVerdict({ problem: "unexpected text OPEN", facesShown: false }, true)).toBe("keep");
+    it("draws a face again before refusing it in a video whose speaker is never seen", () => {
+      const once = looked(videoMaking(true), face, true);
+      expect(once.status).toBe("running");
+      expect(ordersAgain(once)).toBe(true);
+      const twice = looked(once, face, true);
+      expect(twice.status).toBe("failed");
+      expect(twice.error).toBe(FACE_STILL_SHOWN);
+    });
+
+    it("keeps a second face in a video whose people are on screen", () => {
+      const twice = looked(looked(videoMaking(false), face, true), face, true);
+      expect(wideOf(twice).check).toBe(face.problem);
+      expect(twice.status).toBe("running");
+    });
   });
 });

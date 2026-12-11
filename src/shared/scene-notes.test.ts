@@ -12,6 +12,7 @@ import {
   settle,
   stepReportedFailure,
   stillKeptWithFlag,
+  stillToDrawAgain,
   type VideoJob,
 } from "./video-job";
 
@@ -119,6 +120,28 @@ describe("what the scene's picture says happened", () => {
         "Hình vẽ sai số người, hãy xem lại hình này.",
       ]);
     }
+  });
+
+  it("says a still was drawn again, and asks to look at the second when it was flagged too", () => {
+    const job = made();
+    const frame = frameFor(job, spokenShot(job));
+    const redrawn: VideoJob = {
+      ...job,
+      frames: job.frames.map((f) => {
+        if (f.id !== frame?.id) return f;
+        const again = stillToDrawAgain(f, "2 people", "gpt-image", NOW);
+        return stillKeptWithFlag(
+          { ...again, file: "x.png" },
+          "unexpected text 'SALE'",
+          "gpt-image",
+          NOW,
+        );
+      }),
+    };
+    expect(sceneNotes(redrawn, spokenShot(redrawn))).toEqual([
+      "Hình vẽ sai số người nên đã vẽ lại.",
+      "GPT Image 2.6 tự thêm chữ vào hình, hãy xem lại hình này.",
+    ]);
   });
 
   it("still says an older video's still was drawn again", () => {

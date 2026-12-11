@@ -24,7 +24,7 @@ export const nextBuildChanges: string[] = [
   "Giá mỗi ảnh cảnh nay tính theo số ảnh tham chiếu; rê chuột vào giá để xem cách tính.",
   "Thống kê báo khi số dư thật giảm khác với số ứng dụng ghi.",
   "Giá ước tính của clip nay theo hóa đơn thật gần đây.",
-  "Ảnh bị đánh dấu không còn tự làm lại; bạn tự quyết định có làm lại hay không.",
+  "Ảnh bị đánh dấu không còn tự làm lại, trừ khi bạn bật Tự sửa ảnh ở bước Video.",
   "Nhân vật được yêu cầu nhìn vào máy quay không còn bị đánh dấu nhìn sai hướng.",
   "Lời thoại trên ảnh cảnh hiện tối đa bốn dòng.",
 ];

@@ -50,11 +50,12 @@ let cache: Workspace | null = null;
 
 function withoutOldSessionFields(session: Session): Session {
   if (!session.settings) return session;
-  const { productMix, subtitles } = session.settings;
+  const { productMix, subtitles, autoFixPictures } = session.settings;
   const { settings: _, ...rest } = session;
   const settings: SessionSettings = {
     ...(productMix ? { productMix } : {}),
     ...(subtitles === false ? { subtitles } : {}),
+    ...(autoFixPictures === true ? { autoFixPictures } : {}),
   };
   return Object.keys(settings).length ? { ...rest, settings } : rest;
 }
@@ -345,6 +346,7 @@ export function updateSession(input: {
   settings?: {
     productMix?: ProductMix | null;
     subtitles?: false | null;
+    autoFixPictures?: true | null;
   };
 }): Promise<Session> {
   return mutate((ws) => {
@@ -374,6 +376,8 @@ export function updateSession(input: {
       recordMix(session, next.productMix ?? null);
       if (input.settings.subtitles === false) next.subtitles = false;
       else if (input.settings.subtitles === null) delete next.subtitles;
+      if (input.settings.autoFixPictures === true) next.autoFixPictures = true;
+      else if (input.settings.autoFixPictures === null) delete next.autoFixPictures;
       if (Object.keys(next).length) session.settings = next;
       else delete session.settings;
     }

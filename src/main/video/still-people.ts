@@ -32,10 +32,22 @@ export interface StillCheck {
 
 export const NO_PROBLEM: StillCheck = { problem: null, facesShown: false };
 
-export type StillVerdict = "keep" | "refuse";
+export type StillVerdict = "keep" | "draw-again" | "refuse";
 
-export const stillVerdict = (check: StillCheck, speakerUnseen: boolean): StillVerdict =>
-  check.problem && speakerUnseen && check.facesShown ? "refuse" : "keep";
+export interface StillSituation {
+  redone: boolean;
+  autoFix: boolean;
+  speakerUnseen: boolean;
+}
+
+export function stillVerdict(
+  check: StillCheck,
+  { redone, autoFix, speakerUnseen }: StillSituation,
+): StillVerdict {
+  if (!check.problem) return "keep";
+  if (autoFix && !redone) return "draw-again";
+  return speakerUnseen && check.facesShown ? "refuse" : "keep";
+}
 
 export const FACE_STILL_SHOWN = "Ảnh vẫn lộ mặt. Hãy làm lại ảnh này.";
 

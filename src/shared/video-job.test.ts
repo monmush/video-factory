@@ -5,6 +5,7 @@ import type { ScriptLine } from "./ipc";
 import { finished, NOW, placed, plannedJob, running, spoken, withStills } from "./job.fixture";
 import { ACCOUNT_REFUSED } from "./mishaps";
 import { keepsRunnerBusy, sentRequests } from "./paid-work";
+import { rejectedAttemptLine } from "./prompt-text";
 import type { JobSegment } from "./speech";
 import { retryPriceUsd } from "./video-fix";
 import {
@@ -27,6 +28,7 @@ import {
   stepGaveUp,
   stepReportedFailure,
   stepThrew,
+  stillToDrawAgain,
   stopJob,
   type VideoJob,
 } from "./video-job";
@@ -331,34 +333,19 @@ describe("jobs saved before there was one way of making videos", () => {
     expect(frameFor(j, j.shots[0] as JobShot)?.file).toBe("frame-a.png");
   });
 
-  it("a picture saved waiting for its automatic redraw is drawn once more, without the old flag", () => {
+  it("a picture saved waiting for its automatic redraw is still drawn after a restart, telling the model what was wrong", () => {
     const job = running(plannedJob());
     const wide = job.frames.find((f) => f.kind === "wide");
     const saved = {
       ...job,
       frames: job.frames.map((f) =>
-        f.id === wide?.id ? { ...f, redone: true, check: "unexpected text OPEN" } : f,
+        f.id === wide?.id ? stillToDrawAgain(f, "unexpected text OPEN", "gpt-image") : f,
       ),
     };
     const loaded = roundTrip(saved);
     const frame = loaded.frames.find((f) => f.id === wide?.id);
-    expect(frame).not.toHaveProperty("redone");
-    expect(frame?.check).toBeUndefined();
+    expect(rejectedAttemptLine(frame ?? {})).toContain("unexpected text OPEN");
     expect(nextActions(loaded, new Set())).toContainEqual({ kind: "frame", frame: wide?.id });
-  });
-
-  it("a picture kept after its automatic redraw keeps its flag", () => {
-    const job = running(withStills(plannedJob()));
-    const wide = job.frames.find((f) => f.kind === "wide");
-    const saved = {
-      ...job,
-      frames: job.frames.map((f) =>
-        f.id === wide?.id ? { ...f, redone: true, check: "unexpected text OPEN" } : f,
-      ),
-    };
-    const frame = roundTrip(saved).frames.find((f) => f.id === wide?.id);
-    expect(frame).not.toHaveProperty("redone");
-    expect(frame?.check).toBe("unexpected text OPEN");
   });
 });
 

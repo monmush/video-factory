@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { redoFits } from "../../../shared/cost/ceiling";
 import { STEP } from "../../../shared/cost/charges";
 import { frameUsd } from "../../../shared/cost/estimate";
 import { PLACE_PICTURE_STEP, placePictureToMake } from "../../../shared/cost/place-picture-cost";
@@ -31,6 +32,7 @@ import {
   stillKeptWithFlag,
   stillModelId,
   stillRefused,
+  stillToDrawAgain,
   type VideoJob,
 } from "../../../shared/video-job";
 import { getBoard } from "../../board";
@@ -72,10 +74,11 @@ import {
   sentAgainAfterBusyAnswer,
   uncertainSubmission,
 } from "./plumbing";
-import { heldForAnotherVideo } from "./slots";
+import { heldForAnotherVideo, underwayOf } from "./slots";
 import {
   actionsHeldUntil,
   assets,
+  clipRatesNow,
   frameFile,
   jobDir,
   jobKey,
@@ -438,6 +441,27 @@ async function fixtureStill(job: VideoJob, frame: JobFrame): Promise<string | un
   return inputs && image ? join(assetDir(inputs.place.id), image.file) : undefined;
 }
 
+async function autoFixWanted(sessionId: string): Promise<boolean> {
+  const session = (await getWorkspace()).sessions.find((s) => s.id === sessionId);
+  return Boolean(session?.settings?.autoFixPictures);
+}
+
+async function drewAgain(key: string, frameId: string, problem: string): Promise<boolean> {
+  let drawn = false;
+  await update(key, (j) => {
+    if (j.status !== "running") return j;
+    const next = {
+      ...j,
+      frames: j.frames.map((f) =>
+        f.id === frameId ? stillToDrawAgain(f, problem, frameModelId(j, f)) : f,
+      ),
+    };
+    drawn = redoFits(next, { frame: frameId }, underwayOf(key), clipRatesNow());
+    return drawn ? next : j;
+  });
+  return drawn;
+}
+
 export async function runPollFrame(key: string, job: VideoJob, frameId: string) {
   const frame = job.frames.find((f) => f.id === frameId);
   if (!frame?.requestId) return;
@@ -503,7 +527,15 @@ export async function runPollFrame(key: string, job: VideoJob, frameId: string) 
         )
       : NO_PROBLEM;
     problem = check.problem;
-    if (stillVerdict(check, Boolean(job.speechReadOnly)) === "refuse") {
+    const situation = { redone: Boolean(frame.redone), speakerUnseen: Boolean(job.speechReadOnly) };
+    const autoFix = await autoFixWanted(job.sessionId);
+    if (
+      stillVerdict(check, { ...situation, autoFix }) === "draw-again" &&
+      (await drewAgain(key, frameId, check.problem ?? ""))
+    ) {
+      return;
+    }
+    if (stillVerdict(check, { ...situation, autoFix: false }) === "refuse") {
       await update(key, (j) => ({
         ...j,
         frames: j.frames.map((f) => (f.id === frameId ? stillRefused(f, FACE_STILL_SHOWN) : f)),

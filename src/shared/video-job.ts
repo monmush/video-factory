@@ -237,6 +237,7 @@ export interface JobFrame {
   costBilled?: boolean;
   busyAnswers?: number;
   retried: boolean;
+  redone?: boolean;
   check?: string;
   mishaps?: Mishap[];
   error?: string;
@@ -955,22 +956,8 @@ function withMishapsOfOldJobs(job: VideoJob): VideoJob {
   };
 }
 
-type FrameSavedWithRedo = JobFrame & { redone?: boolean };
-
-function withoutAutomaticRedo(frame: FrameSavedWithRedo): JobFrame {
-  if (!("redone" in frame)) return frame;
-  const { redone, check, ...rest } = frame;
-  const waitingForTheRedo = redone && !frame.file;
-  return waitingForTheRedo || check === undefined ? rest : { ...rest, check };
-}
-
-const withoutAutomaticRedos = (job: VideoJob): VideoJob => ({
-  ...job,
-  frames: job.frames.map(withoutAutomaticRedo),
-});
-
 export const migrateJob = (raw: unknown): VideoJob =>
-  withoutAutomaticRedos(withMishapsOfOldJobs(withCurrentModels(migratedVersion(raw as SavedJob))));
+  withMishapsOfOldJobs(withCurrentModels(migratedVersion(raw as SavedJob)));
 
 export function stopJob(job: VideoJob, now: string): VideoJob {
   if (job.status !== "running" && job.status !== "waiting") return job;
@@ -1459,6 +1446,22 @@ export function wentOffline(
 
 export const waitLine = (offline: VideoJob["offline"]) =>
   offline?.busy ? SERVICE_BUSY_MESSAGE : OFFLINE_MESSAGE;
+
+export const stillToDrawAgain = (
+  frame: JobFrame,
+  problem: string,
+  model?: string,
+  at = new Date().toISOString(),
+): JobFrame => ({
+  ...withMishaps(frame, stillProblemMishaps(problem), at, model),
+  redone: true,
+  check: problem,
+  requestId: undefined,
+  resultUrl: undefined,
+  submittedAt: undefined,
+  costUsd: undefined,
+  costBilled: undefined,
+});
 
 export const stillKeptWithFlag = (
   frame: JobFrame,

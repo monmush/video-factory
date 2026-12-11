@@ -41,6 +41,11 @@ export const speakPrompt = (listening: boolean, ambient: string | undefined, ext
 export const correctionLine = (note?: string) =>
   note ? `Important correction, follow it exactly: ${note}` : "";
 
+export const rejectedAttemptLine = (frame: { redone?: boolean; check?: string }) =>
+  frame.redone && frame.check
+    ? `A previous attempt was rejected because it showed: ${frame.check}. Avoid that.`
+    : "";
+
 export const withCorrection = (prompt: string, note?: string) =>
   [prompt, correctionLine(note)].filter(Boolean).join(" ");
 

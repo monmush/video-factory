@@ -17,6 +17,7 @@ import {
   PRODUCT_IN_THE_SCENE,
   PRODUCT_PHOTO_PEOPLE,
   productSizeSentence,
+  rejectedAttemptLine,
   withCorrection,
 } from "../../shared/prompt-text";
 import { type Gaze, type ShotPlan, withoutProducts } from "../../shared/shot-plan";
@@ -241,7 +242,7 @@ export async function submitFrame(
     return `fixture-${randomUUID()}`;
   }
   const { paths, prompt } = frameRequest(job, frame, inputs);
-  prompt.push(correctionLine(frame.note));
+  prompt.push(rejectedAttemptLine(frame), correctionLine(frame.note));
   const client = await fal();
   const urls = await uploadImages(client, paths);
   const model = stillModel(job, frame);
@@ -411,7 +412,8 @@ async function resolveInput(
 
 function withCorrections(input: Record<string, unknown>, frame: JobFrame): Record<string, unknown> {
   if (typeof input.prompt !== "string") return input;
-  return { ...input, prompt: withCorrection(input.prompt, frame.note) };
+  const prompt = [input.prompt, rejectedAttemptLine(frame)].filter(Boolean).join(" ");
+  return { ...input, prompt: withCorrection(prompt, frame.note) };
 }
 
 function stillRequest(

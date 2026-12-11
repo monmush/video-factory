@@ -47,6 +47,7 @@ export interface Series {
 export interface SessionSettings {
   productMix?: ProductMix;
   subtitles?: false;
+  autoFixPictures?: true;
 }
 
 export interface Session {

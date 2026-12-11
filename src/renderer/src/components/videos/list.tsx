@@ -2,7 +2,7 @@ import { scriptNumber } from "@shared/board";
 import { spentUsd } from "@shared/cost/charges";
 import { estimateText } from "@shared/cost/table";
 import { formatCost } from "@shared/credits";
-import type { Script, Session } from "@shared/ipc";
+import type { IpcContract, Script, Session } from "@shared/ipc";
 import { orderOpen, usedUsd, type VideoOrder } from "@shared/make-order";
 import type { SeriesModels } from "@shared/models";
 import { makingVideo } from "@shared/paid-work";
@@ -28,6 +28,7 @@ import { stagingText, useMakeVideos } from "../ready-check";
 import { Button } from "../ui/button";
 import { HoldButton } from "../ui/hold-button";
 import { Switch } from "../ui/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { seriesModelsView } from "../video-model-menu";
 import { placeIn } from "../video-table";
 import type { VideoCardOpening, VideoCardProps } from "./card";
@@ -112,6 +113,7 @@ export function VideosList({ sessionId }: { sessionId: string }) {
         <Page className="pt-2">
           <SettingsStrip>
             <SubtitlesSwitch sessionId={sessionId} on={subtitles} />
+            <AutoFixSwitch sessionId={sessionId} on={Boolean(session.settings?.autoFixPictures)} />
             <SeriesModelsChip sessionId={sessionId} />
             {progress && <BatchProgress progress={progress} onShowFailed={showFailed} />}
           </SettingsStrip>
@@ -262,28 +264,64 @@ function BatchProgress({
   );
 }
 
-function SubtitlesSwitch({ sessionId, on }: { sessionId: string; on: boolean }) {
+type SettingsChange = NonNullable<IpcContract["session:update"]["args"][0]["settings"]>;
+
+function SessionSwitch({
+  sessionId,
+  label,
+  on,
+  change,
+}: {
+  sessionId: string;
+  label: string;
+  on: boolean;
+  change: (checked: boolean) => SettingsChange;
+}) {
   const { error, run } = useAction();
   const id = useId();
   return (
     <span className="flex items-center gap-2">
       <label htmlFor={id} className="cursor-pointer text-muted-foreground">
-        Phụ đề
+        {label}
       </label>
       <Switch
         id={id}
         checked={on}
         onCheckedChange={(checked) =>
-          run(() =>
-            api.invoke("session:update", {
-              id: sessionId,
-              settings: { subtitles: checked ? null : false },
-            }),
-          )
+          run(() => api.invoke("session:update", { id: sessionId, settings: change(checked) }))
         }
       />
       {error && <span className="text-destructive-foreground">{error}</span>}
     </span>
+  );
+}
+
+function SubtitlesSwitch({ sessionId, on }: { sessionId: string; on: boolean }) {
+  return (
+    <SessionSwitch
+      sessionId={sessionId}
+      label="Phụ đề"
+      on={on}
+      change={(checked) => ({ subtitles: checked ? null : false })}
+    />
+  );
+}
+
+function AutoFixSwitch({ sessionId, on }: { sessionId: string; on: boolean }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />}>
+        <SessionSwitch
+          sessionId={sessionId}
+          label="Tự sửa ảnh"
+          on={on}
+          change={(checked) => ({ autoFixPictures: checked ? true : null })}
+        />
+      </TooltipTrigger>
+      <TooltipPopup side="bottom" align="center" className="max-w-64 text-xs">
+        Ảnh bị đánh dấu được làm lại một lần. Mỗi lần làm lại tốn thêm tiền một ảnh.
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 
