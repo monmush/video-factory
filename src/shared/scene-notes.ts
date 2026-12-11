@@ -70,6 +70,8 @@ function cause(kind: MishapKind, made: Made, model: string | undefined): string 
       return "Không vẽ được hình như dàn dựng, dùng cách vẽ đơn giản hơn";
     case "held":
       return "Lời mới dài hơn cảnh này nên cảnh dừng hình ở cuối, hãy xem lại cảnh này";
+    case "account":
+      return "Tài khoản bị từ chối";
   }
 }
 

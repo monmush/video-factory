@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { costToFinishUsd, shotEstimateUsd } from "./cost/estimate";
 import type { ScriptLine } from "./ipc";
 import { finished, NOW, placed, plannedJob, running, spoken, withStills } from "./job.fixture";
+import { ACCOUNT_REFUSED } from "./mishaps";
 import { keepsRunnerBusy, sentRequests } from "./paid-work";
+import type { JobSegment } from "./speech";
 import { retryPriceUsd } from "./video-fix";
 import {
   frameFor,
@@ -23,6 +25,7 @@ import {
   shotFailed,
   stepGaveUp,
   stepReportedFailure,
+  stepThrew,
   stopJob,
   type VideoJob,
 } from "./video-job";
@@ -582,5 +585,47 @@ describe("a paid result the app could not save", () => {
   it("never touches a step that has moved on to another request", () => {
     const j = clipAnswered();
     expect(localWorkFailed(j, { shot: MOVING }, "older", "disk full")).toEqual(j);
+  });
+});
+
+describe("an account the provider refuses", () => {
+  const T0 = Date.parse(NOW);
+  const REASON = "User is locked. Reason: Exhausted balance.";
+  const answered = (status: number) => Object.assign(new Error(REASON), { status });
+  const ready = () => running(withStills(plannedJob()));
+  const firstSegment = (job: VideoJob) => job.segments?.[0] as JobSegment;
+  const sendsSegment = (job: VideoJob, id: string) =>
+    nextActions(job, new Set()).some((a) => a.kind === "submit-segment" && a.segment === id);
+
+  it("fails the clip at once with a plain message, keeping the provider's words for the log", () => {
+    const job = ready();
+    const id = firstSegment(job).id;
+    expect(firstSegment(job)).toMatchObject({ state: "queued", retried: false });
+    const refused = stepThrew(job, { segment: id }, answered(403), T0);
+    expect(firstSegment(refused)).toMatchObject({ state: "failed", error: ACCOUNT_REFUSED });
+    expect(firstSegment(refused).mishaps).toEqual([
+      expect.objectContaining({ kind: "account", detail: REASON }),
+    ]);
+    expect(sendsSegment(refused, id)).toBe(false);
+    expect(refused.offline).toBeUndefined();
+  });
+
+  it("sends the clip again when the operator retries", () => {
+    const job = ready();
+    const segment = firstSegment(job);
+    const refused = stepThrew(job, { segment: segment.id }, answered(403), T0);
+    const retried = retryShot({ ...refused, status: "failed" }, segment.speakerShot as number, NOW);
+    expect(firstSegment(retried)).toMatchObject({ state: "queued", error: undefined });
+  });
+
+  it("leaves a refused request and a provider failure on their old path", () => {
+    const job = ready();
+    const id = firstSegment(job).id;
+    const unprocessable = firstSegment(stepThrew(job, { segment: id }, answered(422), T0));
+    expect(unprocessable).toMatchObject({ state: "queued", retried: true });
+    expect(unprocessable.mishaps?.map((m) => m.kind)).not.toContain("account");
+    const busy = stepThrew(job, { segment: id }, answered(500), T0);
+    expect(busy.offline).toBeDefined();
+    expect(firstSegment(busy).state).toBe("queued");
   });
 });

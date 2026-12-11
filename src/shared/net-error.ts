@@ -82,6 +82,18 @@ export function providerBusy(error: unknown): boolean {
   return false;
 }
 
+const ACCOUNT_REFUSED_STATUS = new Set([401, 403]);
+
+export function accountRefused(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current && typeof current === "object"; depth++) {
+    const e = current as ErrorLike;
+    if (typeof e.status === "number") return ACCOUNT_REFUSED_STATUS.has(e.status);
+    current = e.cause;
+  }
+  return false;
+}
+
 export const OFFLINE_MESSAGE = "Mất kết nối, sẽ thử lại";
 
 export const SERVICE_BUSY_MESSAGE = "Dịch vụ đang bận, đang thử lại";

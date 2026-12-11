@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
-import {
-  billedUnitsTrusted,
-  listUnitPriceUsd,
-  type ResultCost,
-  resultCost,
-} from "../shared/cost/rates";
-import { isNetworkError } from "../shared/net-error";
+import { listUnitPriceUsd, type ResultCost, resultCost } from "../shared/cost/rates";
+import { ACCOUNT_REFUSED } from "../shared/mishaps";
+import { accountRefused, isNetworkError } from "../shared/net-error";
 import {
   downloadFailedMessage,
   type RequestKind,
@@ -17,6 +13,7 @@ import {
   billableUnits,
   type CancelOutcome,
   cancelOutcome,
+  errorMessage,
   failedBrieflyInStatus,
   failureInStatus,
   outcomeOnceStarted,
@@ -27,6 +24,7 @@ import {
 import { type PaidQueue, submitPaid } from "./paid-submit";
 import { type falClient, getKey } from "./providers";
 import { closeSettledAttempt, openAttempt } from "./submit-attempts";
+import { unitPriceKeeper } from "./unit-price-keeper";
 import { logRequestUsageOnce, recordFailed, recordSubmitted } from "./usage";
 
 export type Fal = Awaited<ReturnType<typeof falClient>>;
@@ -43,39 +41,24 @@ async function falKey(): Promise<string> {
   return key;
 }
 
-const unitPrices = new Map<string, number>();
+const PRICE_LIST_URL = "https://api.fal.ai/v1/models/pricing";
 
-async function unitPriceUsd(endpoint: string): Promise<number | null> {
-  const known = unitPrices.get(endpoint);
-  if (known !== undefined) return known;
+async function fetchUnitPriceUsd(endpoint: string): Promise<number | null> {
+  const url = new URL(PRICE_LIST_URL);
+  url.searchParams.set("endpoint_id", endpoint);
   try {
-    const res = await fetch("https://api.fal.ai/v1/models/pricing/estimate", {
-      method: "POST",
-      headers: { Authorization: `Key ${await falKey()}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        estimate_type: "unit_price",
-        endpoints: { [endpoint]: { unit_quantity: 1 } },
-      }),
+    const res = await fetch(url, {
+      headers: { Authorization: `Key ${await falKey()}`, Accept: "application/json" },
       signal: AbortSignal.timeout(PRICE_TIMEOUT_MS),
     });
-    const price = res.ok ? unitPriceFrom(await res.json()) : null;
-    if (price !== null) {
-      unitPrices.set(endpoint, price);
-      return price;
-    }
+    return res.ok ? unitPriceFrom(await res.json(), endpoint) : null;
   } catch (error) {
     console.warn("[fal] unit price lookup:", (error as Error).message);
+    return null;
   }
-  return listUnitPriceUsd(endpoint);
 }
 
-function errorMessage(body: unknown, status: number): string {
-  const b = (body ?? {}) as { detail?: unknown; message?: unknown };
-  if (typeof b.detail === "string") return b.detail;
-  if (typeof b.message === "string") return b.message;
-  if (b.detail !== undefined) return JSON.stringify(b.detail);
-  return `Lỗi ${status}`;
-}
+const unitPriceUsd = unitPriceKeeper(fetchUnitPriceUsd, listUnitPriceUsd, Date.now);
 
 const FAILED_IN_STATUS = 200;
 
@@ -86,6 +69,18 @@ export class ResultRejected extends Error {
     readonly busy = false,
   ) {
     super(message);
+  }
+}
+
+export const accountRefusedOnSend = (error: unknown) =>
+  !(error instanceof ResultRejected) && accountRefused(error);
+
+export async function sayingAccountRefusal<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (accountRefusedOnSend(error)) throw new Error(ACCOUNT_REFUSED, { cause: error });
+    throw error;
   }
 }
 
@@ -124,9 +119,7 @@ async function costOf(
   calculatedUsd: number | null,
   billedUnits: number | null,
 ): Promise<ResultCost> {
-  if (billedUnits === null || !billedUnitsTrusted(endpoint)) {
-    return resultCost(calculatedUsd, null, null);
-  }
+  if (billedUnits === null) return resultCost(calculatedUsd, null, null);
   return resultCost(calculatedUsd, billedUnits, await unitPriceUsd(endpoint));
 }
 

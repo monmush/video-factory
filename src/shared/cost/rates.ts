@@ -80,37 +80,6 @@ export const LIST_UNIT_PRICE_USD: Readonly<Record<string, number>> = {
   [VOICE_SWAP_ENDPOINT]: 0.6 / 60,
 };
 
-export const UNVERIFIED_UNIT_PRICE_ENDPOINTS: ReadonlySet<string> = new Set([
-  "alibaba/wan-3.0-prime/reference-to-video",
-  "alibaba/wan-3.0-prime/image-to-video",
-  "alibaba/happy-wan/reference-to-video",
-  "alibaba/happy-wan/image-to-video",
-  "alibaba/happy-wan/prime/reference-to-video",
-  "alibaba/happy-wan/prime/image-to-video",
-  "minimax/h3-max-turbo/reference-to-video",
-  "minimax/h3-max-turbo/image-to-video",
-  "bytedance/seedance-2.5/us/reference-to-video",
-  "bytedance/seedance-2.5/us/image-to-video",
-  "bytedance/seedance-2.5/flash/reference-to-video",
-  "bytedance/seedance-2.5/flash/image-to-video",
-  "fal-ai/vidu/q4/reference-to-video",
-  "fal-ai/vidu/q4/image-to-video",
-  "kling/v4/image-to-video",
-  "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
-  "fal-ai/veo3.1/image-to-video",
-  "fal-ai/veo3.1/fast/image-to-video",
-  "fal-ai/veo3.1/lite/image-to-video",
-  "google/gemini-omni-flash/v1.2/image-to-video",
-  "blackforestlabs/flux-3-max/image-to-video",
-  "fal-ai/pixverse/v6/image-to-video",
-  "xai/grok-imagine-video/v1.5/image-to-video",
-  "heygen/heygen-video/image-to-video",
-  "fal-ai/stable-audio-25/text-to-audio",
-]);
-
-export const billedUnitsTrusted = (endpoint: string) =>
-  !UNVERIFIED_UNIT_PRICE_ENDPOINTS.has(endpoint);
-
 export const listUnitPriceUsd = (endpoint: string): number | null =>
   LIST_UNIT_PRICE_USD[endpoint] ?? null;
 

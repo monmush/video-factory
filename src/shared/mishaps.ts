@@ -1,3 +1,5 @@
+import { accountRefused } from "./net-error";
+
 export const MISHAP_KINDS = [
   "lettering",
   "packaging",
@@ -18,6 +20,7 @@ export const MISHAP_KINDS = [
   "still-instead",
   "simpler",
   "held",
+  "account",
 ] as const;
 
 export type MishapKind = (typeof MISHAP_KINDS)[number];
@@ -26,6 +29,7 @@ export interface Mishap {
   kind: MishapKind;
   at: string;
   model?: string;
+  detail?: string;
 }
 
 export interface WithMishaps {
@@ -47,6 +51,8 @@ export const NO_SPEECH_HEARD = "Không nghe thấy lời nói trong cảnh quay"
 export const SPEECH_CUT_OFF = "Lời nói bị cắt ở cuối";
 export const TOO_LONG_TO_SAY = "Câu thoại dài quá mức tạo được";
 export const NO_MODEL_TAKES_IT = "Không mô hình nào nhận được cảnh này";
+export const ACCOUNT_REFUSED =
+  "Tài khoản tạo video bị từ chối. Kiểm tra số dư và mã sản phẩm trong Cài đặt.";
 const TIMED_OUT = /phút không có kết quả/;
 const REFUSED =
   /content[ _-]?policy|moderat|nsfw|safety|flagged|inappropriate|not allowed|prohibited|violat|refus/i;
@@ -61,6 +67,7 @@ export function mishapOfMessage(message: string): MishapKind {
 }
 
 export function mishapOfError(error: unknown): MishapKind {
+  if (accountRefused(error)) return "account";
   const message = error instanceof Error ? error.message : String(error);
   const answeredByTheProvider = typeof (error as { status?: unknown })?.status === "number";
   return answeredByTheProvider || REFUSED.test(message) ? mishapOfMessage(message) : "app";

@@ -18,6 +18,8 @@ export const nextBuildChanges: string[] = [
   "Khi Claude bên ngoài làm tiếp trong một loạt đã xong hoặc đã lưu trữ, loạt đó tự mở lại.",
   "Tắt Dùng lại tư liệu thì giá của video đã dàn dựng được tính lại ngay.",
   "Lỗi khi tải kịch bản, ghim, lưu trữ, đổi tên hay Đưa về ngân sách nay hiện ra thay vì im lặng.",
+  "Số Đã chi nay theo đúng hóa đơn thật với mọi mô hình.",
+  "Khi tài khoản tạo video bị từ chối, ứng dụng báo rõ điều đó và không thử lại vô ích.",
 ];
 
 const RELEASES: Release[] = [

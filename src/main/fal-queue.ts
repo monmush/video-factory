@@ -74,9 +74,36 @@ export function outcomeOnceStarted(queueStatus: unknown): CancelOutcome | null {
   return queueStatus === "COMPLETED" ? "completed" : "unknown";
 }
 
-export function unitPriceFrom(answer: unknown): number | null {
-  const total = (answer as { total_cost?: unknown } | null)?.total_cost;
-  return typeof total === "number" && Number.isFinite(total) && total > 0 ? total : null;
+interface ListedPrice {
+  endpoint_id?: unknown;
+  unit_price?: unknown;
+  currency?: unknown;
+}
+
+export function unitPriceFrom(answer: unknown, endpoint: string): number | null {
+  const prices = (answer as { prices?: unknown } | null)?.prices;
+  if (!Array.isArray(prices)) return null;
+  const listed = prices.find((p) => (p as ListedPrice | null)?.endpoint_id === endpoint) as
+    | ListedPrice
+    | undefined;
+  const price = listed?.unit_price;
+  const usable = typeof price === "number" && Number.isFinite(price) && price > 0;
+  return usable && listed?.currency === "USD" ? price : null;
+}
+
+export function errorMessage(body: unknown, status: number): string {
+  const b = (body ?? {}) as { detail?: unknown; message?: unknown };
+  if (typeof b.detail === "string") return b.detail;
+  if (typeof b.message === "string") return b.message;
+  if (b.detail !== undefined) return JSON.stringify(b.detail);
+  return `Lỗi ${status}`;
+}
+
+export function withProviderReason(error: unknown): unknown {
+  const answer = error as { status?: unknown; body?: unknown } | null;
+  if (typeof answer?.status !== "number") return error;
+  const status = answer.status;
+  return Object.assign(new Error(errorMessage(answer.body, status), { cause: error }), { status });
 }
 
 export function requestEndedIn(status: number, body: unknown): { busy: boolean } | null {

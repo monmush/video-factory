@@ -33,7 +33,7 @@ import {
   type VideoJob,
 } from "../../../shared/video-job";
 import { getBoard } from "../../board";
-import { UncertainSubmission } from "../../fal";
+import { accountRefusedOnSend, UncertainSubmission } from "../../fal";
 import { placeMaterialFile, recordUse } from "../../material";
 import { assetDir } from "../../media";
 import { shareFile } from "../../share-file";
@@ -198,7 +198,7 @@ export async function runFrame(key: string, job: VideoJob, frameId: string) {
     if (await sendMarked(key, frameId, drawn)) await online(key);
   } catch (error) {
     if (await uncertainSubmission(key, { frame: frameId }, error)) return;
-    if (providerBusy(error)) {
+    if (providerBusy(error) || accountRefusedOnSend(error)) {
       await update(key, (j) => stepThrew(j, { frame: frameId }, error, Date.now()));
       return;
     }
@@ -218,9 +218,12 @@ async function placeDrawnFor(key: string, job: VideoJob): Promise<VideoJob> {
   try {
     made = await pictureForPlace(job.placeId);
   } catch (error) {
-    if (error instanceof UncertainSubmission || isNetworkError(error) || providerBusy(error)) {
-      throw error;
-    }
+    const passedOn =
+      error instanceof UncertainSubmission ||
+      isNetworkError(error) ||
+      providerBusy(error) ||
+      accountRefusedOnSend(error);
+    if (passedOn) throw error;
     throw new Error(`${PLACE_PICTURE_FAILED}: ${(error as Error).message}`);
   }
   const saved = await update(key, (j) => withPlaceDrawn(j, made));

@@ -60,6 +60,7 @@ import {
 } from "./data-copy-file";
 import { describeAsset } from "./describe";
 import { devFeatures } from "./dev";
+import { sayingAccountRefusal } from "./fal";
 import { actionEvent, QUIET_CHANNELS, sessionWorkedOn } from "./ipc-activity";
 import { editLine, removeLine } from "./line-edit";
 import {
@@ -425,7 +426,9 @@ export function registerIpc() {
     if (stagedIds.length > MAX_IMPORT_PHOTOS) {
       throw new Error(`Tối đa ${MAX_IMPORT_PHOTOS} ảnh mỗi lần nhập`);
     }
-    return groupProducts(stagedIds.map((id) => imageRefPath({ source: "staged", id })));
+    return sayingAccountRefusal(
+      groupProducts(stagedIds.map((id) => imageRefPath({ source: "staged", id }))),
+    );
   });
   handle("assets:update", async (id, input) => afterAssetSaved(await updateAsset(id, input)));
   handle("assets:delete", async (id) => {
@@ -437,7 +440,9 @@ export function registerIpc() {
   });
   const askedText = (value: unknown) => (typeof value === "string" ? value : "");
   handle("assets:describe", async ({ kind, name, text, images }) =>
-    describeAsset(kind, name, askedText(text), await Promise.all(images.map(pictureRefPath))),
+    sayingAccountRefusal(
+      describeAsset(kind, name, askedText(text), await Promise.all(images.map(pictureRefPath))),
+    ),
   );
 
   handle("voices:suggest", suggestVoices);
@@ -472,7 +477,7 @@ export function registerIpc() {
   };
   handle("voices:default-take", (ask) => automaticTake(askedText(ask.text), characterOf(ask)));
   handle("voices:make", async (ask) => {
-    const take = await makeTake(voiceAskOf(ask));
+    const take = await sayingAccountRefusal(makeTake(voiceAskOf(ask)));
     followVoices();
     const url = await sampleUrl(take.file);
     if (!url) throw new Error("Không tìm thấy giọng vừa tạo");
@@ -498,13 +503,15 @@ export function registerIpc() {
       referencePath: ask.reference ? await pictureRefPath(ask.reference) : null,
     };
   };
-  handle("pictures:make", async (ask) => makePicture(await pictureOrderOf(ask)));
+  handle("pictures:make", async (ask) =>
+    sayingAccountRefusal(makePicture(await pictureOrderOf(ask))),
+  );
 
   handle("assets:check-place", ({ images }) => checkPlaceImages(images));
   handle("assets:estimate-clean", estimateClean);
   handle("assets:accept-place-finding", acceptPlaceFinding);
   handle("assets:clean-place-photo", async ({ image, finding }) =>
-    cleanPlacePhoto(await pictureRefPath(image), finding),
+    sayingAccountRefusal(cleanPlacePhoto(await pictureRefPath(image), finding)),
   );
 
   handle("material:list", listMaterial);

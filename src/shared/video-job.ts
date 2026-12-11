@@ -13,6 +13,7 @@ import {
   type Route,
 } from "./live-plan";
 import {
+  ACCOUNT_REFUSED,
   frameMishapsFromCounters,
   type Mishap,
   type MishapKind,
@@ -37,6 +38,7 @@ import {
   withModel,
 } from "./models";
 import {
+  accountRefused,
   isNetworkError,
   MAX_BUSY_ANSWERS,
   OFFLINE_MESSAGE,
@@ -1892,8 +1894,49 @@ export function withCancelAsked(job: VideoJob, step: JobStep, cancelAsked: Cance
   return { ...job, shots: job.shots.map((s) => (s.index === step.shot ? asked(s) : s)) };
 }
 
+function refusedModelAt(job: VideoJob, step: JobStep): string | undefined {
+  if ("swap" in step) return SWAP_MODEL.id;
+  if ("segment" in step) return job.segments?.find((s) => s.id === step.segment)?.model;
+  if ("frame" in step) {
+    const frame = job.frames.find((f) => f.id === step.frame);
+    return frame && frameModelId(job, frame);
+  }
+  if ("shot" in step) {
+    const shot = job.shots.find((s) => s.index === step.shot);
+    return shot && shotMakerId(job, shot);
+  }
+  return undefined;
+}
+
+function withStepMishap(job: VideoJob, step: JobStep, mishap: Mishap): VideoJob {
+  const noted = <T extends { mishaps?: Mishap[] }>(item: T): T => ({
+    ...item,
+    mishaps: [...(item.mishaps ?? []), mishap],
+  });
+  if ("segment" in step || "swap" in step) {
+    const id = "swap" in step ? step.swap : step.segment;
+    return { ...job, segments: job.segments?.map((s) => (s.id === id ? noted(s) : s)) };
+  }
+  if ("frame" in step) {
+    return { ...job, frames: job.frames.map((f) => (f.id === step.frame ? noted(f) : f)) };
+  }
+  if ("shot" in step) {
+    return { ...job, shots: job.shots.map((s) => (s.index === step.shot ? noted(s) : s)) };
+  }
+  return job;
+}
+
+function stepAccountRefused(job: VideoJob, step: JobStep, detail: string, at: string): VideoJob {
+  const model = refusedModelAt(job, step);
+  const mishap: Mishap = { kind: "account", at, ...(model ? { model } : {}), detail };
+  return withStepMishap(stepGaveUp(job, step, ACCOUNT_REFUSED), step, mishap);
+}
+
 export function stepThrew(job: VideoJob, step: JobStep, error: unknown, nowMs: number): VideoJob {
   const message = error instanceof Error ? error.message : String(error);
+  if (accountRefused(error)) {
+    return stepAccountRefused(job, step, message, new Date(nowMs).toISOString());
+  }
   const failed = () =>
     stepReportedFailure(job, step, message, mishapOfError(error), new Date(nowMs).toISOString());
   if ("sound" in step) return failed();

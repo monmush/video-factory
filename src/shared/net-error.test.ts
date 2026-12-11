@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isNetworkError, isNetworkMessage, providerBusy, retryDelayMs } from "./net-error";
+import {
+  accountRefused,
+  isNetworkError,
+  isNetworkMessage,
+  providerBusy,
+  retryDelayMs,
+} from "./net-error";
 
 const cause = (code: string) =>
   Object.assign(new Error(`getaddrinfo ${code} v3b.fal.media`), { code });
@@ -33,6 +39,20 @@ describe("telling network trouble from a failed request", () => {
     expect(providerBusy(new Error("wrapped", { cause: api(429) }))).toBe(true);
     expect(providerBusy(api(422))).toBe(false);
     expect(providerBusy(new TypeError("fetch failed", { cause: cause("ENOTFOUND") }))).toBe(false);
+  });
+
+  it("tells an account the provider refused from network trouble, a busy provider and a refused request", () => {
+    const api = (status: number) => Object.assign(new Error("User is locked"), { status });
+    expect(accountRefused(api(403))).toBe(true);
+    expect(accountRefused(api(401))).toBe(true);
+    expect(accountRefused(new Error("wrapped", { cause: api(403) }))).toBe(true);
+    expect(isNetworkError(api(403))).toBe(false);
+    expect(providerBusy(api(403))).toBe(false);
+    expect(accountRefused(api(422))).toBe(false);
+    expect(accountRefused(api(500))).toBe(false);
+    expect(accountRefused(new TypeError("fetch failed", { cause: cause("ENOTFOUND") }))).toBe(
+      false,
+    );
   });
 
   it("never mistakes a model or local error for the network", () => {
