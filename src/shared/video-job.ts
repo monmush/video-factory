@@ -202,6 +202,20 @@ export interface JobShot {
 
 export type FrameKind = "wide" | "character" | "detail" | "product";
 
+export interface FirstTake {
+  file: string;
+  check: string;
+  facesShown?: true;
+  model?: string;
+  endpoint?: string;
+  requestId?: string;
+  submittedAt?: string;
+  resultUrl?: string;
+  costUsd?: number | null;
+  costBilled?: boolean;
+  mishaps?: Mishap[];
+}
+
 export interface JobFrame {
   id: string;
   keyframe?: string;
@@ -237,6 +251,8 @@ export interface JobFrame {
   costBilled?: boolean;
   busyAnswers?: number;
   retried: boolean;
+  redone?: boolean;
+  firstTake?: FirstTake;
   check?: string;
   mishaps?: Mishap[];
   error?: string;
@@ -955,22 +971,8 @@ function withMishapsOfOldJobs(job: VideoJob): VideoJob {
   };
 }
 
-type FrameSavedWithRedo = JobFrame & { redone?: boolean };
-
-function withoutAutomaticRedo(frame: FrameSavedWithRedo): JobFrame {
-  if (!("redone" in frame)) return frame;
-  const { redone, check, ...rest } = frame;
-  const waitingForTheRedo = redone && !frame.file;
-  return waitingForTheRedo || check === undefined ? rest : { ...rest, check };
-}
-
-const withoutAutomaticRedos = (job: VideoJob): VideoJob => ({
-  ...job,
-  frames: job.frames.map(withoutAutomaticRedo),
-});
-
 export const migrateJob = (raw: unknown): VideoJob =>
-  withoutAutomaticRedos(withMishapsOfOldJobs(withCurrentModels(migratedVersion(raw as SavedJob))));
+  withMishapsOfOldJobs(withCurrentModels(migratedVersion(raw as SavedJob)));
 
 export function stopJob(job: VideoJob, now: string): VideoJob {
   if (job.status !== "running" && job.status !== "waiting") return job;
@@ -1460,6 +1462,43 @@ export function wentOffline(
 export const waitLine = (offline: VideoJob["offline"]) =>
   offline?.busy ? SERVICE_BUSY_MESSAGE : OFFLINE_MESSAGE;
 
+export interface FlaggedTake {
+  file: string;
+  problem: string;
+  facesShown: boolean;
+}
+
+const firstTakeOf = (frame: JobFrame, take: FlaggedTake): FirstTake => ({
+  file: take.file,
+  check: take.problem,
+  ...(take.facesShown ? { facesShown: true as const } : {}),
+  model: frame.model,
+  endpoint: frame.endpoint,
+  requestId: frame.requestId,
+  submittedAt: frame.submittedAt,
+  resultUrl: frame.resultUrl,
+  costUsd: frame.costUsd,
+  costBilled: frame.costBilled,
+  mishaps: frame.mishaps,
+});
+
+export const stillToDrawAgain = (
+  frame: JobFrame,
+  take: FlaggedTake,
+  model?: string,
+  at = new Date().toISOString(),
+): JobFrame => ({
+  ...withMishaps(frame, stillProblemMishaps(take.problem), at, model),
+  redone: true,
+  firstTake: firstTakeOf(frame, take),
+  check: take.problem,
+  requestId: undefined,
+  resultUrl: undefined,
+  submittedAt: undefined,
+  costUsd: undefined,
+  costBilled: undefined,
+});
+
 export const stillKeptWithFlag = (
   frame: JobFrame,
   problem: string,
@@ -1470,17 +1509,86 @@ export const stillKeptWithFlag = (
   check: problem,
 });
 
-export const stillRefused = (frame: JobFrame, message: string): JobFrame => ({
-  ...frame,
-  requestId: undefined,
-  submittedAt: undefined,
-  resultUrl: undefined,
-  sending: undefined,
-  busyAnswers: undefined,
-  costUsd: undefined,
-  costBilled: undefined,
-  retried: true,
-  error: message,
+export function stillAccepted(
+  frame: JobFrame,
+  file: string,
+  problem: string | null,
+  model?: string,
+  at = new Date().toISOString(),
+): JobFrame {
+  const { firstTake: _, check: __, ...rest } = frame;
+  const made: JobFrame = { ...rest, file, source: "generated", reuseSavedUsd: undefined };
+  return problem ? stillKeptWithFlag(made, problem, model, at) : made;
+}
+
+export const FACE_STILL_SHOWN = "Ảnh vẫn lộ mặt. Hãy làm lại ảnh này.";
+
+export const stillRefused = (frame: JobFrame, message: string): JobFrame => {
+  const { firstTake: _, ...rest } = frame;
+  return {
+    ...rest,
+    requestId: undefined,
+    submittedAt: undefined,
+    resultUrl: undefined,
+    sending: undefined,
+    busyAnswers: undefined,
+    costUsd: undefined,
+    costBilled: undefined,
+    retried: true,
+    error: message,
+  };
+};
+
+export function backToFirstTake(
+  frame: JobFrame,
+  speakerUnseen: boolean,
+  model?: string,
+  at = new Date().toISOString(),
+): JobFrame {
+  const first = frame.firstTake;
+  if (!first) return frame;
+  const { firstTake: _, ...rest } = frame;
+  const before: JobFrame = { ...rest, mishaps: first.mishaps, paidNeeded: undefined };
+  if (speakerUnseen && first.facesShown) return stillRefused(before, FACE_STILL_SHOWN);
+  const restored: JobFrame = {
+    ...before,
+    file: first.file,
+    source: "generated",
+    reuseSavedUsd: undefined,
+    model: first.model,
+    endpoint: first.endpoint,
+    requestId: first.requestId,
+    submittedAt: first.submittedAt,
+    resultUrl: first.resultUrl,
+    costUsd: first.costUsd,
+    costBilled: first.costBilled,
+    sending: undefined,
+    busyAnswers: undefined,
+    cancelAsked: undefined,
+    error: undefined,
+  };
+  return stillKeptWithFlag(restored, first.check, model, at);
+}
+
+export const queuedRedo = (frame: JobFrame) =>
+  Boolean(frame.firstTake && !frame.requestId && !frame.sending);
+
+export const withFrameRedoDropped = (
+  job: VideoJob,
+  frameId: string,
+  at = new Date().toISOString(),
+): VideoJob => ({
+  ...job,
+  frames: job.frames.map((f) =>
+    f.id === frameId && f.firstTake
+      ? backToFirstTake(
+          f,
+          Boolean(job.speechReadOnly),
+          frameModelId(job, { pick: f.pick, model: f.firstTake.model }),
+          at,
+        )
+      : f,
+  ),
 });
 
 export const plannedFrame = (job: Pick<VideoJob, "live">, frame: JobFrame) =>
@@ -1566,6 +1674,9 @@ export const lastTryOfKept = (job: VideoJob, step: JobStep, requestId?: string) 
   return Boolean(item && onLastTry(item) && (!requestId || item.requestId === requestId));
 };
 
+const redoFailed = (job: VideoJob, step: JobStep) =>
+  "frame" in step && job.frames.some((f) => f.id === step.frame && f.firstTake);
+
 function gaveUpOnLastTry(
   job: VideoJob,
   failed: VideoJob,
@@ -1584,6 +1695,7 @@ export function stepReportedFailure(
   kind: MishapKind = mishapOfMessage(message),
   at = new Date().toISOString(),
 ): VideoJob {
+  if ("frame" in step && redoFailed(job, step)) return withFrameRedoDropped(job, step.frame, at);
   if (kind === "refused" && lineStep(step)) return lineRefused(job, step, message, at);
   const failed = attemptOfStepFailed(job, step, message, kind, at);
   return gaveUpOnLastTry(job, failed, step, message);
@@ -1726,6 +1838,7 @@ const shotGaveUp = (shot: JobShot, message: string): JobShot => ({
 });
 
 export function stepGaveUp(job: VideoJob, step: JobStep, message: string): VideoJob {
+  if ("frame" in step && redoFailed(job, step)) return withFrameRedoDropped(job, step.frame);
   if ("voice" in step) return withVoice(job, step.voice, (v) => voiceGaveUp(v, message));
   if ("swap" in step) return withSwapOf(job, step.swap, (s) => swapGaveUp(s, message));
   if ("segment" in step) {
@@ -1773,6 +1886,7 @@ export function localWorkFailed(
   requestId: string,
   message: string,
 ): VideoJob {
+  if ("frame" in step && redoFailed(job, step)) return withFrameRedoDropped(job, step.frame);
   const failed = localWorkOfStepFailed(job, step, requestId, message);
   return gaveUpOnLastTry(job, failed, step, message, requestId);
 }
@@ -1974,7 +2088,7 @@ export function sentAgainAfterBusy(
   message: string,
   nowMs: number,
 ): VideoJob | null {
-  if ("sound" in step) return null;
+  if ("sound" in step || redoFailed(job, step)) return null;
   const answers = busyAnswersOf(job, step) + 1;
   if (answers >= MAX_BUSY_ANSWERS) return null;
   const withdrawn = requestWithdrawn(job, step, requestId);

@@ -60,7 +60,7 @@ const soundsUsd = (job: VideoJob, sounds: readonly (SoundAsk | JobSound)[]) =>
   sounds.reduce((n, s) => n + soundAskUsd(job, s), 0);
 
 export const takenFromMaterial = (frame: JobFrame) =>
-  Boolean(frame.materialFile) && !frame.fresh && !frame.file;
+  Boolean(frame.materialFile) && !frame.fresh && !frame.file && !frame.firstTake;
 
 export const replaysMaterialClip = (job: VideoJob, shot: JobShot) =>
   Boolean(shot.materialClip) && shot.state !== "done" && !frameFor(job, shot)?.fresh;

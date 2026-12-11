@@ -17,6 +17,7 @@ import {
   PRODUCT_IN_THE_SCENE,
   PRODUCT_PHOTO_PEOPLE,
   productSizeSentence,
+  rejectedAttemptLine,
   withCorrection,
 } from "../../shared/prompt-text";
 import { type Gaze, type ShotPlan, withoutProducts } from "../../shared/shot-plan";
@@ -231,20 +232,29 @@ function sceneRequest(job: VideoJob, frame: JobFrame, inputs: FrameInputs, shows
   };
 }
 
+export class RedoNoLongerWanted extends Error {}
+
+async function stillToBeSent(stillWanted: () => Promise<boolean>) {
+  if (!(await stillWanted())) throw new RedoNoLongerWanted("Tự sửa ảnh đã tắt");
+}
+
 export async function submitFrame(
   job: VideoJob,
   frame: JobFrame,
   inputs: FrameInputs,
+  stillWanted: () => Promise<boolean>,
 ): Promise<string> {
   if (isFixture()) {
     fixtureNetwork();
+    await stillToBeSent(stillWanted);
     return `fixture-${randomUUID()}`;
   }
   const { paths, prompt } = frameRequest(job, frame, inputs);
-  prompt.push(correctionLine(frame.note));
+  prompt.push(rejectedAttemptLine(frame), correctionLine(frame.note));
   const client = await fal();
   const urls = await uploadImages(client, paths);
   const model = stillModel(job, frame);
+  await stillToBeSent(stillWanted);
   return falSubmit(
     client,
     model.endpoint,
@@ -268,7 +278,7 @@ const madeByEndpoint = (job: VideoJob, frame: JobFrame) =>
 
 export type StepPoll =
   | { state: "pending" }
-  | { state: "failed"; message: string; busy?: true }
+  | { state: "failed"; message: string; busy?: true; cost?: ResultCost }
   | { state: "done"; url: string; cost: ResultCost; seconds?: number };
 
 const FIXTURE_FRAME_MS = 3000;
@@ -296,7 +306,7 @@ export async function pollFrame(job: VideoJob, frame: JobFrame): Promise<StepPol
   if (result.state === "pending") return { state: "pending" };
   if (result.state === "failed") return result;
   const url = result.data.images?.[0]?.url;
-  if (!url) return { state: "failed", message: "Không nhận được ảnh" };
+  if (!url) return { state: "failed", message: "Không nhận được ảnh", cost: result.cost };
   return { state: "done", url, cost: result.cost };
 }
 
@@ -411,7 +421,8 @@ async function resolveInput(
 
 function withCorrections(input: Record<string, unknown>, frame: JobFrame): Record<string, unknown> {
   if (typeof input.prompt !== "string") return input;
-  return { ...input, prompt: withCorrection(input.prompt, frame.note) };
+  const prompt = [input.prompt, rejectedAttemptLine(frame)].filter(Boolean).join(" ");
+  return { ...input, prompt: withCorrection(prompt, frame.note) };
 }
 
 function stillRequest(
@@ -429,6 +440,7 @@ export async function submitLiveFrame(
   job: VideoJob,
   frame: JobFrame,
   files: LiveFiles,
+  stillWanted: () => Promise<boolean>,
 ): Promise<{ requestId: string; endpoint: string }> {
   const keyframe = job.live?.plan.keyframes.find((k) => k.id === frame.keyframe);
   if (!keyframe) throw new Error("Không tìm thấy khung hình trong kế hoạch");
@@ -438,10 +450,12 @@ export async function submitLiveFrame(
   );
   if (isFixture()) {
     fixtureNetwork();
+    await stillToBeSent(stillWanted);
     return { requestId: `fixture-${randomUUID()}`, endpoint };
   }
   const client = await fal();
   const input = await resolveInput(client, withCorrections(body, frame), paths);
+  await stillToBeSent(stillWanted);
   const requestId = await falSubmit(
     client,
     endpoint,
@@ -483,7 +497,7 @@ export async function pollLiveFrame(job: VideoJob, frame: JobFrame): Promise<Ste
   if (result.state === "pending") return { state: "pending" };
   if (result.state === "failed") return result;
   const url = readMediaUrl(result.data, "image");
-  if (!url) return { state: "failed", message: "Không nhận được ảnh" };
+  if (!url) return { state: "failed", message: "Không nhận được ảnh", cost: result.cost };
   return { state: "done", url, cost: result.cost };
 }
 

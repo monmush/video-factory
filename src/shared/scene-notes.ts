@@ -7,7 +7,13 @@ import { SWAP_MODEL } from "./voice-swap";
 type Made = "still" | "clip";
 type Outcome = "made" | "making" | "failed";
 
-const REDRAWN_KINDS: readonly MishapKind[] = ["lettering", "packaging", "people", "gaze"];
+const REDRAWN_KINDS: readonly MishapKind[] = [
+  "lettering",
+  "packaging",
+  "people",
+  "gaze",
+  "product",
+];
 const NOTHING_REDONE_KINDS: readonly MishapKind[] = [
   "still-instead",
   "simpler",
@@ -72,6 +78,8 @@ function cause(kind: MishapKind, made: Made, model: string | undefined): string 
       return "Lời mới dài hơn cảnh này nên cảnh dừng hình ở cuối, hãy xem lại cảnh này";
     case "account":
       return "Tài khoản bị từ chối";
+    case "product":
+      return "Sản phẩm trong hình bị thiếu hoặc khác ảnh sản phẩm";
   }
 }
 

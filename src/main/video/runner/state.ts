@@ -95,6 +95,9 @@ export async function assets(): Promise<Asset[]> {
 export const frameFile = (job: VideoJob, frame: JobFrame) =>
   revFile(job, `still-${frame.id.replace(/[^a-z0-9-]+/gi, "-")}`, "png");
 
+export const redoFrameFile = (job: VideoJob, frame: JobFrame) =>
+  revFile(job, `redo-still-${frame.id.replace(/[^a-z0-9-]+/gi, "-")}`, "png");
+
 export const planned = plannedFrame;
 
 export const actionsHeldUntil = new Map<string, number>();

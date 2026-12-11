@@ -434,6 +434,7 @@ async function sessionLine(sessionId: string) {
     session.pinnedAt && "đã ghim",
     session.doneAt && "đã xong",
     session.archivedAt && "đã lưu trữ",
+    session.settings?.autoFixPictures && "tự sửa ảnh",
   ]
     .filter(Boolean)
     .map((mark) => ` [${mark}]`)
@@ -451,6 +452,9 @@ function sessionChangeLines(before: Session, after: Session): string[] {
       : "",
     Boolean(before.doneAt) !== Boolean(after.doneAt)
       ? `Đã xong: trước ${yesNo(before.doneAt)}`
+      : "",
+    Boolean(before.settings?.autoFixPictures) !== Boolean(after.settings?.autoFixPictures)
+      ? `Tự sửa ảnh: trước ${before.settings?.autoFixPictures ? "bật" : "tắt"}`
       : "",
   ].filter(Boolean);
 }
@@ -703,16 +707,27 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
   define({
     name: "update_session",
     description:
-      "Sửa một phiên làm việc như ở thanh bên của M5 Studio: đổi tên, ghim hoặc bỏ ghim, done: true đánh dấu xong (phiên chuyển vào Đã xong, bỏ ghim, không xóa gì), done: false mở lại. Làm tiếp trong phiên cũng tự mở lại. Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại.",
+      "Sửa một phiên làm việc như ở thanh bên của M5 Studio: đổi tên, ghim hoặc bỏ ghim, done: true đánh dấu xong (phiên chuyển vào Đã xong, bỏ ghim, không xóa gì), done: false mở lại. Làm tiếp trong phiên cũng tự mở lại. auto_fix_pictures là công tắc Tự sửa ảnh ở bước Video (list_sessions ghi [tự sửa ảnh] khi bật). Kết quả ghi giá trị trước khi sửa: báo người dùng, và gọi lại với giá trị đó nếu người dùng muốn đổi lại.",
     shape: {
       session: z.string().min(1).describe("id phiên (list_sessions)"),
       name: NAME_ARG.optional().describe("Tên mới"),
       pinned: z.boolean().optional(),
       done: z.boolean().optional().describe("true: đánh dấu xong; false: mở lại"),
+      auto_fix_pictures: z
+        .boolean()
+        .optional()
+        .describe(
+          "true: bật Tự sửa ảnh, mỗi ảnh cảnh bị đánh dấu được tự làm lại một lần và mỗi lần làm lại tốn thêm tiền một ảnh; áp dụng cả cho video đang tạo. false (mặc định): ảnh bị đánh dấu được giữ kèm ghi chú, người dùng tự quyết",
+        ),
     },
     changes: "replaces",
     async run(args) {
-      if (args.name === undefined && args.pinned === undefined && args.done === undefined) {
+      if (
+        args.name === undefined &&
+        args.pinned === undefined &&
+        args.done === undefined &&
+        args.auto_fix_pictures === undefined
+      ) {
         throw new Error("Chưa có gì để sửa.");
       }
       const { session: before } = await board.findSession(args.session);
@@ -728,10 +743,13 @@ export const OUTSIDE_TOOLS: readonly OutsideTool[] = [
         ...(args.name ? { name: args.name } : {}),
         ...(args.pinned === undefined ? {} : { pinned: args.pinned }),
         ...(args.done === undefined ? {} : { done: args.done }),
+        ...(args.auto_fix_pictures === undefined
+          ? {}
+          : { settings: { autoFixPictures: args.auto_fix_pictures ? true : null } }),
       });
       const changed = sessionChangeLines(before, after);
       if (!changed.length) return `Phiên ${after.name} đã đúng như vậy, không có gì đổi.`;
-      return `Đã sửa phiên ${after.name}. Người dùng thấy ngay ở thanh bên.\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
+      return `Đã sửa phiên ${after.name}. Người dùng thấy ngay trong M5 Studio.\nTrước khi sửa:\n${changed.map((l) => `- ${l}`).join("\n")}`;
     },
   }),
 

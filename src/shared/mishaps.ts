@@ -21,6 +21,7 @@ export const MISHAP_KINDS = [
   "simpler",
   "held",
   "account",
+  "product",
 ] as const;
 
 export type MishapKind = (typeof MISHAP_KINDS)[number];
@@ -89,6 +90,7 @@ export function mishapOfError(error: unknown): MishapKind {
 }
 
 const STILL_PROBLEMS: readonly [RegExp, MishapKind][] = [
+  [/^the product "/, "product"],
   [/^unexpected text/, "lettering"],
   [/^packaging/, "packaging"],
   [/people/, "people"],
